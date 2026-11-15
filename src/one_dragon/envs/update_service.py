@@ -18,6 +18,7 @@ from one_dragon.launcher.runtime_launcher_bootstrap.runtime_layout import (
     LauncherType,
 )
 from one_dragon.utils import app_utils, os_utils
+from one_dragon.utils.i18_utils import gt
 from one_dragon.utils.log_utils import log
 
 # 原始启动器
@@ -143,7 +144,7 @@ class UpdateService:
     ) -> dict[str, str]:
         """获取指定版本的启动器附件地址，不接受 latest。"""
         if not target_version or target_version == 'latest':
-            raise ValueError('恢复模式必须使用具体启动器版本')
+            raise ValueError(gt('恢复模式必须使用具体启动器版本'))
         zip_file_name = (
             f'{self.project_config.project_name}-{self._get_launcher_zip_suffix(launcher_type)}'
         )
@@ -153,7 +154,7 @@ class UpdateService:
             zip_file_name,
         )
         if not urls:
-            raise RuntimeError('没有配置启动器下载源')
+            raise RuntimeError(gt('没有配置启动器下载源'))
         return urls
 
     def check_launcher_asset(
@@ -220,18 +221,18 @@ class UpdateService:
         """检查暂存启动器的最小运行目录结构。"""
         staged_exe = staging_dir / self.get_launcher_exe_name(launcher_type)
         if not staged_exe.is_file() or staged_exe.stat().st_size == 0:
-            raise RuntimeError('启动器更新包校验失败')
+            raise RuntimeError(gt('启动器更新包校验失败'))
         if launcher_type != 'runtime':
             return
         staged_runtime = staging_dir / RUNTIME_DIR
         if not staged_runtime.is_dir():
-            raise RuntimeError('启动器更新包缺少运行环境')
+            raise RuntimeError(gt('启动器更新包缺少运行环境'))
         builtin_root = staged_runtime / BUILTIN_SOURCE_DIR
         if not (builtin_root / BUILTIN_SOURCE_SUBDIR).is_dir():
             # 带内置源码之前的集成启动器包无法提供恢复模式，不允许再安装
-            raise RuntimeError('该启动器包版本过旧、缺少内置源码，不支持安装')
+            raise RuntimeError(gt('该启动器包版本过旧、缺少内置源码，不支持安装'))
         if not (builtin_root / BUILTIN_MANIFEST).is_file():
-            raise RuntimeError('启动器更新包不完整：缺少内置源码清单')
+            raise RuntimeError(gt('启动器更新包不完整：缺少内置源码清单'))
 
     def apply_staged_launcher_update(
         self,

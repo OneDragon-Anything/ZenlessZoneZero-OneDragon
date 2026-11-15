@@ -1,3 +1,5 @@
+from collections.abc import Callable
+
 from one_dragon.base.operation.one_dragon_env_context import OneDragonEnvContext
 from one_dragon.envs.git_service import (
     GitService,
@@ -27,7 +29,7 @@ def sync_external_source(launcher_version: str) -> bool:
     initial_tag = _initial_tag(launcher_version, first_run)
     state_before = _workspace_state(git_service)
     status, message = git_service.fetch_latest_code(
-        _log_progress,
+        _create_progress_logger(),
         initial_tag=initial_tag,
     )
     try:
@@ -125,18 +127,20 @@ def _continue_message(status: GitSyncStatus) -> str | None:
     return '继续使用当前版本'
 
 
-_progress_line_active = False
+def _create_progress_logger() -> Callable[[float, str], None]:
+    """创建一次同步使用的进度输出：百分比进度刷新在同一行，其余消息写入日志。"""
+    progress_line_active = False
 
+    def log_progress(_progress: float, message: str) -> None:
+        nonlocal progress_line_active
+        refresh = '%' in message and 'done' not in message.lower()
+        if refresh:
+            print(message, end='\r', flush=True)
+            progress_line_active = True
+            return
+        if progress_line_active:
+            print(' ' * 120, end='\r', flush=True)
+            progress_line_active = False
+        log.info(message)
 
-def _log_progress(_progress: float, message: str) -> None:
-    """把百分比进度刷新在同一行，其余消息写入日志。"""
-    global _progress_line_active
-    refresh = '%' in message and 'done' not in message.lower()
-    if refresh:
-        print(message, end='\r', flush=True)
-        _progress_line_active = True
-        return
-    if _progress_line_active:
-        print(' ' * 120, end='\r', flush=True)
-        _progress_line_active = False
-    log.info(message)
+    return log_progress

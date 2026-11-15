@@ -225,8 +225,8 @@ class RecoveryRepairInterface(QWidget):
         )
 
     def _set_status(self, message: str) -> None:
-        """显示或隐藏当前状态文字。"""
-        self.status_label.setText(gt(message))
+        """显示或隐藏当前状态文字；调用方传入已经翻译好的文案。"""
+        self.status_label.setText(message)
         self.status_label.setVisible(bool(message))
 
     def _show_recovery_settings(self) -> None:

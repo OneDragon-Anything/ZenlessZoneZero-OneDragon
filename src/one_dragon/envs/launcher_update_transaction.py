@@ -18,6 +18,7 @@ from one_dragon.launcher.runtime_launcher_bootstrap.runtime_layout import (
     LauncherType,
 )
 from one_dragon.utils import os_utils
+from one_dragon.utils.i18_utils import gt
 from one_dragon.utils.log_utils import log
 
 LauncherUpdateMarkerState = Literal['rollback', 'cleanup']
@@ -125,7 +126,7 @@ class LauncherUpdateTransaction:
     def _prepare(self, launcher_type: LauncherType) -> None:
         """为本次替换建立事务标记，再备份启动器。"""
         if self._has_backup(launcher_type):
-            raise RuntimeError('发现未确认的旧启动器备份，请先处理后重试')
+            raise RuntimeError(gt('发现未确认的旧启动器备份，请先处理后重试'))
         self._write_marker(launcher_type)
         try:
             self._swap_backup(launcher_type, backup=True)
@@ -241,7 +242,7 @@ class LauncherUpdateTransaction:
             if backup_path.exists() or (
                 launcher_type == 'runtime' and runtime_backup_path.exists()
             ):
-                raise RuntimeError('发现未确认的旧启动器备份，请先处理后重试')
+                raise RuntimeError(gt('发现未确认的旧启动器备份，请先处理后重试'))
 
             exe_backed_up = False
             try:
@@ -286,7 +287,7 @@ class LauncherUpdateTransaction:
                 log.error(f'回滚目录失败 {runtime_backup_path.name}', exc_info=True)
 
         if rollback_errors:
-            raise RuntimeError('启动器回滚未完成') from rollback_errors[0]
+            raise RuntimeError(gt('启动器回滚未完成')) from rollback_errors[0]
 
     def _cleanup_backup(self, launcher_type: LauncherType) -> None:
         """删除启动器备份文件和集成启动器的运行时备份目录。"""
@@ -313,4 +314,4 @@ class LauncherUpdateTransaction:
                     log.error(f'删除备份目录失败 {RUNTIME_DIR_BACKUP}: {error}')
 
         if cleanup_errors:
-            raise RuntimeError('启动器备份清理未完成') from cleanup_errors[0]
+            raise RuntimeError(gt('启动器备份清理未完成')) from cleanup_errors[0]

@@ -2,6 +2,7 @@ import urllib.error
 import urllib.request
 
 from one_dragon.envs.env_config import EnvConfig
+from one_dragon.utils.i18_utils import gt
 
 
 class LauncherAssetNotFoundError(Exception):
@@ -56,9 +57,9 @@ def probe_launcher_asset_urls(
     if available:
         return available
     if not_found == len(urls):
-        raise LauncherAssetNotFoundError('所选版本没有集成启动器安装包，请选择其他版本')
-    detail = '；'.join(errors) if errors else '无法确认附件是否存在'
-    raise RuntimeError(f'检查启动器安装包失败：{detail}')
+        raise LauncherAssetNotFoundError(gt('所选版本没有集成启动器安装包，请选择其他版本'))
+    detail = '；'.join(errors) if errors else gt('无法确认附件是否存在')
+    raise RuntimeError(f'{gt("检查启动器安装包失败")}：{detail}')
 
 
 def _probe_url(

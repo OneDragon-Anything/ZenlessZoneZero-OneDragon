@@ -16,6 +16,7 @@ from one_dragon.base.web.common_downloader import (
 from one_dragon.base.web.zip_downloader import ZipDownloader
 from one_dragon.envs.git_service import GitTagError, WorkingDirectorySnapshot
 from one_dragon.envs.launcher_asset_probe import LauncherAssetNotFoundError
+from one_dragon.utils.i18_utils import gt
 from one_dragon.utils.log_utils import log
 
 if TYPE_CHECKING:
@@ -104,8 +105,8 @@ class RecoveryRepairService:
             if not target:
                 self._emit(RecoveryRepairEvent(
                     RecoveryRepairStage.FAILED,
-                    message='未选择版本通道',
-                    error='未选择版本通道',
+                    message=gt('未选择版本通道'),
+                    error=gt('未选择版本通道'),
                 ))
                 return False
             self._target = target
@@ -138,19 +139,20 @@ class RecoveryRepairService:
             self._emit(RecoveryRepairEvent(
                 RecoveryRepairStage.COMMITTING,
                 tag=self._tag,
-                message='正在完成代码与启动器替换，当前阶段不能取消',
+                message=gt('正在完成代码与启动器替换，当前阶段不能取消'),
             ))
             return
         self._emit(RecoveryRepairEvent(
             RecoveryRepairStage.CANCELLING,
             tag=self._tag,
-            message='正在取消',
+            message=gt('正在取消'),
         ))
 
     def respond_force_confirmation(self, approved: bool) -> None:
         """回应工作区覆盖确认。"""
-        self._force_decision = approved
-        self._force_decision_event.set()
+        with self._state_lock:
+            self._force_decision = approved
+            self._force_decision_event.set()
 
     def is_active(self) -> bool:
         """返回重装线程是否仍在运行。"""
@@ -178,7 +180,7 @@ class RecoveryRepairService:
                 RecoveryRepairStage.SUCCEEDED,
                 progress=1.0,
                 tag=self._tag,
-                message='重装完成',
+                message=gt('重装完成'),
             ))
             if self._restart_callback is not None:
                 self._restart_callback()
@@ -191,8 +193,9 @@ class RecoveryRepairService:
             log.error('恢复模式一键重装失败', exc_info=True)
             self._emit_failure(str(error))
         finally:
-            self._progress_signal = None
-            self._worker = None
+            with self._state_lock:
+                self._progress_signal = None
+                self._worker = None
 
     def _select_repair_target(self) -> tuple[str, dict[str, str]]:
         """选择可下载的版本，并返回标签和下载地址。"""
@@ -222,7 +225,7 @@ class RecoveryRepairService:
             RecoveryRepairStage.VERIFYING,
             progress=0.55,
             tag=self._tag,
-            message='正在校验启动器安装包',
+            message=gt('正在校验启动器安装包'),
         ))
         self.ctx.update_service.validate_staged_launcher('runtime', staging_dir)
         self._check_cancelled()
@@ -234,7 +237,7 @@ class RecoveryRepairService:
             RecoveryRepairStage.SYNCING_CODE,
             progress=0.6,
             tag=self._tag,
-            message=f'正在同步代码 {self._tag}',
+            message=f'{gt("正在同步代码")} {self._tag}',
         ))
         try:
             commit_id = self.ctx.git_service.fetch_tag(
@@ -271,7 +274,7 @@ class RecoveryRepairService:
                 RecoveryRepairStage.COMMITTING,
                 progress=0.8,
                 tag=self._tag,
-                message='正在切换代码版本并替换启动器，请勿关闭',
+                message=gt('正在切换代码版本并替换启动器，请勿关闭'),
             ))
             return bool(current_snapshot)
 
@@ -288,7 +291,7 @@ class RecoveryRepairService:
             RecoveryRepairStage.APPLYING,
             progress=0.9,
             tag=self._tag,
-            message='正在替换启动器',
+            message=gt('正在替换启动器'),
         ))
         self.ctx.update_service.apply_staged_launcher_update(
             'runtime',
@@ -300,7 +303,7 @@ class RecoveryRepairService:
         self._emit(RecoveryRepairEvent(
             RecoveryRepairStage.CANCELLED,
             tag=self._tag,
-            message='已取消',
+            message=gt('已取消'),
         ))
 
     def _get_candidate_tags(self) -> list[str]:
@@ -326,12 +329,12 @@ class RecoveryRepairService:
 
         if self._target == RecoveryRepairChannel.BETA.value:
             candidates = beta_tags + stable_tags
-            channel_name = '测试版'
+            missing_message = gt('没有可用的测试版标签')
         else:
             candidates = stable_tags
-            channel_name = '正式版'
+            missing_message = gt('没有可用的正式版标签')
         if not candidates:
-            raise RecoveryTargetUnavailableError(f'没有可用的{channel_name}标签')
+            raise RecoveryTargetUnavailableError(missing_message)
         return candidates
 
     def _select_available_tag(
@@ -346,7 +349,7 @@ class RecoveryRepairService:
                 RecoveryRepairStage.CHECKING_ASSET,
                 progress=0.05,
                 tag=tag,
-                message=f'正在检查 {tag} 的启动器安装包',
+                message=f'{gt("正在检查启动器安装包")} {tag}',
             ))
             try:
                 urls = self.ctx.update_service.check_launcher_asset('runtime', tag)
@@ -355,13 +358,10 @@ class RecoveryRepairService:
                 continue
             return tag, urls
 
-        channel_name = (
-            '测试版'
-            if self._target == RecoveryRepairChannel.BETA.value
-            else '正式版'
-        )
         raise RecoveryTargetUnavailableError(
-            f'没有可下载的{channel_name}集成启动器安装包'
+            gt('没有可下载的测试版集成启动器安装包')
+            if self._target == RecoveryRepairChannel.BETA.value
+            else gt('没有可下载的正式版集成启动器安装包')
         )
 
     def _download(self, param: CommonDownloaderParam) -> None:
@@ -370,32 +370,38 @@ class RecoveryRepairService:
             RecoveryRepairStage.DOWNLOADING,
             progress=0.1,
             tag=self._tag,
-            message='正在下载启动器',
+            message=gt('正在下载启动器'),
         ))
         env_config = self.ctx.env_config
         downloader = ZipDownloader(param)
-        self._progress_signal = {'signal': None}
+        progress_signal: dict[str, str | None] = {'signal': None}
+        with self._state_lock:
+            if self._cancel_event.is_set():
+                raise _RecoveryCancelled
+            self._progress_signal = progress_signal
         success = downloader.download(
             source_order=env_config.get_resource_source_order(),
             proxy_url=env_config.personal_proxy if env_config.is_personal_proxy else None,
             ghproxy_url=env_config.gh_proxy_url if env_config.is_gh_proxy else None,
             skip_if_existed=False,
-            progress_signal=self._progress_signal,
+            progress_signal=progress_signal,
             status_callback=self._on_download_progress,
             on_source_success=env_config.mark_resource_source_success,
             on_source_failure=env_config.mark_resource_source_failure,
             fallback_on_slow=env_config.is_resource_source_auto,
         )
-        if self._cancel_event.is_set() or self._progress_signal.get('signal') == 'cancel':
+        with self._state_lock:
+            self._progress_signal = None
+        if self._cancel_event.is_set() or progress_signal.get('signal') == 'cancel':
             raise _RecoveryCancelled
         if not success:
-            raise RecoveryRepairError('启动器下载或解压失败')
+            raise RecoveryRepairError(gt('启动器下载或解压失败'))
 
     def _get_workspace_snapshot(self) -> WorkingDirectorySnapshot:
         """返回当前工作区快照；无法检查时视为重装失败。"""
         snapshot = self.ctx.git_service.get_uncommitted_changes_snapshot()
         if snapshot is None:
-            raise RecoveryRepairError('无法检查代码工作区')
+            raise RecoveryRepairError(gt('无法检查代码工作区'))
         return snapshot
 
     def _ensure_workspace_confirmation(
@@ -408,17 +414,20 @@ class RecoveryRepairService:
             return False
         if preapproved:
             return True
-        self._force_decision = None
-        self._force_decision_event.clear()
+        with self._state_lock:
+            self._force_decision = None
+            self._force_decision_event.clear()
         self._emit(RecoveryRepairEvent(
             RecoveryRepairStage.WAITING_FORCE_CONFIRM,
             tag=self._tag,
-            message='代码工作区有未提交改动，等待确认',
+            message=gt('代码工作区有未提交改动，等待确认'),
         ))
         while not self._force_decision_event.wait(0.1):
             if self._cancel_event.is_set():
                 raise _RecoveryCancelled
-        return True if self._force_decision else None
+        with self._state_lock:
+            approved = self._force_decision
+        return True if approved else None
 
     def _check_cancelled(self) -> None:
         """已请求取消时中断当前步骤。"""

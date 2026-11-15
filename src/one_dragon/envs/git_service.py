@@ -14,6 +14,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
+from typing import NamedTuple
 
 import psutil
 import yaml
@@ -43,7 +44,24 @@ REMOTE_FETCH_INITIAL_TIMEOUT = 10.0
 REMOTE_FETCH_IDLE_TIMEOUT = 30.0
 REMOTE_FETCH_TIMEOUT = 120.0
 
-WorkingDirectorySnapshot = tuple[tuple[str, int, str, int, str], ...]
+
+class WorkingDirectoryEntry(NamedTuple):
+    """工作区中一个未提交改动的文件状态，用于判断确认后工作区是否又发生变化。"""
+
+    path: str
+    """相对仓库根目录的路径。"""
+    status: int
+    """pygit2 文件状态位。"""
+    index_oid: str
+    """暂存区中的对象 ID，未暂存时为空。"""
+    mode: int
+    """文件系统中的文件模式，文件不存在时为 0。"""
+    content_digest: str
+    """文件内容 SHA-256；目录为 directory，不存在为 missing。"""
+
+
+WorkingDirectorySnapshot = tuple[WorkingDirectoryEntry, ...]
+"""按路径排序的未提交改动快照，空元组表示工作区干净。"""
 
 
 _FETCH_TIMEOUT_SETTING_NAMES = ('server_connect_timeout', 'server_timeout')
@@ -1721,7 +1739,7 @@ class GitService:
         try:
             repo = self._open_repo()
             work_dir = Path(repo.workdir or self.repo_dir)
-            snapshot: list[tuple[str, int, str, int, str]] = []
+            snapshot: list[WorkingDirectoryEntry] = []
             for relative_path, status in repo.status().items():
                 try:
                     index_oid = str(repo.index[relative_path].id)
@@ -1745,12 +1763,12 @@ class GitService:
                 else:
                     content_digest = 'missing'
                 snapshot.append(
-                    (
-                        relative_path,
-                        int(status),
-                        index_oid,
-                        file_mode,
-                        content_digest,
+                    WorkingDirectoryEntry(
+                        path=relative_path,
+                        status=int(status),
+                        index_oid=index_oid,
+                        mode=file_mode,
+                        content_digest=content_digest,
                     )
                 )
             return tuple(sorted(snapshot))
