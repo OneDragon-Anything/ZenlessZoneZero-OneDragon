@@ -1,5 +1,9 @@
 from one_dragon.base.operation.one_dragon_env_context import OneDragonEnvContext
-from one_dragon.envs.git_service import GitSyncStatus
+from one_dragon.envs.git_service import (
+    GitService,
+    GitSyncStatus,
+    WorkingDirectorySnapshot,
+)
 from one_dragon.launcher.runtime_launcher_bootstrap.profile import SourceSyncError
 from one_dragon.utils.i18_utils import gt
 from one_dragon.utils.log_utils import log
@@ -21,16 +25,40 @@ def sync_external_source(launcher_version: str) -> bool:
         else gt('正在检查代码更新...')
     )
     initial_tag = _initial_tag(launcher_version, first_run)
+    state_before = _workspace_state(git_service)
     status, message = git_service.fetch_latest_code(
         _log_progress,
         initial_tag=initial_tag,
     )
-    return _handle_sync_status(
-        status,
-        message,
-        first_run,
-        initial_tag or env_context.env_config.git_branch,
-    )
+    try:
+        return _handle_sync_status(
+            status,
+            message,
+            first_run,
+            initial_tag or env_context.env_config.git_branch,
+        )
+    except SourceSyncError as error:
+        # HEAD 和未提交改动都与同步前一致，说明工作区没有被改了一半
+        if (
+            not error.source_intact
+            and state_before is not None
+            and _workspace_state(git_service) == state_before
+        ):
+            error.source_intact = True
+        raise
+
+
+def _workspace_state(
+    git_service: GitService,
+) -> tuple[str, WorkingDirectorySnapshot] | None:
+    """返回 HEAD 提交和未提交改动快照；仓库不存在或无法读取时返回 None。"""
+    if not git_service.check_repo_exists():
+        return None
+    head = git_service.get_head_commit_id()
+    snapshot = git_service.get_uncommitted_changes_snapshot()
+    if head is None or snapshot is None:
+        return None
+    return head, snapshot
 
 
 def _initial_tag(launcher_version: str, first_run: bool) -> str | None:
@@ -53,7 +81,7 @@ def _handle_sync_status(
     """按同步结果决定继续启动、记录警告或抛出 SourceSyncError。
 
     远程不可用时工作区没有被改动，标记为源码完好，启动内核会继续用现有源码
-    启动并提示；本地更新失败等无法保证磁盘代码完整的状态交给恢复模式。
+    启动并提示；其他失败先标记为可能改了一半，由调用方比对工作区后再确认。
     """
     if status is GitSyncStatus.SUCCESS:
         log.info(message)
