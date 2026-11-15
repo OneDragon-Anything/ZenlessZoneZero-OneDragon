@@ -67,6 +67,9 @@ class MainAppWindowBase(AppWindowBase):
             self.ctx.update_service.restore_interrupted_launcher_update()
         self.download_queue = DownloadQueueService(ctx)
         self._connected_pivot_navi: PivotNavigatorInterface | None = None
+        # AppWindowBase.__init__ 内部会 show()，showEvent 用到的属性必须在此之前初始化
+        self._source_sync_notice_checked: bool = False  # 本次启动是否已检查同步失败提示
+        self._start_recovery_on_close: bool = False  # 窗口关闭后是否拉起恢复模式
 
         AppWindowBase.__init__(
             self,
@@ -79,8 +82,6 @@ class MainAppWindowBase(AppWindowBase):
         self.download_queue_dialog = DownloadQueueDialog(self.download_queue, self)
         self._download_queue_tip: TeachingTip | None = None
         self._closing_after_cancel: bool = False  # 是否已请求取消下载并等待退出
-        self._source_sync_notice_checked: bool = False  # 本次启动是否已检查同步失败提示
-        self._start_recovery_on_close: bool = False  # 窗口关闭后是否拉起恢复模式
         self.resource_update_coordinator: ResourceUpdateCoordinator = (
             ResourceUpdateCoordinator(
                 self.ctx,
