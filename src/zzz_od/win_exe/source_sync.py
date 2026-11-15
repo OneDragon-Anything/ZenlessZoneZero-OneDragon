@@ -1,5 +1,6 @@
 from one_dragon.base.operation.one_dragon_env_context import OneDragonEnvContext
 from one_dragon.envs.git_service import GitSyncStatus
+from one_dragon.launcher.runtime_launcher_bootstrap.profile import SourceSyncError
 from one_dragon.utils.i18_utils import gt
 from one_dragon.utils.log_utils import log
 
@@ -19,11 +20,17 @@ def sync_external_source(launcher_version: str) -> bool:
         if first_run
         else gt('正在检查代码更新...')
     )
+    initial_tag = _initial_tag(launcher_version, first_run)
     status, message = git_service.fetch_latest_code(
         _log_progress,
-        initial_tag=_initial_tag(launcher_version, first_run),
+        initial_tag=initial_tag,
     )
-    return _handle_sync_status(status, message, first_run)
+    return _handle_sync_status(
+        status,
+        message,
+        first_run,
+        initial_tag or env_context.env_config.git_branch,
+    )
 
 
 def _initial_tag(launcher_version: str, first_run: bool) -> str | None:
@@ -41,8 +48,13 @@ def _handle_sync_status(
     status: GitSyncStatus,
     message: str,
     first_run: bool,
+    target: str = '',
 ) -> bool:
-    """按同步结果决定继续启动、记录警告或中断启动。"""
+    """按同步结果决定继续启动、记录警告或抛出 SourceSyncError。
+
+    远程不可用时工作区没有被改动，标记为源码完好，启动内核会继续用现有源码
+    启动并提示；本地更新失败等无法保证磁盘代码完整的状态交给恢复模式。
+    """
     if status is GitSyncStatus.SUCCESS:
         log.info(message)
         return True
@@ -55,13 +67,25 @@ def _handle_sync_status(
         warning = _continue_message(status)
         log.info(message) if warning is None else log.warning(f'{message}, {gt(warning)}')
         return False
+    stage = gt('首次同步代码') if first_run else gt('检查代码更新')
     if status is GitSyncStatus.REMOTE_UNAVAILABLE:
-        raise RuntimeError(f'{message}, {gt("请稍后重试或切换代码源")}')
-    if status is GitSyncStatus.LOCAL_UPDATE_FAILED:
-        raise RuntimeError(
-            f'{message}, {gt("请重新运行启动器；仍然失败时请重新安装")}'
+        raise SourceSyncError(
+            f'{message}, {gt("请稍后重试或切换代码源")}',
+            stage=stage,
+            target=target,
+            source_intact=True,
         )
-    raise RuntimeError(f'{message}, {gt("请查看日志后重试")}')
+    if status is GitSyncStatus.LOCAL_UPDATE_FAILED:
+        raise SourceSyncError(
+            f'{message}, {gt("请重新运行启动器；仍然失败时请重新安装")}',
+            stage=stage,
+            target=target,
+        )
+    raise SourceSyncError(
+        f'{message}, {gt("请查看日志后重试")}',
+        stage=stage,
+        target=target,
+    )
 
 
 def _continue_message(status: GitSyncStatus) -> str | None:

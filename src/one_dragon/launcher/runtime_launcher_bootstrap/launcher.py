@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import ctypes
 import importlib
+import json
 import os
 import subprocess
 import sys
@@ -94,12 +95,10 @@ class RuntimeLauncherSupervisor:
                 self.paths.external_src,
                 runtime_layout.RUNTIME_MODE_EXTERNAL,
             )
+            os.environ.pop(runtime_layout.SOURCE_SYNC_FAILURE_ENV, None)
             pre_modules = set(sys.modules)
             self._restore_interrupted_update()
-            source_changed = bool(self.profile.sync_source(self.version))
-            if source_changed:
-                self._clear_source_modules(pre_modules, self.paths.external_src)
-                importlib.invalidate_caches()
+            self._sync_external_source(pre_modules)
 
             runtime_entry = importlib.import_module(
                 self.profile.runtime_entry_module
@@ -153,6 +152,44 @@ class RuntimeLauncherSupervisor:
                 self._format_failure(exc),
             )
             return 1
+
+    def _sync_external_source(self, pre_modules: set[str]) -> None:
+        """同步外部源码；能确认现有源码完好时，同步失败不阻止启动。
+
+        失败信息通过环境变量交给主程序提示用户，可以从主程序进入恢复模式。
+        源码可能被改了一半、或入口文件已不完整时，异常继续抛出进入恢复模式。
+        """
+        try:
+            source_changed = bool(self.profile.sync_source(self.version))
+        except Exception as exc:
+            # 同步过程中加载的模块可能来自改动前的源码，统一清掉后再校验入口
+            self._clear_source_modules(pre_modules, self.paths.external_src)
+            importlib.invalidate_caches()
+            if not getattr(exc, 'source_intact', False):
+                raise
+            self._validate_external_source()
+            traceback.print_exc()
+            os.environ[runtime_layout.SOURCE_SYNC_FAILURE_ENV] = json.dumps(
+                {
+                    'stage': str(getattr(exc, 'stage', '') or ''),
+                    'reason': self._summarize_error(exc),
+                    'target': str(getattr(exc, 'target', '') or ''),
+                },
+                ensure_ascii=False,
+            )
+            return
+        if source_changed:
+            self._clear_source_modules(pre_modules, self.paths.external_src)
+            importlib.invalidate_caches()
+
+    @staticmethod
+    def _summarize_error(exc: BaseException, max_length: int = 200) -> str:
+        """取异常消息的第一行作为给用户看的原因摘要。"""
+        lines = str(exc).strip().splitlines()
+        summary = lines[0] if lines else type(exc).__name__
+        if len(summary) > max_length:
+            summary = summary[:max_length] + '...'
+        return summary
 
     @staticmethod
     def _restore_interrupted_update() -> None:

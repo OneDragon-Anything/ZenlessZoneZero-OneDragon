@@ -3,13 +3,14 @@ from __future__ import annotations
 import contextlib
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import Signal
-from PySide6.QtGui import QCloseEvent
+from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtGui import QCloseEvent, QShowEvent
 from PySide6.QtWidgets import QMessageBox
 from qfluentwidgets import (
     InfoBar,
     InfoBarIcon,
     InfoBarPosition,
+    PushButton,
     TeachingTipTailPosition,
 )
 
@@ -19,6 +20,7 @@ from one_dragon.base.operation.context_download_request_event import (
 from one_dragon.base.operation.context_event_bus import ContextEventItem
 from one_dragon.base.operation.context_notify_event import ContextNotifyEvent
 from one_dragon.envs.project_config import ProjectConfig
+from one_dragon.utils import runtime_source
 from one_dragon.utils.i18_utils import gt
 from one_dragon_qt.services.app_setting.app_setting_manager import AppSettingManager
 from one_dragon_qt.services.download_queue_service import (
@@ -77,6 +79,8 @@ class MainAppWindowBase(AppWindowBase):
         self.download_queue_dialog = DownloadQueueDialog(self.download_queue, self)
         self._download_queue_tip: TeachingTip | None = None
         self._closing_after_cancel: bool = False  # 是否已请求取消下载并等待退出
+        self._source_sync_notice_checked: bool = False  # 本次启动是否已检查同步失败提示
+        self._start_recovery_on_close: bool = False  # 窗口关闭后是否拉起恢复模式
         self.resource_update_coordinator: ResourceUpdateCoordinator = (
             ResourceUpdateCoordinator(
                 self.ctx,
@@ -232,10 +236,55 @@ class MainAppWindowBase(AppWindowBase):
         """将后端资源下载请求交给框架协调器聚合处理。"""
         self.resource_update_coordinator.add_context_download_request(event)
 
+    def showEvent(self, event: QShowEvent) -> None:
+        """首次显示后检查本次启动的源码同步是否失败。"""
+        super().showEvent(event)
+        if not self._source_sync_notice_checked:
+            self._source_sync_notice_checked = True
+            QTimer.singleShot(0, self._show_source_sync_failure)
+
+    def _show_source_sync_failure(self) -> None:
+        """集成启动器本次同步代码失败时，提示用户并提供进入恢复模式的入口。"""
+        failure = runtime_source.get_source_sync_failure()
+        if failure is None:
+            return
+        stage = failure.stage or gt('同步代码')
+        lines = [f'{stage}: {failure.reason}']
+        if failure.target:
+            lines.append(f'{gt("同步目标")}: {failure.target}')
+        current_version = self.ctx.git_service.get_current_version()
+        lines.append(
+            f'{gt("已继续使用当前代码版本")}: {current_version or gt("未知")}'
+        )
+        info_bar = InfoBar.warning(
+            title=gt('代码同步失败'),
+            content='\n'.join(lines),
+            orient=Qt.Orientation.Vertical,
+            isClosable=True,
+            duration=-1,
+            position=InfoBarPosition.TOP_RIGHT,
+            parent=self,
+        )
+        recovery_button = PushButton(gt('进入恢复模式'), info_bar)
+        recovery_button.clicked.connect(self._enter_recovery_mode)
+        info_bar.addWidget(recovery_button)
+
+    def _enter_recovery_mode(self) -> None:
+        """正常关闭主窗口后，以恢复模式重新拉起集成启动器。"""
+        self._start_recovery_on_close = True
+        self.close()
+
+    def _accept_close(self, event: QCloseEvent) -> None:
+        """完成窗口关闭；关闭确实被接受时再拉起恢复模式。"""
+        super().closeEvent(event)
+        if event.isAccepted() and self._start_recovery_on_close:
+            self._start_recovery_on_close = False
+            runtime_source.start_recovery_mode()
+
     def closeEvent(self, event: QCloseEvent) -> None:
         """活动下载存在时先请求异步取消，避免强行结束线程。"""
         if not self.download_queue.has_active_tasks():
-            super().closeEvent(event)
+            self._accept_close(event)
             return
         answer = QMessageBox.question(
             self,
@@ -245,6 +294,7 @@ class MainAppWindowBase(AppWindowBase):
             QMessageBox.StandardButton.No,
         )
         if answer != QMessageBox.StandardButton.Yes:
+            self._start_recovery_on_close = False
             event.ignore()
             return
 
@@ -252,7 +302,7 @@ class MainAppWindowBase(AppWindowBase):
         self.download_queue.cancel_all()
         if not self.download_queue.has_active_tasks():
             self._closing_after_cancel = False
-            super().closeEvent(event)
+            self._accept_close(event)
             return
 
         # 仍有下载线程在收尾 记录退出意图 等队列清空后再真正关闭

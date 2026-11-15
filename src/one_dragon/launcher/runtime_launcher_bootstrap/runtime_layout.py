@@ -24,6 +24,13 @@ RuntimeMode = Literal['external', 'recovery']
 RECOVERY_ARGUMENT = '--runtime-recovery'
 """以恢复模式重新拉起集成启动器时使用的隐藏参数。"""
 
+SOURCE_SYNC_FAILURE_ENV = 'ONE_DRAGON_SOURCE_SYNC_FAILURE'
+"""本次启动源码同步失败、但继续使用现有外部源码时的失败信息。
+
+值为 JSON 对象，字段为 stage（阶段）、reason（原因摘要）、target（尝试同步的
+tag 或分支）。启动内核每次正常启动都会先清除它，只描述本次启动，不落盘。
+"""
+
 # ------------------- 安装目录布局 -------------------
 
 EXTERNAL_SOURCE_DIR = 'src'

@@ -13,6 +13,31 @@ CORE_FROZEN_MODULE_TREES: tuple[str, ...] = (
 """公共启动内核固定冻结的模块树。"""
 
 
+class SourceSyncError(RuntimeError):
+    """sync_source() 失败时抛出，供启动内核决定继续启动还是进入恢复模式。"""
+
+    def __init__(
+        self,
+        message: str,
+        stage: str = '',
+        target: str = '',
+        source_intact: bool = False,
+    ) -> None:
+        """创建同步失败异常。
+
+        Args:
+            message: 给用户看的失败原因。
+            stage: 失败的阶段，例如首次同步或检查更新。
+            target: 尝试同步到的 tag 或分支。
+            source_intact: 现有外部源码是否确定没有被改动。为 True 且入口文件
+                完整时，启动内核继续用现有源码启动并提示用户；否则进入恢复模式。
+        """
+        super().__init__(message)
+        self.stage: str = stage
+        self.target: str = target
+        self.source_intact: bool = source_intact
+
+
 class RuntimeLauncherProfile(ABC):
     """具体项目需要提供的集成启动器配置。"""
 
@@ -69,6 +94,7 @@ class RuntimeLauncherProfile(ABC):
 
         调用时外部源码已经激活，实现应在方法内延迟导入同步代码，
         让同步、Git 和环境配置都来自外部源码而不是冻结进启动器。
+        失败时抛出 SourceSyncError；其他异常一律视为源码可能已被改动。
 
         Args:
             launcher_version: 当前启动内核版本。
