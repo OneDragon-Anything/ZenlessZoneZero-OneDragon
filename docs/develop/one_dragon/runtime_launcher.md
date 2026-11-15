@@ -101,6 +101,8 @@ PyInstaller 6.21 的冻结查找器处理冻结包时，只在 PYZ 和 `_MEIPASS
 
 GUI 的 ready 定义为：窗口已经创建，且 `ZContext.init()` 完整成功。命令行一条龙的 ready 定义为同步上下文初始化成功。
 
+完整成功由 `OneDragonContext.init(raise_on_error=True)` 表达：初始化任一步骤失败都会抛出异常；若其他线程正在初始化，会等待其结束后再完整初始化一次。`ready_for_application` 仍在 `init_for_application()` 之后置为 True，含义不变。只有集成启动器传入 `on_ready` 时 GUI 才按上述规则在失败时退出；源码方式运行保持原行为，初始化失败只记录日志，窗口继续可用。
+
 ready 前的导入、同步、窗口创建或上下文初始化失败会触发恢复进程。GUI 在 ready 前被用户正常关闭时按正常退出处理，不触发恢复。ready 后的运行错误只显示错误并退出，不自动切换源码。
 
 ## 恢复模式

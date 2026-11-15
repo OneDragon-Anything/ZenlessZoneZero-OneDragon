@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 try:
     import contextlib
     import sys
@@ -30,20 +32,27 @@ try:
         succeeded = Signal()
         failed = Signal(str)
 
-        def __init__(self, ctx: ZContext, parent=None) -> None:
+        def __init__(self, ctx: ZContext, raise_on_error: bool, parent=None) -> None:
+            """后台初始化上下文。
+
+            Args:
+                ctx: 需要初始化的上下文。
+                raise_on_error: 为 True 时初始化失败发出 failed；
+                    为 False 时与源码运行的旧行为一致，失败只记录日志，仍发出 succeeded。
+                parent: Qt 父对象。
+            """
             super().__init__(parent)
             self.ctx: ZContext = ctx
+            self.raise_on_error: bool = raise_on_error
             self.error_info: str | None = None
-            self.initialized: bool = False
 
         def run(self) -> None:
             try:
-                self.ctx.init(raise_on_error=True)
+                self.ctx.init(raise_on_error=self.raise_on_error)
             except Exception:
                 self.error_info = traceback.format_exc()
                 self.failed.emit(self.error_info)
                 return
-            self.initialized = True
             self.succeeded.emit()
 
 
@@ -328,6 +337,27 @@ def main(on_ready: Callable[[], None] | None = None) -> int:
     window.show()
     window.activateWindow()
 
+    if on_ready is None:
+        # 源码运行：初始化失败只记录日志，窗口照常可用
+        init_runner = CtxInitRunner(ctx, raise_on_error=False)
+        init_runner.succeeded.connect(window.on_ctx_ready)
+        init_runner.start()
+        quit_code = app.exec()
+        if init_runner.isRunning():
+            init_runner.wait()
+        ctx.after_app_shutdown()
+        return quit_code
+
+    return _run_with_ready_callback(app, ctx, window, on_ready)
+
+
+def _run_with_ready_callback(
+    app: QApplication,
+    ctx: ZContext,
+    window: AppWindow,
+    on_ready: Callable[[], None],
+) -> int:
+    """集成启动器运行：完整初始化成功后报告 ready，ready 前失败交给启动器处理。"""
     startup_errors: list[str] = []
     startup_ready = False
 
@@ -335,8 +365,7 @@ def main(on_ready: Callable[[], None] | None = None) -> int:
         nonlocal startup_ready
         try:
             window.on_ctx_ready()
-            if on_ready is not None:
-                on_ready()
+            on_ready()
             startup_ready = True
         except Exception:
             startup_errors.append(traceback.format_exc())
@@ -346,7 +375,7 @@ def main(on_ready: Callable[[], None] | None = None) -> int:
         startup_errors.append(error_info)
         app.exit(1)
 
-    init_runner = CtxInitRunner(ctx)
+    init_runner = CtxInitRunner(ctx, raise_on_error=True)
     init_runner.succeeded.connect(handle_ready)
     init_runner.failed.connect(handle_failure)
     init_runner.start()

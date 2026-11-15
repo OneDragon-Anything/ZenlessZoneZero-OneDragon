@@ -39,13 +39,7 @@ from one_dragon.base.operation.one_dragon_env_context import (
 from one_dragon.base.push.push_service import PushService
 from one_dragon.base.screen.screen_loader import ScreenContext
 from one_dragon.base.screen.template_loader import TemplateLoader
-from one_dragon.utils import (
-    debug_utils,
-    file_utils,
-    i18_utils,
-    log_utils,
-    thread_utils,
-)
+from one_dragon.utils import debug_utils, file_utils, i18_utils, log_utils, thread_utils
 from one_dragon.utils.log_utils import log
 
 
@@ -267,9 +261,18 @@ class OneDragonContext(ContextEventBus, OneDragonEnvContext):
     #------------------- 以下是 初始化相关 -------------------#
 
     def init(self, raise_on_error: bool = False) -> bool:
-        """初始化完整业务上下文，并向启动器暴露 ready 结果。"""
-        if not self._init_lock.acquire(blocking=False):
-            return self.ready_for_application
+        """初始化完整业务上下文。
+
+        Args:
+            raise_on_error: 初始化失败时是否抛出异常。集成启动器用它判断完整初始化
+                是否成功；此时若其他线程正在初始化，会等它结束后再完整初始化一次，
+                而不是直接跳过。
+
+        Returns:
+            本次是否完整初始化成功。其他线程正在初始化而跳过时返回 False。
+        """
+        if not self._init_lock.acquire(blocking=raise_on_error):
+            return False
 
         try:
             self.ready_for_application = False
@@ -279,15 +282,11 @@ class OneDragonContext(ContextEventBus, OneDragonEnvContext):
             else:
                 i18_utils.update_default_lang(self.custom_config.ui_language)
 
-            log_utils.set_log_level(
-                logging.DEBUG if self.env_config.is_debug else logging.INFO
-            )
+            log_utils.set_log_level(logging.DEBUG if self.env_config.is_debug else logging.INFO)
 
             if not self._application_registered:  # 只需要注册一次
                 self.register_application_factory()
-                self.app_group_manager.set_default_apps(
-                    self.run_context.default_group_apps
-                )
+                self.app_group_manager.set_default_apps(self.run_context.default_group_apps)
                 self._application_registered = True
 
             self.init_ocr()
@@ -303,9 +302,9 @@ class OneDragonContext(ContextEventBus, OneDragonEnvContext):
 
             self.init_for_application()
 
-            self.run_context.check_and_update_all_run_record(
-                self.current_instance_idx
-            )
+            self.ready_for_application = True
+
+            self.run_context.check_and_update_all_run_record(self.current_instance_idx)
 
             self.push_service.init_push_channels()
 
@@ -314,12 +313,10 @@ class OneDragonContext(ContextEventBus, OneDragonEnvContext):
                 self.gh_proxy_service.update_proxy_url()
 
             self.init_others()
-            self._start_btn_listener()
 
-            self.ready_for_application = True
+            self._start_btn_listener()
             return True
         except Exception:
-            self.ready_for_application = False
             log.error('初始化出错', exc_info=True)
             if raise_on_error:
                 raise
