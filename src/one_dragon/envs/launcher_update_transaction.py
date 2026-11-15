@@ -6,19 +6,21 @@ from importlib import metadata
 from pathlib import Path
 from typing import Literal
 
+from one_dragon.launcher.runtime_launcher_bootstrap.runtime_layout import (
+    LAUNCHER_BACKUP,
+    LAUNCHER_EXE,
+    LAUNCHER_UPDATE_MARKER,
+    RUNTIME_DIR,
+    RUNTIME_DIR_BACKUP,
+    RUNTIME_LAUNCHER_BACKUP,
+    RUNTIME_LAUNCHER_EXE,
+    RUNTIME_UPDATE_MARKER,
+    LauncherType,
+)
 from one_dragon.utils import os_utils
 from one_dragon.utils.log_utils import log
 
-LauncherType = Literal['launcher', 'runtime']
 LauncherUpdateMarkerState = Literal['rollback', 'cleanup']
-
-LAUNCHER_EXE = 'OneDragon-Launcher.exe'
-LAUNCHER_BACKUP = 'OneDragon-Launcher.bak.exe'
-RUNTIME_LAUNCHER_EXE = 'OneDragon-RuntimeLauncher.exe'
-RUNTIME_LAUNCHER_BACKUP = 'OneDragon-RuntimeLauncher.bak.exe'
-RUNTIME_DIR = '.runtime'
-RUNTIME_DIR_BACKUP = '.runtime.bak'
-RUNTIME_UPDATE_MARKER = '.runtime.update.pending'
 
 
 class LauncherUpdateTransaction:
@@ -40,7 +42,7 @@ class LauncherUpdateTransaction:
         name = (
             RUNTIME_UPDATE_MARKER
             if launcher_type == 'runtime'
-            else '.launcher.update.pending'
+            else LAUNCHER_UPDATE_MARKER
         )
         return Path(os_utils.get_work_dir()) / name
 

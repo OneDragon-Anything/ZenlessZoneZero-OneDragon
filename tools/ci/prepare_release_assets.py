@@ -20,6 +20,14 @@ if str(_SRC_ROOT) not in sys.path:
 from one_dragon.launcher.runtime_launcher_bootstrap.profile import (
     RuntimeLauncherProfile,
 )
+from one_dragon.launcher.runtime_launcher_bootstrap.runtime_layout import (
+    BUILTIN_MANIFEST,
+    BUILTIN_SOURCE_DIR,
+    BUILTIN_SOURCE_SUBDIR,
+    EXTERNAL_SOURCE_DIR,
+    RUNTIME_DIR,
+    RUNTIME_LAUNCHER_EXE,
+)
 from zzz_od.win_exe.runtime_launcher_profile import ZRuntimeLauncherProfile
 
 
@@ -183,17 +191,17 @@ def _validate_runtime_launcher_dir(
     """确认三种集成启动器发行包需要的两棵源码树都已准备。"""
     if profile is None:
         profile = ZRuntimeLauncherProfile()
-    builtin_root = runtime_launcher_dir / '.runtime' / 'builtin_src'
-    manifest_path = builtin_root / 'manifest.json'
+    builtin_root = runtime_launcher_dir / RUNTIME_DIR / BUILTIN_SOURCE_DIR
+    manifest_path = builtin_root / BUILTIN_MANIFEST
     required_paths = [
-        runtime_launcher_dir / 'OneDragon-RuntimeLauncher.exe',
+        runtime_launcher_dir / RUNTIME_LAUNCHER_EXE,
         manifest_path,
         *(
-            runtime_launcher_dir / 'src' / relative_path
+            runtime_launcher_dir / EXTERNAL_SOURCE_DIR / relative_path
             for relative_path in profile.required_external_files
         ),
         *(
-            builtin_root / 'src' / relative_path
+            builtin_root / BUILTIN_SOURCE_SUBDIR / relative_path
             for relative_path in profile.required_builtin_files
         ),
     ]
@@ -351,7 +359,7 @@ def main() -> int:
         for exe_name, parent in [
             ("OneDragon-Installer.exe", dist_dir),
             ("OneDragon-Launcher.exe", dist_dir),
-            ("OneDragon-RuntimeLauncher.exe", dist_dir / "OneDragon-RuntimeLauncher"),
+            (RUNTIME_LAUNCHER_EXE, dist_dir / "OneDragon-RuntimeLauncher"),
         ]:
             signed = signed_dir / exe_name
             if signed.exists():
@@ -362,7 +370,7 @@ def main() -> int:
     installer_exe = dist_dir / "OneDragon-Installer.exe"
     launcher_exe = dist_dir / "OneDragon-Launcher.exe"
     runtime_launcher_dir = dist_dir / "OneDragon-RuntimeLauncher"
-    runtime_launcher_exe = runtime_launcher_dir / "OneDragon-RuntimeLauncher.exe"
+    runtime_launcher_exe = runtime_launcher_dir / RUNTIME_LAUNCHER_EXE
 
     if not installer_exe.exists():
         raise SystemExit(f"Missing {installer_exe}")
@@ -382,7 +390,7 @@ def main() -> int:
     _zip_single_file(launcher_exe, launcher_zip)
 
     runtime_launcher_zip = dist_dir / "ZenlessZoneZero-OneDragon-RuntimeLauncher.zip"
-    _zip_dir_contents(runtime_launcher_dir, runtime_launcher_zip, root_prefix="", exclude_prefixes={"src/"})
+    _zip_dir_contents(runtime_launcher_dir, runtime_launcher_zip, root_prefix="", exclude_prefixes={f"{EXTERNAL_SOURCE_DIR}/"})
 
     # WithRuntime: 集成启动器 + src（首次安装用，无需 git clone）
     with_runtime_zip = dist_dir / f"ZenlessZoneZero-OneDragon-{release_version}-WithRuntime.zip"

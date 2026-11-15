@@ -1,25 +1,26 @@
 import shutil
 import sys
 from pathlib import Path
-from typing import Literal
 
 from one_dragon.base.web.common_downloader import CommonDownloaderParam
 from one_dragon.envs.env_config import DEFAULT_ENV_PATH, EnvConfig
 from one_dragon.envs.git_service import GitService
 from one_dragon.envs.launcher_asset_probe import probe_launcher_asset_urls
-from one_dragon.envs.launcher_update_transaction import (
+from one_dragon.envs.launcher_update_transaction import LauncherUpdateTransaction
+from one_dragon.envs.project_config import ProjectConfig
+from one_dragon.launcher.runtime_launcher_bootstrap.runtime_layout import (
+    BUILTIN_MANIFEST,
+    BUILTIN_SOURCE_DIR,
+    BUILTIN_SOURCE_SUBDIR,
+    LAUNCHER_EXE,
     RUNTIME_DIR,
     RUNTIME_LAUNCHER_EXE,
-    LauncherUpdateTransaction,
+    LauncherType,
 )
-from one_dragon.envs.project_config import ProjectConfig
 from one_dragon.utils import app_utils, os_utils
 from one_dragon.utils.log_utils import log
 
-LauncherType = Literal['launcher', 'runtime']
-
 # 原始启动器
-LAUNCHER_EXE = 'OneDragon-Launcher.exe'
 LAUNCHER_ZIP_SUFFIX = 'Launcher.zip'
 
 # 集成启动器
@@ -223,10 +224,13 @@ class UpdateService:
         if launcher_type != 'runtime':
             return
         staged_runtime = staging_dir / RUNTIME_DIR
-        builtin_root = staged_runtime / 'builtin_src'
-        if not staged_runtime.is_dir() or not (builtin_root / 'src').is_dir():
+        builtin_root = staged_runtime / BUILTIN_SOURCE_DIR
+        if (
+            not staged_runtime.is_dir()
+            or not (builtin_root / BUILTIN_SOURCE_SUBDIR).is_dir()
+        ):
             raise RuntimeError('启动器运行环境缺少内置源码')
-        if not (builtin_root / 'manifest.json').is_file():
+        if not (builtin_root / BUILTIN_MANIFEST).is_file():
             raise RuntimeError('启动器运行环境缺少内置清单')
 
     def apply_staged_launcher_update(

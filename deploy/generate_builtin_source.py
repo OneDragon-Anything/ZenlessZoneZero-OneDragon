@@ -21,6 +21,10 @@ from one_dragon.launcher.runtime_launcher_bootstrap.profile import (
 from one_dragon.launcher.runtime_launcher_bootstrap.runtime_identity import (
     get_runtime_id,
 )
+from one_dragon.launcher.runtime_launcher_bootstrap.runtime_layout import (
+    BUILTIN_MANIFEST,
+    BUILTIN_SOURCE_SUBDIR,
+)
 from one_dragon.version import __version__
 from zzz_od.win_exe.runtime_launcher_profile import ZRuntimeLauncherProfile
 
@@ -122,7 +126,7 @@ def generate_builtin_source(
 
     if output_root.exists():
         shutil.rmtree(output_root)
-    builtin_src = output_root / 'src'
+    builtin_src = output_root / BUILTIN_SOURCE_SUBDIR
     builtin_src.mkdir(parents=True)
     _copy_source(source_root, builtin_src)
 
@@ -131,7 +135,7 @@ def generate_builtin_source(
         release_version,
         profile.required_builtin_files,
     )
-    manifest_path = output_root / 'manifest.json'
+    manifest_path = output_root / BUILTIN_MANIFEST
     manifest_path.write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2) + '\n',
         encoding='utf-8',

@@ -13,6 +13,7 @@ from types import ModuleType
 
 import pyuac
 
+from one_dragon.launcher.runtime_launcher_bootstrap import runtime_layout
 from one_dragon.launcher.runtime_launcher_bootstrap.builtin_source_validator import (
     BuiltinSourceValidator,
 )
@@ -20,11 +21,6 @@ from one_dragon.launcher.runtime_launcher_bootstrap.profile import (
     RuntimeLauncherProfile,
 )
 from one_dragon.version import __version__
-
-_SOURCE_ROOT_ENV = 'ONE_DRAGON_SOURCE_ROOT'
-_SOURCE_MODE_ENV = 'ONE_DRAGON_RUNTIME_MODE'
-_SOURCE_MODE_EXTERNAL = 'external'
-_SOURCE_MODE_RECOVERY = 'recovery'
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,13 +56,21 @@ class RuntimePaths:
     def from_executable(cls, executable: Path) -> RuntimePaths:
         """根据集成启动器路径建立三层源码位置。"""
         install_root = executable.resolve().parent
-        builtin_root = install_root / '.runtime' / 'builtin_src'
+        builtin_root = (
+            install_root
+            / runtime_layout.RUNTIME_DIR
+            / runtime_layout.BUILTIN_SOURCE_DIR
+        )
         return cls(
             install_root=install_root,
-            external_src=install_root / 'src',
-            builtin_src=builtin_root / 'src',
-            builtin_manifest=builtin_root / 'manifest.json',
-            failure_log=install_root / '.log' / 'runtime_launcher_startup_error.log',
+            external_src=install_root / runtime_layout.EXTERNAL_SOURCE_DIR,
+            builtin_src=builtin_root / runtime_layout.BUILTIN_SOURCE_SUBDIR,
+            builtin_manifest=builtin_root / runtime_layout.BUILTIN_MANIFEST,
+            failure_log=(
+                install_root
+                / runtime_layout.LOG_DIR
+                / runtime_layout.STARTUP_ERROR_LOG
+            ),
         )
 
 
@@ -88,7 +92,7 @@ class RuntimeLauncherSupervisor:
         """使用安装目录外部源码启动正常应用。"""
         try:
             self._validate_external_source()
-            self._activate_source(self.paths.external_src, _SOURCE_MODE_EXTERNAL)
+            self._activate_source(self.paths.external_src, runtime_layout.RUNTIME_MODE_EXTERNAL)
             pre_modules = set(sys.modules)
             source_changed = bool(self.profile.sync_source(self.version))
             if source_changed:
@@ -124,7 +128,7 @@ class RuntimeLauncherSupervisor:
         """只使用内置源码启动轻量恢复界面。"""
         try:
             self._validate_builtin_source()
-            self._activate_source(self.paths.builtin_src, _SOURCE_MODE_RECOVERY)
+            self._activate_source(self.paths.builtin_src, runtime_layout.RUNTIME_MODE_RECOVERY)
             self._hide_console()
             recovery_entry = importlib.import_module(
                 self.profile.recovery_entry_module
@@ -222,10 +226,10 @@ class RuntimeLauncherSupervisor:
                 ],
                 str(selected_package_root),
             ]
-        if mode == _SOURCE_MODE_RECOVERY:
+        if mode == runtime_layout.RUNTIME_MODE_RECOVERY:
             sys.dont_write_bytecode = True
-        os.environ[_SOURCE_ROOT_ENV] = str(selected)
-        os.environ[_SOURCE_MODE_ENV] = mode
+        os.environ[runtime_layout.SOURCE_ROOT_ENV] = str(selected)
+        os.environ[runtime_layout.RUNTIME_MODE_ENV] = mode
 
     @staticmethod
     def _clear_source_modules(
@@ -254,7 +258,7 @@ class RuntimeLauncherSupervisor:
             self.paths.failure_log.parent.mkdir(parents=True, exist_ok=True)
             self.paths.failure_log.write_text(error_info, encoding='utf-8')
             subprocess.Popen(
-                [sys.executable, '--runtime-recovery'],
+                [sys.executable, runtime_layout.RECOVERY_ARGUMENT],
                 cwd=self.paths.install_root,
                 close_fds=True,
             )
@@ -331,7 +335,7 @@ def _parse_args(
         help='指定运行的账号实例，多个用英文逗号分隔，如：1,2',
     )
     parser.add_argument(
-        '--runtime-recovery',
+        runtime_layout.RECOVERY_ARGUMENT,
         action='store_true',
         help=argparse.SUPPRESS,
     )

@@ -5,6 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from one_dragon.launcher.runtime_launcher_bootstrap.runtime_layout import LAUNCHER_EXE
 from one_dragon.utils import os_utils
 
 ANSI_ESCAPE_PATTERN = re.compile(r'\x1b\[[0-?]*[ -/]*[@-~]')
@@ -19,7 +20,7 @@ def start_one_dragon(restart: bool) -> None:
     if getattr(sys, 'frozen', False):
         launcher_path = Path(sys.executable)
     else:
-        launcher_path = Path(os_utils.get_work_dir()) / 'OneDragon-Launcher.exe'
+        launcher_path = Path(os_utils.get_work_dir()) / LAUNCHER_EXE
     subprocess.Popen(f'cmd /c "start "" "{launcher_path}""', shell=True)
     if restart:
         sys.exit(0)
@@ -66,7 +67,7 @@ def get_launcher_version() -> str:
     if getattr(sys, 'frozen', False):
         launcher_path = Path(sys.executable)
     else:
-        launcher_path = Path(os_utils.get_work_dir()) / 'OneDragon-Launcher.exe'
+        launcher_path = Path(os_utils.get_work_dir()) / LAUNCHER_EXE
     return get_exe_version(str(launcher_path))
 
 
