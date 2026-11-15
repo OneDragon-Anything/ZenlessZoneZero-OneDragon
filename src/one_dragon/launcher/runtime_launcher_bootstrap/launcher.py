@@ -14,6 +14,7 @@ from types import ModuleType
 
 import pyuac
 
+from one_dragon.launcher import launch_options
 from one_dragon.launcher.runtime_launcher_bootstrap import runtime_layout
 from one_dragon.launcher.runtime_launcher_bootstrap.builtin_source_validator import (
     BuiltinSourceValidator,
@@ -29,23 +30,13 @@ from one_dragon.version import __version__
 
 @dataclass(frozen=True, slots=True)
 class LauncherOptions:
+    """集成启动器解析后的命令行选项。"""
+
     show_version: bool
     onedragon: bool
-    close_game: bool
-    shutdown: int | None
-    instance: str | None
     recovery: bool
-
-    def build_onedragon_args(self) -> list[str]:
-        """构造业务一条龙入口需要的参数。"""
-        launch_args: list[str] = []
-        if self.instance:
-            launch_args.extend(['--instance', self.instance])
-        if self.close_game:
-            launch_args.append('--close-game')
-        if self.shutdown is not None:
-            launch_args.extend(['--shutdown', str(self.shutdown)])
-        return launch_args
+    launch_args: tuple[str, ...] = ()
+    """转交给一条龙应用的参数，只在 onedragon 为 True 时使用。"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,7 +102,7 @@ class RuntimeLauncherSupervisor:
             )
             if options.onedragon:
                 result = runtime_entry.run_onedragon(
-                    options.build_onedragon_args(),
+                    list(options.launch_args),
                     self.mark_ready,
                 )
             else:
@@ -316,50 +307,29 @@ class RuntimeLauncherSupervisor:
 def _parse_args(
     argv: list[str] | None = None,
     application_name: str = 'Application launcher',
-) -> LauncherOptions:
-    """解析集成启动器命令行参数。"""
+) -> LauncherOptions | None:
+    """解析集成启动器命令行参数；参数组合不合法时输出错误并返回 None。"""
     parser = argparse.ArgumentParser(
         description=application_name,
         add_help=False,
     )
     parser.add_argument('-h', '--help', action='help', help='显示帮助信息')
-    parser.add_argument('-v', '--version', action='store_true', help='显示版本号')
-    parser.add_argument('-o', '--onedragon', action='store_true', help='一条龙运行')
-    parser.add_argument('-c', '--close-game', action='store_true', help='运行后关闭游戏')
-    parser.add_argument(
-        '-s',
-        '--shutdown',
-        type=int,
-        nargs='?',
-        const=60,
-        help='运行后关机，可指定延迟秒数，默认60秒',
-    )
-    parser.add_argument(
-        '-i',
-        '--instance',
-        type=str,
-        help='指定运行的账号实例，多个用英文逗号分隔，如：1,2',
-    )
+    launch_options.add_launcher_arguments(parser)
+    launch_options.add_common_arguments(parser)
     parser.add_argument(
         runtime_layout.RECOVERY_ARGUMENT,
         action='store_true',
         help=argparse.SUPPRESS,
     )
     args = parser.parse_args(argv)
-    if not args.onedragon and (
-        args.close_game or args.shutdown is not None or args.instance
-    ):
-        parser.error(
-            '参数 --close-game, --shutdown, --instance 只能在指定 '
-            '--onedragon 时使用'
-        )
+    if not args.onedragon and launch_options.has_onedragon_only_arguments(args):
+        print(launch_options.ONEDRAGON_ONLY_ERROR)
+        return None
     return LauncherOptions(
         show_version=bool(args.version),
         onedragon=bool(args.onedragon),
-        close_game=bool(args.close_game),
-        shutdown=args.shutdown,
-        instance=args.instance,
         recovery=bool(args.runtime_recovery),
+        launch_args=tuple(launch_options.build_launch_args(args)),
     )
 
 
@@ -370,8 +340,10 @@ def main(
     """使用具体项目配置运行集成启动器。"""
     paths = RuntimePaths.from_executable(Path(sys.executable))
     options = _parse_args(argv, profile.application_name)
+    if options is None:
+        return 1
     if options.show_version:
-        print(f'{profile.application_name} {__version__}')
+        launch_options.print_version(profile.application_name, __version__)
         return 0
 
     if not pyuac.isUserAdmin():

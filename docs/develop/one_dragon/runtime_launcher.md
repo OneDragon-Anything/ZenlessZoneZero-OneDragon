@@ -42,7 +42,7 @@
 
 启动内核负责：
 
-1. 解析 GUI、一条龙、版本和内部恢复参数。
+1. 解析 GUI、一条龙、版本和内部恢复参数。一条龙参数（关闭游戏、关机/休眠/睡眠三选一、账号实例）与原始 exe 启动器共用 `one_dragon.launcher.launch_options`，`-v` 固定以 UTF-8 输出版本号；`--runtime-recovery` 只在集成启动器中添加且不显示在帮助里。
 2. 输出冻结版本号。
 3. 校验外部源码必要入口。
 4. 在 `sys.path` 中只激活选中的源码根。
@@ -167,6 +167,7 @@ ready 前的导入、同步、窗口创建或上下文初始化失败会触发�
 | 文件 | 说明 |
 |---|---|
 | `src/one_dragon/launcher/runtime_launcher_bootstrap/launcher.py` | 冻结启动内核 |
+| `src/one_dragon/launcher/launch_options.py` | 启动器共用的命令行参数 |
 | `src/one_dragon/launcher/runtime_launcher_bootstrap/profile.py` | 定义项目 profile 抽象基类和公共冻结白名单 |
 | `src/zzz_od/win_exe/runtime_launcher_profile.py` | 提供绝区零入口、显示名称、必要源码文件和冻结白名单 |
 | `src/zzz_od/win_exe/runtime_launcher_bootstrap.py` | 使用绝区零 profile 启动通用内核 |

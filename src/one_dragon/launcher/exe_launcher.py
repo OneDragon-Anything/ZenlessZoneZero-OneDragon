@@ -3,6 +3,7 @@ import sys
 
 import pyuac
 
+from one_dragon.launcher import launch_options
 from one_dragon.launcher.launcher_base import LauncherBase
 
 
@@ -15,31 +16,16 @@ class ExeLauncher(LauncherBase):
 
     def add_custom_arguments(self, parser: argparse.ArgumentParser) -> None:
         """添加自定义参数"""
-        parser.add_argument("-v", "--version", action="store_true", help="显示版本号")
-        parser.add_argument("-o", "--onedragon", action="store_true", help="一条龙运行")
+        launch_options.add_launcher_arguments(parser)
 
     def show_version(self) -> None:
         """显示版本信息"""
-        # 版本号会被其他程序读取，固定 UTF-8 写出；不改控制台代码页。
-        sys.stdout.reconfigure(encoding='utf-8')
-        print(f"{self.description} {self.version}")
+        launch_options.print_version(self.description, self.version)
         sys.exit(0)
 
     def build_launch_args(self, args) -> list[str]:
         """构建启动参数列表"""
-        launch_args = []
-        if args.instance:
-            launch_args.extend(["--instance", args.instance])
-        if args.close_game:
-            launch_args.append("--close-game")
-        if args.shutdown:
-            launch_args.extend(["--shutdown", str(args.shutdown)])
-        if args.hibernate:
-            launch_args.append("--hibernate")
-        if args.sleep:
-            launch_args.append("--sleep")
-
-        return launch_args
+        return launch_options.build_launch_args(args)
 
     def run_onedragon_mode(self, launch_args) -> None:
         """运行一条龙模式，子类实现"""
@@ -54,8 +40,8 @@ class ExeLauncher(LauncherBase):
         if args.version:
             self.show_version()
 
-        if not args.onedragon and (args.close_game or args.shutdown or args.hibernate or args.sleep or args.instance):
-            print("错误：参数 --close-game, --shutdown, --hibernate, --sleep, --instance 只能在指定 --onedragon 时使用")
+        if not args.onedragon and launch_options.has_onedragon_only_arguments(args):
+            print(launch_options.ONEDRAGON_ONLY_ERROR)
             sys.exit(1)
 
         if not pyuac.isUserAdmin():
