@@ -1,7 +1,6 @@
 from one_dragon.launcher.runtime_launcher_bootstrap.profile import (
     RuntimeLauncherProfile,
 )
-from zzz_od.win_exe.source_sync import sync_external_source
 
 
 class ZRuntimeLauncherProfile(RuntimeLauncherProfile):
@@ -32,14 +31,18 @@ class ZRuntimeLauncherProfile(RuntimeLauncherProfile):
         )
 
     def sync_source(self, launcher_version: str) -> bool:
-        """按绝区零配置同步外部源码。"""
+        """按绝区零配置同步外部源码；同步代码来自已激活的外部源码。"""
+        from zzz_od.win_exe.source_sync import sync_external_source
+
         return sync_external_source(launcher_version)
 
     @property
-    def frozen_import_modules(self) -> tuple[str, ...]:
-        """返回必须固定在启动器中的稳定模块。"""
+    def frozen_module_trees(self) -> tuple[str, ...]:
+        """在公共启动内核之外，只冻结项目入口和本 profile。"""
         return (
-            'one_dragon.envs.recovery_repair_service',
+            *super().frozen_module_trees,
+            'zzz_od.win_exe.runtime_launcher_bootstrap',
+            'zzz_od.win_exe.runtime_launcher_profile',
         )
 
     @property

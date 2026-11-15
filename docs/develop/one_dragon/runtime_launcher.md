@@ -38,7 +38,7 @@
 
 ## 冻结启动内核
 
-启动内核源码位于 `src/one_dragon/launcher/runtime_launcher_bootstrap/`，作为启动器子包维护，并与统一版本模块 `src/one_dragon/version.py` 配合。通用层只定义 `RuntimeLauncherProfile` 抽象基类；具体项目在自己的代码层继承它，提供入口模块、显示名称、必要源码文件和必须固定在启动器中的稳定模块。绝区零实现位于 `src/zzz_od/win_exe/runtime_launcher_profile.py`，冻结入口位于 `src/zzz_od/win_exe/runtime_launcher_bootstrap.py`。PyInstaller spec 分析项目侧冻结入口，由它把项目 profile 注入通用启动流程，并把 profile 声明的稳定模块加入 hidden imports。
+启动内核源码位于 `src/one_dragon/launcher/runtime_launcher_bootstrap/`，与统一版本模块 `src/one_dragon/version.py` 一起冻结在 exe 中。通用层只定义 `RuntimeLauncherProfile` 抽象基类；具体项目在自己的代码层继承它，提供入口模块、显示名称、必要源码文件和冻结白名单。绝区零实现位于 `src/zzz_od/win_exe/runtime_launcher_profile.py`，冻结入口位于 `src/zzz_od/win_exe/runtime_launcher_bootstrap.py`。
 
 启动内核负责：
 
@@ -46,21 +46,44 @@
 2. 输出冻结版本号。
 3. 校验外部源码必要入口。
 4. 在 `sys.path` 中只激活选中的源码根。
-5. 动态导入业务入口，避免 PyInstaller 把业务源码收进 PYZ。
+5. 激活源码后再调用项目的源码同步，并动态导入业务入口。
 6. 记录应用是否越过 ready 边界。
 7. ready 前失败时写入错误日志，并用新进程进入恢复模式。
 8. 校验内置源码版本、运行时标识、文件大小和 SHA-256。
 
-启动内核不依赖 PyInstaller 私有导入器顺序，也不再使用 `KEEP_TREES`、业务模块 `excludes` 或自定义 runtime hook。当前 PyInstaller 版本为 6.21.0，spec 直接分析 `src/zzz_od/win_exe/runtime_launcher_bootstrap.py`，保留 `contents_directory='.runtime'`。项目侧冻结入口及 profile 会进入 PYZ，但正常业务入口和恢复业务入口仍只以字符串声明，不会因此静态收集 `one_dragon_qt`、`zzz_od` 和 `onnxocr` 的业务包树。运行时根据 profile 的入口名称，从外部或内置源码目录动态加载业务代码。
+### 冻结边界（最小内核）
+
+exe 里只冻结启动内核本身，其余代码全部来自磁盘源码树。冻结白名单由 profile 的 `frozen_module_trees` 声明：
+
+- 公共部分固定为 `one_dragon.launcher`（含子模块）和 `one_dragon.version`；
+- 绝区零追加 `zzz_od.win_exe.runtime_launcher_bootstrap` 和 `zzz_od.win_exe.runtime_launcher_profile`；
+- 白名单模块的父包（`one_dragon`、`zzz_od`、`zzz_od.win_exe`）只冻结 `__init__`。
+
+同步、Git、下载、更新、启动器替换事务、恢复编排和全部业务代码都不冻结：正常模式从外部 `src/` 加载，可以随代码更新一起修复；恢复模式从内置 `builtin_src` 加载，版本一致性由与 exe 同一次构建生成的 SHA-256 清单保证。
+
+白名单内的模块（启动内核、profile、项目冻结入口）只能依赖标准库、第三方依赖和白名单内的其他模块。需要业务依赖的代码（例如 profile 的 `sync_source()`）必须在函数内部延迟导入，且只在源码激活之后执行。外部源码会直接导入冻结版本的白名单模块（例如 `runtime_layout` 中的常量），而已发布的启动器不会随代码更新，所以白名单模块中被外部源码使用的名称只增不改。
+
+spec 用 `collect_submodules` 列出全部第一方模块，减去白名单后作为 `excludes`，因此函数内的延迟导入也不会被 PyInstaller 收进 PYZ。Analysis 之后 spec 会检查 `analysis.pure`：出现白名单外的第一方模块（`one_dragon*`、`one_dragon_qt*`、`zzz_od*`、`onnxocr*`）时打印模块名并让构建失败，同时打印实际冻结的第一方模块清单，便于审查。
+
+### 冻结包如何找到磁盘子模块
+
+PyInstaller 6.21 的冻结查找器处理冻结包时，只在 PYZ 和 `_MEIPASS/<包路径>` 中查找子模块。没有打进 PYZ 的子模块（例如 `one_dragon.base.operation.one_dragon_context`、`one_dragon_qt.*`）只能通过追加到包 `__path__` 的磁盘目录找到。因此激活源码时：
+
+1. 从 `sys.path` 移除两棵候选源码树，再把选中的源码根追加到末尾；
+2. 给 `sys.modules` 中所有已加载的包追加选中源码里的同名目录，同时更新 `__spec__.submodule_search_locations`，并移除另一棵候选源码树的旧路径；
+3. 在 `PathFinder` 前插入 `SourcePackageFinder`，对之后才首次导入、且选中源码中存在同名目录的包做同样的追加；
+4. 调用 `importlib.invalidate_caches()`。
+
+冻结路径始终排在前面，所以白名单模块使用冻结版本，磁盘源码只补齐未冻结的模块。顺序约束：冻结包必须在追加源码路径之前已经导入（启动内核和项目入口的顶层导入会加载它们），否则磁盘上的同名模块（例如 `one_dragon.version`）可能先于冻结版本被加载，启动器会显示源码里的占位版本。
 
 ## 源码选择
 
-启动内核通过以下环境变量把选择结果传给业务代码：
+启动内核通过 `runtime_layout` 中定义的环境变量把选择结果传给业务代码：
 
 - `ONE_DRAGON_SOURCE_ROOT`：当前唯一启用的源码根。
 - `ONE_DRAGON_RUNTIME_MODE`：`external` 或 `recovery`。
 
-`one_dragon.utils.runtime_source` 提供统一读取接口。正常模式把安装目录 `src/` 追加到模块搜索路径末尾；恢复模式只追加 `.runtime/builtin_src/src/`。切换前会从 `sys.path` 中移除两棵候选源码树，防止同时存在。项目 profile 会在冻结入口中提前加载，因此启动内核还会根据正常和恢复入口模块名，把选中源码树追加到已缓存业务入口父包的搜索路径末尾。已有冻结路径保持在前面，磁盘源码只补齐未冻结模块。Git、下载、更新、启动器替换事务和恢复编排等稳定模块由 profile 的 `frozen_import_modules` 声明并冻结在启动器中，不随外部业务源码切换；恢复界面及其他业务入口仍从选中的源码树动态加载。
+`one_dragon.utils.runtime_source` 提供统一读取接口。正常模式只激活安装目录 `src/`；恢复模式只激活 `.runtime/builtin_src/src/`。
 
 恢复模式设置 `sys.dont_write_bytecode = True`，不在内置快照中写入 `pyc`。
 
@@ -115,7 +138,7 @@ ready 前的导入、同步、窗口创建或上下文初始化失败会触发�
 
 尊重 `sys.path` 只能决定模块从哪棵源码树加载，不能保证对应第三方依赖已经打包。因此，只要外部源码仍能独立更新，模块清单兼容检查就不能删除。
 
-`OneDragon-RuntimeLauncher.spec` 在 Analysis 阶段运行 `generate_module_manifest.py`，但不再扫描并冻结业务包树。`module_manifest.py` 仍作为数据文件写入 `.runtime/`，供 `GitService` 比较目标代码清单。
+`OneDragon-RuntimeLauncher.spec` 在 Analysis 阶段运行 `generate_module_manifest.py`，同时取得第一方包名用于生成冻结边界的 `excludes`。`module_manifest.py` 仍作为数据文件写入 `.runtime/`，供 `GitService` 比较目标代码清单。
 
 ## 与更新服务的边界
 
@@ -125,6 +148,10 @@ ready 前的导入、同步、窗口创建或上下文初始化失败会触发�
 
 恢复窗口只通过 Qt 适配器接收恢复服务回调，不复用下载队列弹窗；进度、阶段、下载源、错误和取消操作直接显示在窗口内。`RuntimeLauncher.zip` 中的 `.runtime` 必须包含完整内置源码和对应清单，使最终替换时运行时、内置源码和启动内核保持同一发行版本。
 
+## 启动器包的最低版本
+
+正常模式在资源管理页更新集成启动器时，暂存包必须带 `.runtime/builtin_src/src/` 和 `.runtime/builtin_src/manifest.json`，否则拒绝安装并提示“该启动器包版本过旧、缺少内置源码，不支持安装”。也就是说，集成启动器只能更新到首个带内置源码的发行版（本功能合入后的第一个发行版）或更新的版本；更早的 `RuntimeLauncher.zip` 不能再通过启动器更新安装，只能手动下载 WithRuntime 包重新部署。
+
 ## 发行产物
 
 | 文件 | 内容 | 用途 |
@@ -133,15 +160,15 @@ ready 前的导入、同步、窗口创建或上下文初始化失败会触发�
 | `{version}-WithRuntime.zip` | exe + `.runtime` + 外部 `src` + 内置源码 | 首次部署，模型按需下载 |
 | `RuntimeLauncher.zip` | exe + `.runtime` + 内置源码，不含外部 `src` | 已有环境就地升级 |
 
-发布整理脚本会在打包前确认外部入口、恢复入口、内置清单和发行版本一致。`RuntimeLauncher.zip` 通过排除顶层 `src/` 保留“只有内置源码”的更新包结构；内置快照位于 `.runtime` 内，不会被排除。
+发布整理脚本和内置源码生成脚本通过 `deploy/runtime_launcher_build.py`（可用 `--build-config` 替换）读取项目 profile，在打包前确认外部入口、恢复入口、内置清单和发行版本一致。profile 只依赖标准库，因此这两个脚本不需要安装项目运行时依赖。`RuntimeLauncher.zip` 通过排除顶层 `src/` 保留“只有内置源码”的更新包结构；内置快照位于 `.runtime` 内，不会被排除。
 
 ## 关键文件
 
 | 文件 | 说明 |
 |---|---|
 | `src/one_dragon/launcher/runtime_launcher_bootstrap/launcher.py` | 冻结启动内核 |
-| `src/one_dragon/launcher/runtime_launcher_bootstrap/profile.py` | 定义项目 profile 抽象基类 |
-| `src/zzz_od/win_exe/runtime_launcher_profile.py` | 提供绝区零入口、显示名称和必要源码文件 |
+| `src/one_dragon/launcher/runtime_launcher_bootstrap/profile.py` | 定义项目 profile 抽象基类和公共冻结白名单 |
+| `src/zzz_od/win_exe/runtime_launcher_profile.py` | 提供绝区零入口、显示名称、必要源码文件和冻结白名单 |
 | `src/zzz_od/win_exe/runtime_launcher_bootstrap.py` | 使用绝区零 profile 启动通用内核 |
 | `src/one_dragon/version.py` | 统一发行版本 |
 | `src/one_dragon/launcher/runtime_launcher_bootstrap/runtime_identity.py` | 运行时标识 |
@@ -151,7 +178,11 @@ ready 前的导入、同步、窗口创建或上下文初始化失败会触发�
 | `src/one_dragon/envs/launcher_update_transaction.py` | 启动器备份、回滚和清理事务 |
 | `src/one_dragon_qt/widgets/setting_card/download_source_settings_group.py` | 资源页和恢复页共用的下载源与代理设置 |
 | `deploy/generate_builtin_source.py` | 生成完整内置源码和 SHA-256 清单 |
-| `deploy/OneDragon-RuntimeLauncher.spec` | 只冻结启动内核和第三方依赖 |
+| `deploy/OneDragon-RuntimeLauncher.spec` | 按 profile 白名单冻结启动内核，排除其余第一方模块并做构建断言 |
+| `deploy/runtime_launcher_build.py` | 项目构建适配，声明 profile 和冻结入口脚本 |
+| `src/one_dragon/launcher/runtime_launcher_bootstrap/build.py` | 构建适配声明与加载器 |
+| `src/one_dragon/launcher/runtime_launcher_bootstrap/runtime_layout.py` | 目录布局、文件名和环境变量约定 |
+| `src/one_dragon/launcher/runtime_launcher_bootstrap/source_packages.py` | 给冻结包追加磁盘源码搜索路径 |
 | `src/zzz_od/win_exe/source_sync.py` | 绝区零外部源码同步策略 |
 | `src/one_dragon/utils/runtime_source.py` | 当前源码根和模式读取接口 |
 | `src/zzz_od/win_exe/runtime_launcher.py` | 正常业务动态入口 |

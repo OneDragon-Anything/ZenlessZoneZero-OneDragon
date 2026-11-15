@@ -1,4 +1,16 @@
+"""项目接入集成启动器时提供的配置。
+
+本模块属于冻结启动内核，只能依赖标准库；项目子类也必须保持这一点，
+同步代码等需要业务依赖的实现只能在方法内部延迟导入。
+"""
+
 from abc import ABC, abstractmethod
+
+CORE_FROZEN_MODULE_TREES: tuple[str, ...] = (
+    'one_dragon.launcher',
+    'one_dragon.version',
+)
+"""公共启动内核固定冻结的模块树。"""
 
 
 class RuntimeLauncherProfile(ABC):
@@ -13,13 +25,20 @@ class RuntimeLauncherProfile(ABC):
     @property
     @abstractmethod
     def runtime_entry_module(self) -> str:
-        """返回正常模式动态入口模块。"""
+        """返回提供 run_gui(on_ready) 与 run_onedragon(launch_args, on_ready) 的模块。
+
+        入口返回 int 或 None，完整业务初始化成功后才调用 on_ready()。
+        初始化异常应传给监督器；GUI 在 ready 前返回 0 视为用户正常退出。
+        """
         raise NotImplementedError
 
     @property
     @abstractmethod
     def recovery_entry_module(self) -> str:
-        """返回恢复模式动态入口模块。"""
+        """返回提供 main(failure_reason=..., launcher_version=...) 的恢复模块。
+
+        恢复入口返回 int 或 None，不报告 ready，失败时不再次自动回退。
+        """
         raise NotImplementedError
 
     @property
@@ -35,12 +54,21 @@ class RuntimeLauncherProfile(ABC):
         raise NotImplementedError
 
     @property
-    def frozen_import_modules(self) -> tuple[str, ...]:
-        """返回必须固定在启动器中的稳定模块。"""
-        return ()
+    def frozen_module_trees(self) -> tuple[str, ...]:
+        """返回允许冻结进启动器的第一方模块树。
+
+        每一项包含它自己和全部子模块，父包只冻结 __init__。
+        spec 用它生成 excludes，并在构建后校验 PYZ 中没有白名单外的第一方模块。
+        项目应在默认值后追加自己的冻结入口模块和 profile 模块，
+        这些模块只能依赖标准库和白名单内的模块。
+        """
+        return CORE_FROZEN_MODULE_TREES
 
     def sync_source(self, launcher_version: str) -> bool:
         """同步外部源码；不需要同步的项目保持默认实现。
+
+        调用时外部源码已经激活，实现应在方法内延迟导入同步代码，
+        让同步、Git 和环境配置都来自外部源码而不是冻结进启动器。
 
         Args:
             launcher_version: 当前启动内核版本。

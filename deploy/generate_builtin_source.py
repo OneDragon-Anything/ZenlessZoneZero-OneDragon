@@ -12,6 +12,9 @@ _SRC_ROOT = _REPO_ROOT / 'src'
 if str(_SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(_SRC_ROOT))
 
+from one_dragon.launcher.runtime_launcher_bootstrap.build import (
+    load_runtime_launcher_build,
+)
 from one_dragon.launcher.runtime_launcher_bootstrap.builtin_manifest import (
     MANIFEST_SCHEMA_VERSION,
 )
@@ -26,7 +29,6 @@ from one_dragon.launcher.runtime_launcher_bootstrap.runtime_layout import (
     BUILTIN_SOURCE_SUBDIR,
 )
 from one_dragon.version import __version__
-from zzz_od.win_exe.runtime_launcher_profile import ZRuntimeLauncherProfile
 
 
 def _sha256(path: Path) -> str:
@@ -113,13 +115,11 @@ def generate_builtin_source(
     source_root: Path,
     output_root: Path,
     release_version: str,
-    profile: RuntimeLauncherProfile | None = None,
+    profile: RuntimeLauncherProfile,
 ) -> Path:
     """复制完整源码并生成恢复模式完整性清单。"""
     source_root = source_root.resolve()
     output_root = output_root.resolve()
-    if profile is None:
-        profile = ZRuntimeLauncherProfile()
     _validate_paths(source_root, output_root, profile.required_builtin_files)
     if not release_version:
         raise ValueError('发行版本不能为空')
@@ -147,6 +147,12 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     repo_root = Path(__file__).resolve().parents[1]
     parser = argparse.ArgumentParser(description='生成集成启动器内置源码快照')
     parser.add_argument(
+        '--build-config',
+        type=Path,
+        default=repo_root / 'deploy' / 'runtime_launcher_build.py',
+        help='项目构建适配文件，提供 profile',
+    )
+    parser.add_argument(
         '--source-root',
         type=Path,
         default=repo_root / 'src',
@@ -172,6 +178,7 @@ def main(argv: list[str] | None = None) -> int:
         args.source_root,
         args.output_root,
         args.release_version,
+        load_runtime_launcher_build(args.build_config).profile,
     )
     print(f'内置源码清单已生成: {manifest_path}')
     return 0

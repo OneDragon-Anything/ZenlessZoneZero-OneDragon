@@ -8,6 +8,7 @@ import subprocess
 import sys
 import traceback
 from dataclasses import dataclass
+from importlib.machinery import PathFinder
 from pathlib import Path
 from types import ModuleType
 
@@ -19,6 +20,9 @@ from one_dragon.launcher.runtime_launcher_bootstrap.builtin_source_validator imp
 )
 from one_dragon.launcher.runtime_launcher_bootstrap.profile import (
     RuntimeLauncherProfile,
+)
+from one_dragon.launcher.runtime_launcher_bootstrap.source_packages import (
+    SourcePackageFinder,
 )
 from one_dragon.version import __version__
 
@@ -92,7 +96,10 @@ class RuntimeLauncherSupervisor:
         """使用安装目录外部源码启动正常应用。"""
         try:
             self._validate_external_source()
-            self._activate_source(self.paths.external_src, runtime_layout.RUNTIME_MODE_EXTERNAL)
+            self._activate_source(
+                self.paths.external_src,
+                runtime_layout.RUNTIME_MODE_EXTERNAL,
+            )
             pre_modules = set(sys.modules)
             source_changed = bool(self.profile.sync_source(self.version))
             if source_changed:
@@ -128,7 +135,10 @@ class RuntimeLauncherSupervisor:
         """只使用内置源码启动轻量恢复界面。"""
         try:
             self._validate_builtin_source()
-            self._activate_source(self.paths.builtin_src, runtime_layout.RUNTIME_MODE_RECOVERY)
+            self._activate_source(
+                self.paths.builtin_src,
+                runtime_layout.RUNTIME_MODE_RECOVERY,
+            )
             self._hide_console()
             recovery_entry = importlib.import_module(
                 self.profile.recovery_entry_module
@@ -178,12 +188,23 @@ class RuntimeLauncherSupervisor:
         ).validate()
 
     def _activate_source(self, source_root: Path, mode: str) -> None:
-        """只激活选中的一棵业务源码树。"""
+        """只激活选中的一棵业务源码树。
+
+        冻结包（one_dragon、one_dragon.launcher、one_dragon.version、
+        项目入口父包等）在调用前已经由启动内核和项目入口的顶层导入加载，
+        之后才把源码根追加到 sys.path 末尾。顺序不能反：若先放入源码路径，
+        磁盘上的同名模块（例如 one_dragon.version）可能先于冻结版本被加载。
+
+        冻结包只包含白名单内的模块，其余子模块要从磁盘源码加载。PyInstaller
+        的冻结查找器对冻结包只查 PYZ 和 _MEIPASS 下的同名目录，因此需要给
+        每个已加载的包追加所选源码中的对应目录，并在 PathFinder 前插入
+        SourcePackageFinder，覆盖之后才首次导入的包。
+        """
         selected = source_root.resolve()
-        rejected = {
+        candidate_roots = (
             self.paths.external_src.resolve(),
             self.paths.builtin_src.resolve(),
-        }
+        )
         retained: list[str] = []
         for entry in sys.path:
             try:
@@ -191,41 +212,26 @@ class RuntimeLauncherSupervisor:
             except (OSError, RuntimeError, ValueError):
                 retained.append(entry)
                 continue
-            if entry_path not in rejected:
+            if entry_path not in candidate_roots:
                 retained.append(entry)
-
         sys.path[:] = [*retained, str(selected)]
-        package_names = {
-            'one_dragon',
-            'one_dragon.launcher',
-        }
-        for entry_module in (
-            self.profile.runtime_entry_module,
-            self.profile.recovery_entry_module,
-        ):
-            module_parts = entry_module.split('.')
-            package_names.update(
-                '.'.join(module_parts[:index])
-                for index in range(1, len(module_parts))
-            )
-        for package_name in sorted(package_names, key=lambda name: name.count('.')):
-            relative_root = Path(*package_name.split('.'))
-            package = sys.modules.get(package_name)
-            selected_package_root = selected / relative_root
-            if package is None or not selected_package_root.is_dir():
+
+        finder = SourcePackageFinder(selected, candidate_roots)
+        sys.meta_path[:] = [
+            entry for entry in sys.meta_path
+            if not isinstance(entry, SourcePackageFinder)
+        ]
+        sys.meta_path.insert(sys.meta_path.index(PathFinder), finder)
+        for package_name, package in tuple(sys.modules.items()):
+            package_path = getattr(package, '__path__', None)
+            if package_path is None:
                 continue
-            rejected_package_roots = {
-                (self.paths.external_src / relative_root).resolve(),
-                (self.paths.builtin_src / relative_root).resolve(),
-            }
-            package.__path__ = [
-                *[
-                    path
-                    for path in getattr(package, '__path__', ())
-                    if Path(path).resolve() not in rejected_package_roots
-                ],
-                str(selected_package_root),
-            ]
+            package.__path__ = finder.package_paths(package_name, package_path)
+            spec = getattr(package, '__spec__', None)
+            if spec is not None and spec.submodule_search_locations is not None:
+                spec.submodule_search_locations = package.__path__
+        importlib.invalidate_caches()
+
         if mode == runtime_layout.RUNTIME_MODE_RECOVERY:
             sys.dont_write_bytecode = True
         os.environ[runtime_layout.SOURCE_ROOT_ENV] = str(selected)

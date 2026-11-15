@@ -17,6 +17,9 @@ _SRC_ROOT = _REPO_ROOT / 'src'
 if str(_SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(_SRC_ROOT))
 
+from one_dragon.launcher.runtime_launcher_bootstrap.build import (
+    load_runtime_launcher_build,
+)
 from one_dragon.launcher.runtime_launcher_bootstrap.profile import (
     RuntimeLauncherProfile,
 )
@@ -28,7 +31,6 @@ from one_dragon.launcher.runtime_launcher_bootstrap.runtime_layout import (
     RUNTIME_DIR,
     RUNTIME_LAUNCHER_EXE,
 )
-from zzz_od.win_exe.runtime_launcher_profile import ZRuntimeLauncherProfile
 
 
 def _log(msg: str) -> None:
@@ -186,11 +188,9 @@ def _write_dir_contents(
 def _validate_runtime_launcher_dir(
     runtime_launcher_dir: Path,
     release_version: str,
-    profile: RuntimeLauncherProfile | None = None,
+    profile: RuntimeLauncherProfile,
 ) -> None:
     """确认三种集成启动器发行包需要的两棵源码树都已准备。"""
-    if profile is None:
-        profile = ZRuntimeLauncherProfile()
     builtin_root = runtime_launcher_dir / RUNTIME_DIR / BUILTIN_SOURCE_DIR
     manifest_path = builtin_root / BUILTIN_MANIFEST
     required_paths = [
@@ -306,6 +306,7 @@ def main() -> int:
         description="Prepare release assets and package Full/Full-Environment/WithRuntime-Full."
     )
     parser.add_argument("--repo-root", default=".", help="Repository root (default: .)")
+    parser.add_argument("--build-config", type=Path, help="项目构建适配文件，默认 deploy/runtime_launcher_build.py")
     parser.add_argument("--release-version", required=True, help="Release version")
     parser.add_argument("--dist-src", default="deploy/dist", help="Downloaded dist artifact directory")
     parser.add_argument("--dist-name", default="dist", help="Name of dist directory after moving to parent")
@@ -314,6 +315,9 @@ def main() -> int:
 
     repo_root = Path(args.repo_root).resolve()
     release_version = args.release_version
+    project_build = load_runtime_launcher_build(
+        args.build_config or repo_root / 'deploy' / 'runtime_launcher_build.py'
+    )
 
     # token通过环境变量注入
     token = os.environ.get("GITHUB_TOKEN", "")
@@ -380,7 +384,7 @@ def main() -> int:
         raise SystemExit(f"Missing {runtime_launcher_dir}")
     if not runtime_launcher_exe.exists():
         raise SystemExit(f"Missing {runtime_launcher_exe}")
-    _validate_runtime_launcher_dir(runtime_launcher_dir, release_version)
+    _validate_runtime_launcher_dir(runtime_launcher_dir, release_version, project_build.profile)
 
     shutil.copy2(installer_exe, repo_root / "OneDragon-Installer.exe")
     shutil.copy2(launcher_exe, repo_root / "OneDragon-Launcher.exe")
