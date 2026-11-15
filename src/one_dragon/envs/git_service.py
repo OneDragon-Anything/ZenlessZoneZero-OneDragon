@@ -35,7 +35,7 @@ from pygit2.enums import CheckoutStrategy, ConfigLevel, ResetMode, SortMode
 from one_dragon.base.config.config_item import ConfigItem
 from one_dragon.envs.env_config import EnvConfig
 from one_dragon.envs.repo_config import RepoConfig, RepositoryItem
-from one_dragon.utils import os_utils, runtime_source
+from one_dragon.utils import os_utils
 from one_dragon.utils.i18_utils import gt
 from one_dragon.utils.log_utils import log
 
@@ -64,6 +64,14 @@ class GitSyncStatus(StrEnum):
     LOCAL_CHANGES = '检测到程序文件有改动，未自动更新'
     LOCAL_UPDATE_FAILED = '更新没有完成'
     FAILED = '更新失败'
+
+
+class GitTagError(RuntimeError):
+    """拉取或检出指定版本失败，消息可直接展示给用户。"""
+
+    def __init__(self, status: GitSyncStatus, message: str) -> None:
+        super().__init__(message)
+        self.status: GitSyncStatus = status
 
 
 class _LocalGitMetadataError(RuntimeError):
@@ -565,9 +573,20 @@ class GitService:
         env_config: EnvConfig,
         repo_config: RepoConfig,
         repo_dir: str | None = None,
+        check_runtime_manifest: bool = True,
     ) -> None:
+        """创建 Git 服务。
+
+        Args:
+            env_config: 环境配置。
+            repo_config: 仓库配置。
+            repo_dir: 仓库目录，默认工作目录。
+            check_runtime_manifest: 冻结运行时下切换代码前是否检查模块清单兼容性。
+                恢复模式随后会替换为同一版本的启动器，可以关闭。
+        """
         self.env_config: EnvConfig = env_config
         self.repo_config: RepoConfig = repo_config
+        self.check_runtime_manifest: bool = check_runtime_manifest
 
         if repo_dir:
             if not Path(repo_dir).is_absolute():
@@ -1391,7 +1410,7 @@ class GitService:
 
         本地清单从 .runtime/module_manifest.py 读取（打包时写入），
         远程清单路径从目标 commit 的 project.yml 的 manifest_path 字段获取。
-        仅在正常模式的 frozen 环境（PyInstaller 打包后）下执行检查。
+        仅在 frozen 环境（PyInstaller 打包后）且 check_runtime_manifest 为 True 时执行检查。
 
         Args:
             target_oid: 目标提交 OID
@@ -1399,7 +1418,7 @@ class GitService:
         Returns:
             (是否兼容, 提示消息)
         """
-        if runtime_source.is_recovery_mode() or not getattr(sys, 'frozen', False):
+        if not self.check_runtime_manifest or not getattr(sys, 'frozen', False):
             return True, ''
 
         # 读取本地 manifest（打包进 .runtime/ 的文件）
@@ -1476,10 +1495,7 @@ class GitService:
             log.warning('检查模块清单时出错，跳过检查', exc_info=True)
             return True, ''
 
-    def _checkout_branch(
-        self,
-        force: bool = True,
-    ) -> tuple[GitSyncStatus, bool, str]:
+    def _checkout_branch(self) -> tuple[GitSyncStatus, bool, str]:
         """切换到目标分支，并返回是否发生了分支切换。"""
         try:
             repo = self._open_repo()
@@ -1514,10 +1530,7 @@ class GitService:
                 return GitSyncStatus.LOCAL_UPDATE_FAILED, False, message
 
         try:
-            repo.checkout(
-                local_ref,
-                strategy=CheckoutStrategy.FORCE if force else CheckoutStrategy.SAFE,
-            )
+            repo.checkout(local_ref, strategy=CheckoutStrategy.FORCE)
             repo.set_head(local_ref)
             log.info(f'成功切换到分支 {branch_name}')
             return GitSyncStatus.SUCCESS, branch_changed, ''
@@ -1581,7 +1594,6 @@ class GitService:
         self,
         progress_callback: Callable[[float, str], None] | None = None,
         initial_tag: str | None = None,
-        before_checkout: Callable[[], bool | None] | None = None,
     ) -> tuple[GitSyncStatus, str]:
         """初始化本地仓库并同步远程目标分支。"""
         if progress_callback:
@@ -1624,20 +1636,10 @@ class GitService:
                 log.error(f'从初始 tag 创建本地分支失败: {initial_tag}', exc_info=True)
                 return GitSyncStatus.LOCAL_UPDATE_FAILED, message
 
-        checkout_force = True
-        if before_checkout is not None:
-            decision = before_checkout()
-            if decision is None:
-                return GitSyncStatus.LOCAL_CHANGES, gt('已取消覆盖本地改动')
-            checkout_force = decision
-
         if progress_callback:
             progress_callback(4 / 6, gt('切换到目标分支'))
 
-        if before_checkout is None:
-            checkout_status, _, message = self._checkout_branch()
-        else:
-            checkout_status, _, message = self._checkout_branch(force=checkout_force)
+        checkout_status, _, message = self._checkout_branch()
         if checkout_status is not GitSyncStatus.SUCCESS:
             return checkout_status, message
 
@@ -1645,7 +1647,7 @@ class GitService:
             if progress_callback:
                 progress_callback(5 / 6, gt('同步本地代码'))
 
-            sync_status, message = self._sync_with_remote(force=checkout_force)
+            sync_status, message = self._sync_with_remote(force=True)
             if sync_status not in (GitSyncStatus.SUCCESS, GitSyncStatus.UP_TO_DATE):
                 return sync_status, message
 
@@ -1973,66 +1975,86 @@ class GitService:
             return []
         return self._sort_version_tags(heads)
 
-    def fetch_tag_code(
+    def fetch_tag(
         self,
         tag_name: str,
         progress_callback: Callable[[float, str], None] | None = None,
-        force: bool = False,
-        before_checkout: Callable[[], bool | None] | None = None,
-    ) -> tuple[GitSyncStatus, str]:
-        """拉取并检出指定版本标签。检出前回调返回是否强制检出，None 表示取消。"""
-        try:
-            if not tag_name:
-                return GitSyncStatus.LOCAL_UPDATE_FAILED, gt('未选择代码版本')
-            if self.check_repo_exists():
-                validate_status, message = self._validate_working_directory()
-                if (
-                    validate_status is not GitSyncStatus.SUCCESS
-                    and not force
-                    and before_checkout is None
-                ):
-                    return validate_status, message
-                fetch_status, message = self._fetch_remote(
-                    progress_callback,
-                    0.0,
-                    0.7,
-                    tag_name,
-                )
-                if fetch_status is not GitSyncStatus.SUCCESS:
-                    return fetch_status, message
-                repo = self._open_repo(refresh=True)
-            else:
-                status, message = self._clone_repository(
-                    progress_callback,
-                    tag_name,
-                    before_checkout=before_checkout,
-                )
-                if status is not GitSyncStatus.SUCCESS:
-                    return status, message
-                repo = self._open_repo(refresh=True)
+    ) -> str:
+        """拉取指定版本标签，不改动工作区和 HEAD。
 
-            tag_ref = f'refs/tags/{tag_name}'
+        本地仓库不存在时先初始化空仓库。只导入 refs/tags/<tag_name>，
+        不更新远程跟踪分支。
+
+        Args:
+            tag_name: 版本标签。
+            progress_callback: 拉取进度回调。
+
+        Returns:
+            标签指向的提交 ID。
+
+        Raises:
+            GitTagError: 初始化仓库、拉取或解析标签失败。
+        """
+        if not tag_name:
+            raise GitTagError(GitSyncStatus.LOCAL_UPDATE_FAILED, gt('未选择代码版本'))
+        if not self.check_repo_exists():
+            try:
+                init_repository(self.repo_dir)
+            except Exception as error:
+                log.error('初始化本地 Git 仓库失败', exc_info=True)
+                raise GitTagError(
+                    GitSyncStatus.LOCAL_UPDATE_FAILED,
+                    gt('初始化本地 Git 仓库失败'),
+                ) from error
+
+        status, message = self._fetch_remote(progress_callback, 0.0, 1.0, tag_name)
+        if status is not GitSyncStatus.SUCCESS:
+            raise GitTagError(status, message)
+
+        tag_ref = f'refs/tags/{tag_name}'
+        try:
+            repo = self._open_repo(refresh=True)
             if tag_ref not in repo.references:
-                return GitSyncStatus.REMOTE_UNAVAILABLE, gt('指定代码版本不存在')
-            tag_commit = repo.revparse_single(tag_ref).peel(Commit)
-            if before_checkout is not None:
-                checkout_force = before_checkout()
-                if checkout_force is None:
-                    return GitSyncStatus.LOCAL_CHANGES, gt('已取消覆盖本地改动')
-                force = checkout_force
-            if progress_callback:
-                progress_callback(0.8, gt('切换到指定代码版本'))
+                raise GitTagError(
+                    GitSyncStatus.REMOTE_UNAVAILABLE,
+                    gt('指定代码版本不存在'),
+                )
+            return str(repo.revparse_single(tag_ref).peel(Commit).id)
+        except GitTagError:
+            raise
+        except Exception as error:
+            log.error(f'解析代码版本失败: {tag_name}', exc_info=True)
+            raise GitTagError(
+                GitSyncStatus.LOCAL_UPDATE_FAILED,
+                gt('解析代码版本失败'),
+            ) from error
+
+    def checkout_commit(self, commit_id: str, force: bool) -> None:
+        """把工作区和 HEAD 切换到指定提交，HEAD 处于分离状态。
+
+        不移动任何本地分支；之后正常同步时会按配置分支重新切换。
+
+        Args:
+            commit_id: 目标提交 ID。
+            force: 是否覆盖工作区未提交改动；False 时遇到冲突直接失败。
+
+        Raises:
+            GitTagError: 检出失败。
+        """
+        try:
+            repo = self._open_repo()
+            commit = repo.revparse_single(commit_id).peel(Commit)
             repo.checkout_tree(
-                tag_commit,
+                commit,
                 strategy=CheckoutStrategy.FORCE if force else CheckoutStrategy.SAFE,
             )
-            repo.set_head(tag_ref)
-            if progress_callback:
-                progress_callback(1.0, gt('代码更新完成'))
-            return GitSyncStatus.SUCCESS, gt('更新完成')
-        except Exception:
-            log.error(f'检出指定代码版本失败: {tag_name}', exc_info=True)
-            return GitSyncStatus.LOCAL_UPDATE_FAILED, gt('更新没有完成')
+            repo.set_head(commit.id)
+        except Exception as error:
+            log.error(f'检出代码版本失败: {commit_id}', exc_info=True)
+            raise GitTagError(
+                GitSyncStatus.LOCAL_UPDATE_FAILED,
+                gt('切换到指定代码版本失败'),
+            ) from error
 
     def get_latest_tag(self) -> tuple[str, str]:
         """返回最新稳定版和最新测试版；未找到时返回空字符串。"""

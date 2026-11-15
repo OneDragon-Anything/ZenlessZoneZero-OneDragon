@@ -14,7 +14,7 @@ from one_dragon.base.web.common_downloader import (
     ResourceDownloadProgress,
 )
 from one_dragon.base.web.zip_downloader import ZipDownloader
-from one_dragon.envs.git_service import GitSyncStatus, WorkingDirectorySnapshot
+from one_dragon.envs.git_service import GitTagError, WorkingDirectorySnapshot
 from one_dragon.envs.launcher_asset_probe import LauncherAssetNotFoundError
 from one_dragon.utils.log_utils import log
 
@@ -69,15 +69,6 @@ class RecoveryTargetUnavailableError(RecoveryRepairError):
     """所选通道没有可用的版本或启动器安装包。"""
 
 
-@dataclass
-class _CheckoutCommitState:
-    """记录检出前最后确认过的工作区状态。"""
-
-    snapshot: WorkingDirectorySnapshot
-    force: bool | None = None
-    error: Exception | None = None
-
-
 class RecoveryRepairService:
     """不依赖 Qt 的恢复模式一键重装流程。"""
 
@@ -100,7 +91,6 @@ class RecoveryRepairService:
         self._state_lock = threading.Lock()
         self._target: str = ''
         self._tag: str = ''
-        self._checkout_state: _CheckoutCommitState | None = None
 
     def set_event_callback(self, callback: RecoveryEventCallback | None) -> None:
         """设置状态回调。"""
@@ -170,17 +160,19 @@ class RecoveryRepairService:
         """按选版本、下载校验、检出代码、替换启动器的顺序执行重装。"""
         try:
             initial_snapshot = self._get_workspace_snapshot()
-            force = self._ensure_workspace_confirmation(
+            approved = self._ensure_workspace_confirmation(
                 initial_snapshot,
                 preapproved=self._force_decision is True,
             )
-            if force is None:
+            if approved is None:
                 self._emit_cancelled()
                 return
 
             self._tag, urls = self._select_repair_target()
             staging_dir = self._download_and_validate_launcher(urls)
-            self._checkout_selected_tag(initial_snapshot, force)
+            commit_id = self._fetch_selected_tag()
+            checkout_force = self._confirm_commit(initial_snapshot)
+            self._checkout_selected_commit(commit_id, checkout_force)
             self._apply_launcher(staging_dir)
             self._emit(RecoveryRepairEvent(
                 RecoveryRepairStage.SUCCEEDED,
@@ -236,57 +228,44 @@ class RecoveryRepairService:
         self._check_cancelled()
         return staging_dir
 
-    def _checkout_selected_tag(
-        self,
-        initial_snapshot: WorkingDirectorySnapshot,
-        force: bool,
-    ) -> None:
-        """检出选定版本；真正写入前再次确认工作区没有变化。"""
-        self._checkout_state = _CheckoutCommitState(initial_snapshot)
+    def _fetch_selected_tag(self) -> str:
+        """拉取选定版本，返回提交 ID；这一步不改动工作区。"""
         self._emit(RecoveryRepairEvent(
             RecoveryRepairStage.SYNCING_CODE,
             progress=0.6,
             tag=self._tag,
             message=f'正在同步代码 {self._tag}',
         ))
-        status, message = self.ctx.git_service.fetch_tag_code(
-            self._tag,
-            progress_callback=self._on_git_progress,
-            force=force,
-            before_checkout=self._before_checkout,
-        )
-        if self._checkout_state.error is not None:
-            raise self._checkout_state.error
-        if status is GitSyncStatus.LOCAL_CHANGES:
-            raise _RecoveryCancelled
-        if status not in (GitSyncStatus.SUCCESS, GitSyncStatus.UP_TO_DATE):
-            raise RecoveryRepairError(message)
-        if not self._commit_started:
-            self._check_cancelled()
+        try:
+            commit_id = self.ctx.git_service.fetch_tag(
+                self._tag,
+                progress_callback=self._on_git_progress,
+            )
+        except GitTagError as error:
+            raise RecoveryRepairError(str(error)) from error
+        self._check_cancelled()
+        return commit_id
 
-    def _before_checkout(self) -> bool | None:
-        """返回是否强制检出；返回 None 表示取消，异常先暂存给外层抛出。"""
-        state = self._checkout_state
-        if self._commit_started:
-            return state.force
+    def _confirm_commit(self, confirmed_snapshot: WorkingDirectorySnapshot) -> bool:
+        """真正写入工作区前再次比对快照，变化时重新确认，然后进入不可取消阶段。
+
+        Args:
+            confirmed_snapshot: 用户最近一次确认过的工作区快照。
+
+        Returns:
+            检出时是否覆盖未提交改动。
+        """
         while True:
-            try:
-                self._check_cancelled()
-                current_snapshot = self._get_workspace_snapshot()
-                if current_snapshot != state.snapshot:
-                    decision = self._ensure_workspace_confirmation(current_snapshot)
-                    if decision is None:
-                        return None
-                    state.snapshot = current_snapshot
-                    continue
-                checkout_force = bool(current_snapshot)
-            except Exception as error:
-                state.error = error
-                return None
+            self._check_cancelled()
+            current_snapshot = self._get_workspace_snapshot()
+            if current_snapshot != confirmed_snapshot:
+                if self._ensure_workspace_confirmation(current_snapshot) is None:
+                    raise _RecoveryCancelled
+                confirmed_snapshot = current_snapshot
+                continue
             with self._state_lock:
                 if self._cancel_event.is_set():
-                    return None
-                state.force = checkout_force
+                    raise _RecoveryCancelled
                 self._commit_started = True
             self._emit(RecoveryRepairEvent(
                 RecoveryRepairStage.COMMITTING,
@@ -294,7 +273,14 @@ class RecoveryRepairService:
                 tag=self._tag,
                 message='正在切换代码版本并替换启动器，请勿关闭',
             ))
-            return checkout_force
+            return bool(current_snapshot)
+
+    def _checkout_selected_commit(self, commit_id: str, force: bool) -> None:
+        """检出选定版本；进入此步后不再响应取消。"""
+        try:
+            self.ctx.git_service.checkout_commit(commit_id, force=force)
+        except GitTagError as error:
+            raise RecoveryRepairError(str(error)) from error
 
     def _apply_launcher(self, staging_dir: Path) -> None:
         """用已校验的暂存目录替换当前启动器。"""
