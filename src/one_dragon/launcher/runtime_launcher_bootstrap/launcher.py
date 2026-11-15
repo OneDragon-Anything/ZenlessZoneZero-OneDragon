@@ -138,14 +138,7 @@ class RuntimeLauncherSupervisor:
             recovery_entry = importlib.import_module(
                 self.profile.recovery_entry_module
             )
-            failure_reason = self._read_failure_reason()
-            return int(
-                recovery_entry.main(
-                    failure_reason=failure_reason,
-                    launcher_version=self.version,
-                )
-                or 0
-            )
+            return int(recovery_entry.main(launcher_version=self.version) or 0)
         except (Exception, SystemExit) as exc:
             self._show_fatal_error(
                 '恢复模式启动失败',
@@ -305,7 +298,7 @@ class RuntimeLauncherSupervisor:
                 del sys.modules[name]
 
     def _start_recovery_process(self, error_info: str) -> int:
-        """记录启动失败原因，并拉起恢复模式进程。"""
+        """把启动失败原因写入日志供排查，并拉起恢复模式进程。"""
         try:
             self.paths.failure_log.parent.mkdir(parents=True, exist_ok=True)
             self.paths.failure_log.write_text(error_info, encoding='utf-8')
@@ -321,15 +314,6 @@ class RuntimeLauncherSupervisor:
             )
             self._show_fatal_error('启动失败', fallback_error)
         return 1
-
-    def _read_failure_reason(self) -> str:
-        """读取上一次正常启动失败的原因。"""
-        if not self.paths.failure_log.is_file():
-            return '外部源码启动失败，未找到详细错误记录。'
-        return self.paths.failure_log.read_text(
-            encoding='utf-8',
-            errors='replace',
-        )
 
     @staticmethod
     def _format_failure(exc: BaseException) -> str:

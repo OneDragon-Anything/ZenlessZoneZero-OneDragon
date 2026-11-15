@@ -2,11 +2,16 @@ from functools import cached_property
 
 from one_dragon.base.operation.one_dragon_env_context import OneDragonEnvContext
 from one_dragon.envs.git_service import GitService
-from zzz_od.config.model_config import ModelConfig
 
 
 class RecoveryContext(OneDragonEnvContext):
-    """恢复界面使用的轻量上下文，不创建任何自动化运行资源。"""
+    """恢复界面使用的轻量上下文，不创建任何自动化运行资源。
+
+    项目和仓库配置优先读取启动器自带的版本，避免损坏的外部配置让恢复界面也无法启动。
+    """
+
+    def __init__(self) -> None:
+        OneDragonEnvContext.__init__(self, prefer_bundled_config=True)
 
     @cached_property
     def git_service(self) -> GitService:
@@ -16,10 +21,3 @@ class RecoveryContext(OneDragonEnvContext):
             self.repo_config,
             check_runtime_manifest=False,
         )
-
-    @cached_property
-    def model_config(self) -> ModelConfig:
-        return ModelConfig(self.repo_config)
-
-    def init_ocr(self) -> None:
-        """恢复模式只保存 OCR 配置，不创建 OCR session。"""

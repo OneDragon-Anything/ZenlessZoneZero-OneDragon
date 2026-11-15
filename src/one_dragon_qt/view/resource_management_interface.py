@@ -20,7 +20,7 @@ from one_dragon.base.config.basic_model_config import (
     get_ocr_opts,
 )
 from one_dragon.base.config.config_item import ConfigItem
-from one_dragon.base.operation.one_dragon_env_context import OneDragonEnvContext
+from one_dragon.base.operation.one_dragon_context import OneDragonContext
 from one_dragon.base.web.common_downloader import CommonDownloaderParam
 from one_dragon.base.web.zip_downloader import ZipDownloader
 from one_dragon.envs.git_service import GitLog, GitSyncStatus
@@ -81,9 +81,9 @@ class FetchPageRunner(QThread):
 class OcrReloadRunner(QThread):
     """后台重新初始化 OCR 模型 避免下载与加载阻塞界面线程。"""
 
-    def __init__(self, ctx: OneDragonEnvContext):
+    def __init__(self, ctx: OneDragonContext):
         super().__init__()
-        self.ctx: OneDragonEnvContext = ctx
+        self.ctx: OneDragonContext = ctx
 
     def run(self) -> None:
         try:
@@ -96,16 +96,14 @@ class ResourceManagementInterface(VerticalScrollInterface):
 
     def __init__(
         self,
-        ctx: OneDragonEnvContext,
-        download_queue: DownloadQueueService | None,
+        ctx: OneDragonContext,
+        download_queue: DownloadQueueService,
         parent: QWidget | None = None,
-        launcher_type: LauncherType | None = None,
     ) -> None:
         self.page_num: int = -1
         self.page_size: int = 10
-        self.ctx: OneDragonEnvContext = ctx
+        self.ctx: OneDragonContext = ctx
         self.download_queue: DownloadQueueService = download_queue
-        self.launcher_type: LauncherType | None = launcher_type
         self._last_proxy_type: str = ctx.env_config.proxy_type
 
         VerticalScrollInterface.__init__(
@@ -273,14 +271,10 @@ class ResourceManagementInterface(VerticalScrollInterface):
 
         self.download_items_group = SettingCardGroup('更新与下载')
         self.download_items_group.addSettingCard(self.code_card)
-        self.launcher_opt = LauncherDownloadCard(
-            self.ctx,
-            launcher_type=self.launcher_type,
-            check_version=True,
-        )
+        self.launcher_opt = LauncherDownloadCard(self.ctx)
         self.launcher_opt.use_download_queue(
             self.download_queue,
-            self.build_launcher_spec,
+            self._build_launcher_spec,
         )
         self.download_items_group.addSettingCard(self.launcher_opt)
 
@@ -399,7 +393,7 @@ class ResourceManagementInterface(VerticalScrollInterface):
             ),
         )
 
-    def build_launcher_spec(self) -> ResourceDownloadSpec:
+    def _build_launcher_spec(self) -> ResourceDownloadSpec:
         """根据启动器卡片当前通道构造队列任务。"""
         launcher_type = self.launcher_opt._launcher_type
         target_version = self.launcher_opt.target_version
@@ -419,6 +413,7 @@ class ResourceManagementInterface(VerticalScrollInterface):
             title='启动器',
             current_version=current_version,
             target_version=target_version,
+            version_independent=True,
             downloader_factory=lambda selected=param: ZipDownloader(selected),
             after_download=lambda success: self._after_launcher_download(
                 launcher_type,

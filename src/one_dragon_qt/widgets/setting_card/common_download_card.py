@@ -329,8 +329,6 @@ class CommonDownloaderSettingCard(MultiPushSettingCard):
         if self.download_queue is not None and self.download_spec_factory is not None:
             spec = self.download_spec_factory()
             task = self.download_queue.get_task(spec.task_key)
-            if spec.resource_type == 'launcher':
-                task = self.download_queue.get_active_launcher_task(spec.resource_id) or task
             if task is not None and task.state in (
                 ResourceDownloadTaskState.WAITING,
                 ResourceDownloadTaskState.DOWNLOADING,
@@ -344,7 +342,7 @@ class CommonDownloaderSettingCard(MultiPushSettingCard):
                     window.show_download_queue()
                 return
             if task is not None and task.state == ResourceDownloadTaskState.CANCELLED:
-                self.download_queue.retry(task.task_key)
+                self.download_queue.retry(task.task_key, spec)
             elif task is not None and task.state == ResourceDownloadTaskState.SUCCEEDED:
                 if task.spec.resource_type == 'launcher':
                     # 启动器已替换成功，重启前再次下载没有意义，只打开队列查看结果

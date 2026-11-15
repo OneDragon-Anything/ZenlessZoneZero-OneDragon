@@ -45,10 +45,17 @@ class ResourceDownloadSpec:
     source_order: list[str] | None = None
     before_download: Callable[[], None] | None = None
     after_download: Callable[[bool], None] | None = None
+    version_independent: bool = False
+    """为 True 时同一资源只保留一个任务，去重键不含目标版本。
+
+    启动器就是这样：卡片可能写 latest，更新检查写具体 tag，但同一时间只能有一个替换任务。
+    """
 
     @property
     def task_key(self) -> str:
         """返回队列去重键。"""
+        if self.version_independent:
+            return self.resource_id
         return f'{self.resource_id}:{self.target_version}'
 
 
@@ -166,10 +173,6 @@ class DownloadQueueService(QObject):
         Returns:
             新建或已有的任务。
         """
-        if spec.resource_type == 'launcher':
-            active = self.get_active_launcher_task(spec.resource_id)
-            if active is not None:
-                return active
         existing = self.get_task(spec.task_key)
         if existing is not None:
             return existing
@@ -188,24 +191,6 @@ class DownloadQueueService(QObject):
     def get_task(self, task_key: str) -> ResourceDownloadTask | None:
         """按去重键查找任务。"""
         return next((task for task in self.tasks if task.task_key == task_key), None)
-
-    def get_active_launcher_task(self, resource_id: str) -> ResourceDownloadTask | None:
-        """返回同一启动器正在排队或执行的任务，不受目标版本写法影响。"""
-        return next(
-            (
-                task for task in self.tasks
-                if task.spec.resource_type == 'launcher'
-                and task.spec.resource_id == resource_id
-                and task.state in (
-                    ResourceDownloadTaskState.WAITING,
-                    ResourceDownloadTaskState.DOWNLOADING,
-                    ResourceDownloadTaskState.EXTRACTING,
-                    ResourceDownloadTaskState.APPLYING,
-                    ResourceDownloadTaskState.CANCELLING,
-                )
-            ),
-            None,
-        )
 
     def cancel(self, task_key: str) -> None:
         """取消运行任务或移除等待任务。"""
@@ -244,14 +229,25 @@ class DownloadQueueService(QObject):
             ):
                 self.cancel(task.task_key)
 
-    def retry(self, task_key: str) -> None:
-        """重新排队一个失败或已取消任务。"""
+    def retry(
+        self,
+        task_key: str,
+        spec: ResourceDownloadSpec | None = None,
+    ) -> None:
+        """重新排队一个失败或已取消任务。
+
+        Args:
+            task_key: 任务去重键。
+            spec: 新的资源规格；不同目标版本共用一个任务时，用它替换旧版本。
+        """
         task = self.get_task(task_key)
         if task is None or task.state not in (
             ResourceDownloadTaskState.FAILED,
             ResourceDownloadTaskState.CANCELLED,
         ):
             return
+        if spec is not None:
+            task.spec = spec
         task.state = ResourceDownloadTaskState.WAITING
         task.progress = ResourceDownloadProgress()
         task.error_message = ''

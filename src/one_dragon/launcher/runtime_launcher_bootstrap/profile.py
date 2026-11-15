@@ -60,9 +60,10 @@ class RuntimeLauncherProfile(ABC):
     @property
     @abstractmethod
     def recovery_entry_module(self) -> str:
-        """返回提供 main(failure_reason=..., launcher_version=...) 的恢复模块。
+        """返回提供 main(launcher_version=...) 的恢复模块。
 
         恢复入口返回 int 或 None，不报告 ready，失败时不再次自动回退。
+        外部源码的启动失败原因只写入启动错误日志，不传给恢复界面。
         """
         raise NotImplementedError
 

@@ -125,7 +125,9 @@ ready 前的导入、窗口创建或上下文初始化失败会触发恢复进�
 
 外部源码启动失败原因继续写入启动日志，不在恢复页面上额外叠加说明区或错误文本框。
 
-恢复模式使用 `RecoveryContext`，只提供项目配置、环境配置、仓库服务和 `ModelConfig`。它不继承 `OneDragonContext`，因此不会注册应用、创建 OCR session、控制器、键鼠监听、Overlay、推送服务或自动化运行上下文。
+恢复入口 `zzz_od.win_exe.recovery_app.main(launcher_version)` 只提供项目名称、重启方式和 `RecoveryContext`，窗口由公共的 `one_dragon_qt.windows.recovery_window.run_recovery_app()` 创建：它在正常退出、窗口初始化失败或事件循环异常时都会释放上下文；关闭窗口时先请求取消一键重装，任务未结束（包括不可取消的检出和替换阶段）就继续等待，不会中断文件替换。
+
+`RecoveryContext` 继承轻量的 `OneDragonEnvContext`，只提供项目配置、环境配置、下载、Git 和更新服务；项目和仓库配置优先读取启动器自带的版本，避免损坏的外部配置让恢复界面也无法启动；创建 `GitService` 时关闭模块清单兼容检查。它不继承 `OneDragonContext`，因此不会注册应用、创建 OCR session、控制器、键鼠监听、Overlay、推送服务或自动化运行上下文。
 
 恢复窗口只提供下载设置、版本选择、一键重装和窗口内进度状态，不提供主页、一条龙、应用运行、开发工具、账号或其他设置入口。恢复模式也不加载安装目录第三方插件。
 
@@ -201,8 +203,9 @@ ready 前的导入、窗口创建或上下文初始化失败会触发恢复进�
 | `src/zzz_od/win_exe/source_sync.py` | 绝区零外部源码同步策略 |
 | `src/one_dragon/utils/runtime_source.py` | 当前源码根和模式读取接口 |
 | `src/zzz_od/win_exe/runtime_launcher.py` | 正常业务动态入口 |
-| `src/zzz_od/win_exe/recovery_app.py` | 恢复模式发行入口薄封装 |
+| `src/zzz_od/win_exe/recovery_app.py` | 绝区零恢复模式入口，只提供项目信息 |
 | `src/zzz_od/context/recovery_context.py` | 恢复专用轻量上下文 |
+| `src/one_dragon_qt/windows/recovery_window.py` | 公共恢复窗口和恢复模式 Qt 宿主 |
 | `src/one_dragon/envs/recovery_repair_service.py` | 不依赖 Qt 的恢复重装流程 |
 | `src/one_dragon_qt/services/recovery_repair_adapter.py` | 恢复服务的 Qt 回调适配 |
 | `src/one_dragon_qt/view/recovery_repair_interface.py` | 固定布局恢复界面、进度和取消操作 |

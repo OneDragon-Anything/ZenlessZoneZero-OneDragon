@@ -5,10 +5,7 @@ from collections.abc import Callable
 from PySide6.QtCore import QObject, Signal
 
 from one_dragon.base.operation.one_dragon_env_context import OneDragonEnvContext
-from one_dragon.envs.recovery_repair_service import (
-    RecoveryRepairEvent,
-    RecoveryRepairService,
-)
+from one_dragon.envs.recovery_repair_service import RecoveryRepairService
 
 
 class RecoveryRepairQtAdapter(QObject):
@@ -47,7 +44,3 @@ class RecoveryRepairQtAdapter(QObject):
     def is_active(self) -> bool:
         """返回重装是否仍在执行。"""
         return self.service.is_active()
-
-    def on_event(self, event: RecoveryRepairEvent) -> None:
-        """保留统一事件入口供需要时转发。"""
-        self.event_received.emit(event)

@@ -288,7 +288,7 @@ class ResourceUpdateCoordinator(QObject):
                 ResourceDownloadTaskState.FAILED,
                 ResourceDownloadTaskState.CANCELLED,
             ):
-                self.queue.retry(existing.task_key)
+                self.queue.retry(existing.task_key, spec)
                 task = existing
             elif existing is not None:
                 task = existing
@@ -396,6 +396,7 @@ class ResourceUpdateCoordinator(QObject):
                 current_version=current,
                 target_version=target,
                 note='启动器更新',
+                version_independent=True,
                 downloader_factory=lambda: ZipDownloader(launcher_param),
                 after_download=lambda success: self._after_launcher_download(
                     launcher_type,
