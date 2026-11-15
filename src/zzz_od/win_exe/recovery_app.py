@@ -40,7 +40,6 @@ class RecoveryWindow(PhosFluentWindowBase):
         self._close_retry_timer.setInterval(50)
         self._close_retry_timer.setSingleShot(True)
         self._close_retry_timer.timeout.connect(self._continue_close_after_cancel)
-        ctx.update_service.restore_interrupted_launcher_update()
         self.recovery_adapter = RecoveryRepairQtAdapter(
             ctx,
             restart_callback=lambda: start_one_dragon(restart=True),

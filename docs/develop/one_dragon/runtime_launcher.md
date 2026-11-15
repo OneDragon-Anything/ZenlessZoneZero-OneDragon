@@ -93,11 +93,12 @@ PyInstaller 6.21 的冻结查找器处理冻结包时，只在 PYZ 和 `_MEIPASS
 
 1. 校验安装目录 `src/` 和必要入口。
 2. 激活外部源码。
-3. 调用项目 profile 的 `sync_source()`。需要自动同步的项目自行实现；默认实现不改源码。
-4. 如果源码发生变化，清除本轮从外部源码加载的模块并刷新导入缓存。
-5. 动态导入 `zzz_od.win_exe.runtime_launcher`。
-6. 启动 GUI 或命令行一条龙。
-7. 完整上下文初始化成功后，由业务入口回调启动内核标记 ready。
+3. 处理上次中断的启动器替换事务（`LauncherUpdateTransaction.restore_interrupted()`）。事务代码不冻结，所以放在激活源码之后、同步和导入业务入口之前；GUI、一条龙和恢复模式都只在启动内核这里执行一次。原始启动器（`OneDragon-Launcher.exe`）仍由主窗口在启动时处理。
+4. 调用项目 profile 的 `sync_source()`。需要自动同步的项目自行实现；默认实现不改源码。
+5. 如果源码发生变化，清除本轮从外部源码加载的模块并刷新导入缓存。
+6. 动态导入 `zzz_od.win_exe.runtime_launcher`。
+7. 启动 GUI 或命令行一条龙。
+8. 完整上下文初始化成功后，由业务入口回调启动内核标记 ready。
 
 GUI 的 ready 定义为：窗口已经创建，且 `ZContext.init()` 完整成功。命令行一条龙的 ready 定义为同步上下文初始化成功。
 
@@ -144,7 +145,7 @@ ready 前的导入、同步、窗口创建或上下文初始化失败会触发�
 
 ## 与更新服务的边界
 
-普通模式的资源下载、暂存、替换和回滚仍由 `UpdateService` 与现有资源下载页面负责。附件是否存在由 `launcher_asset_probe` 探测，备份、回滚和清理由 `LauncherUpdateTransaction` 管理；`UpdateService` 只组织这两步。恢复模式的一键重装由不依赖 Qt 的 `RecoveryRepairService` 按选版本、下载校验、确认检出、替换启动器四步编排：它固定同一个 Git tag，检查具体 Release 附件，下载并校验暂存包，按同一 tag 检出代码，最后调用 `UpdateService` 执行备份、替换和回滚。替换事务的标记只在回滚或备份清理确实完成后删除；文件占用等错误导致事务未完成时保留标记，下次启动继续处理。
+普通模式的资源下载、暂存、替换和回滚仍由 `UpdateService` 与现有资源下载页面负责。附件是否存在由 `launcher_asset_probe` 探测；`UpdateService` 只负责校验暂存包、调用替换事务并在成功后清理旧版本遗留文件和暂存目录。`LauncherUpdateTransaction.apply()` 一次完成“写事务标记 → 备份 → 放入新 exe 和 .runtime → 标记待清理 → 收尾”，任一步失败按标记回滚；改名 `.runtime` 前会先导入回滚、写日志和重启可能用到的标准库模块，避免改名后无法再从 `.runtime` 加载。恢复模式的一键重装由不依赖 Qt 的 `RecoveryRepairService` 按选版本、下载校验、确认检出、替换启动器四步编排：它固定同一个 Git tag，检查具体 Release 附件，下载并校验暂存包，按同一 tag 检出代码，最后调用 `UpdateService` 执行备份、替换和回滚。替换事务的标记只在回滚或备份清理确实完成后删除；文件占用等错误导致事务未完成时保留标记，下次启动继续处理。
 
 资源管理页和恢复页共用 `DownloadSourceSettingsGroup` 维护下载源与代理设置。资源页额外保留立即获取免费代理和资源自动下载；恢复页只把同一组件放进设置弹窗。
 

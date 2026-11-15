@@ -60,7 +60,9 @@ class MainAppWindowBase(AppWindowBase):
     ):
         self.ctx: OneDragonContext = ctx
         self.app_setting_manager = AppSettingManager(ctx)
-        self.ctx.update_service.restore_interrupted_launcher_update()
+        # 集成启动器在启动内核中已经处理过中断的替换事务，这里只处理原始启动器
+        if self.ctx.update_service.detect_running_launcher_type() != 'runtime':
+            self.ctx.update_service.restore_interrupted_launcher_update()
         self.download_queue = DownloadQueueService(ctx)
         self._connected_pivot_navi: PivotNavigatorInterface | None = None
 

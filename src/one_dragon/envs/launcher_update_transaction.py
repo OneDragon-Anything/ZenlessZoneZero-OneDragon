@@ -22,9 +22,51 @@ from one_dragon.utils.log_utils import log
 
 LauncherUpdateMarkerState = Literal['rollback', 'cleanup']
 
+_MODULES_NEEDED_DURING_SWAP: tuple[str, ...] = (
+    'linecache',
+    'shutil',
+    'subprocess',
+    'tokenize',
+    'traceback',
+    'encodings.utf_8',
+)
+"""替换期间和之后可能用到的标准库模块。
+
+集成启动器替换时 .runtime 会被改名，之后进程无法再从 .runtime 加载尚未导入的
+标准库或第三方模块；在改名前先导入，避免回滚、写日志或重启时因导入失败中断。
+"""
+
 
 class LauncherUpdateTransaction:
-    """管理一次启动器替换的备份、回滚和清理。"""
+    """管理一次启动器替换的备份、回滚和清理。
+
+    apply() 一次完成备份 → 放入新文件 → 标记清理 → 收尾，任一步失败都会按事务
+    标记回滚；restore_interrupted() 在下次启动时处理上次没有走完的事务。
+    """
+
+    def apply(self, launcher_type: LauncherType, staging_dir: Path) -> None:
+        """用已校验的暂存目录替换启动器，失败时回滚到原启动器。
+
+        Args:
+            launcher_type: 启动器类型。
+            staging_dir: 已通过校验的暂存目录，包含新 exe（集成启动器还有 .runtime）。
+        """
+        for module_name in _MODULES_NEEDED_DURING_SWAP:
+            importlib.import_module(module_name)
+        work_dir = Path(os_utils.get_work_dir())
+        staged_exe = staging_dir / self.get_exe_name(launcher_type)
+        staged_runtime = staging_dir / RUNTIME_DIR
+
+        self._prepare(launcher_type)
+        try:
+            staged_exe.replace(work_dir / staged_exe.name)
+            if launcher_type == 'runtime':
+                staged_runtime.rename(work_dir / RUNTIME_DIR)
+            self._mark_cleanup(launcher_type)
+            self._finish(launcher_type, True)
+        except Exception:
+            self._rollback_if_needed(launcher_type)
+            raise
 
     @staticmethod
     def get_exe_name(launcher_type: LauncherType) -> str:
@@ -80,24 +122,23 @@ class LauncherUpdateTransaction:
             and (work_dir / RUNTIME_DIR_BACKUP).exists()
         )
 
-    def prepare(self, launcher_type: LauncherType) -> None:
+    def _prepare(self, launcher_type: LauncherType) -> None:
         """为本次替换建立事务标记，再备份启动器。"""
         if self._has_backup(launcher_type):
             raise RuntimeError('发现未确认的旧启动器备份，请先处理后重试')
         self._write_marker(launcher_type)
         try:
             self._swap_backup(launcher_type, backup=True)
-            self._delete_legacy_files()
         except Exception:
             if not self._has_backup(launcher_type):
                 self._remove_marker(launcher_type)
             raise
 
-    def mark_cleanup(self, launcher_type: LauncherType) -> None:
+    def _mark_cleanup(self, launcher_type: LauncherType) -> None:
         """标记新启动器已经就位，下次启动只清理备份。"""
         self._write_marker(launcher_type, 'cleanup')
 
-    def finish(self, launcher_type: LauncherType, success: bool) -> None:
+    def _finish(self, launcher_type: LauncherType, success: bool) -> None:
         """更新成功时安排清理备份，失败时回滚原启动器。"""
         if not success:
             self._swap_backup(launcher_type, backup=False)
@@ -111,13 +152,13 @@ class LauncherUpdateTransaction:
         self._cleanup_backup(launcher_type)
         self._remove_marker(launcher_type)
 
-    def rollback_if_needed(self, launcher_type: LauncherType) -> None:
+    def _rollback_if_needed(self, launcher_type: LauncherType) -> None:
         """替换失败且备份还在时回滚；新文件已就位则留给下次启动清理。"""
         marker_state = self._read_marker_state(launcher_type)
         if marker_state == 'cleanup':
             log.error('启动器已替换，但备份清理未完成，将在下次启动重试')
         elif self._has_backup(launcher_type):
-            self.finish(launcher_type, False)
+            self._finish(launcher_type, False)
         else:
             self._remove_marker(launcher_type)
 
@@ -273,22 +314,3 @@ class LauncherUpdateTransaction:
 
         if cleanup_errors:
             raise RuntimeError('启动器备份清理未完成') from cleanup_errors[0]
-
-    @staticmethod
-    def _delete_legacy_files() -> None:
-        """删除旧版本遗留的启动器文件。"""
-        work_dir = Path(os_utils.get_work_dir())
-        legacy_files = [
-            'OneDragon Installer.exe',
-            'OneDragon Launcher.exe',
-            'OneDragon Scheduler.exe',
-        ]
-        for legacy_file in legacy_files:
-            legacy_path = work_dir / legacy_file
-            if not legacy_path.exists():
-                continue
-            try:
-                legacy_path.unlink()
-                log.info(f'删除旧版本遗留文件: {legacy_file}')
-            except Exception as error:
-                log.error(f'删除旧版本遗留文件失败 {legacy_file}: {error}')

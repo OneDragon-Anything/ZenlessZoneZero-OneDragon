@@ -224,48 +224,45 @@ class UpdateService:
         if launcher_type != 'runtime':
             return
         staged_runtime = staging_dir / RUNTIME_DIR
+        if not staged_runtime.is_dir():
+            raise RuntimeError('启动器更新包缺少运行环境')
         builtin_root = staged_runtime / BUILTIN_SOURCE_DIR
-        if (
-            not staged_runtime.is_dir()
-            or not (builtin_root / BUILTIN_SOURCE_SUBDIR).is_dir()
-        ):
-            raise RuntimeError('启动器运行环境缺少内置源码')
+        if not (builtin_root / BUILTIN_SOURCE_SUBDIR).is_dir():
+            # 带内置源码之前的集成启动器包无法提供恢复模式，不允许再安装
+            raise RuntimeError('该启动器包版本过旧、缺少内置源码，不支持安装')
         if not (builtin_root / BUILTIN_MANIFEST).is_file():
-            raise RuntimeError('启动器运行环境缺少内置清单')
+            raise RuntimeError('启动器更新包不完整：缺少内置源码清单')
 
     def apply_staged_launcher_update(
         self,
         launcher_type: LauncherType,
         staging_dir: Path,
     ) -> None:
-        """校验临时目录后再备份并替换启动器，失败时自动回滚。"""
+        """校验暂存目录后交给替换事务，成功后清理遗留文件和暂存目录。"""
         self.validate_staged_launcher(launcher_type, staging_dir)
-        staged_exe = staging_dir / self.get_launcher_exe_name(launcher_type)
-        staged_runtime = staging_dir / RUNTIME_DIR
-        work_dir = Path(os_utils.get_work_dir())
-        backup_prepared = False
-        try:
-            self.prepare_launcher_update(launcher_type)
-            backup_prepared = True
-            staged_exe.replace(work_dir / staged_exe.name)
-            if launcher_type == 'runtime':
-                staged_runtime.rename(work_dir / RUNTIME_DIR)
-            self._launcher_transaction.mark_cleanup(launcher_type)
-            self.finish_launcher_update(launcher_type, True)
-            shutil.rmtree(staging_dir, ignore_errors=True)
-        except Exception:
-            if backup_prepared:
-                self._launcher_transaction.rollback_if_needed(launcher_type)
-            raise
+        self._launcher_transaction.apply(launcher_type, staging_dir)
+        self._delete_legacy_launcher_files()
+        shutil.rmtree(staging_dir, ignore_errors=True)
 
     def restore_interrupted_launcher_update(self) -> None:
-        """启动时只处理有事务标记的备份，未知旧 bak 保留不动。"""
+        """处理上次没有完成的启动器替换事务；只处理有事务标记的备份。"""
         self._launcher_transaction.restore_interrupted()
 
-    def prepare_launcher_update(self, launcher_type: LauncherType) -> None:
-        """为本次替换建立事务标记，再备份启动器。"""
-        self._launcher_transaction.prepare(launcher_type)
-
-    def finish_launcher_update(self, launcher_type: LauncherType, success: bool) -> None:
-        """更新成功时安排清理备份，失败时回滚原启动器。"""
-        self._launcher_transaction.finish(launcher_type, success)
+    @staticmethod
+    def _delete_legacy_launcher_files() -> None:
+        """删除更早版本遗留的启动器文件，失败只记录日志。"""
+        work_dir = Path(os_utils.get_work_dir())
+        legacy_files = [
+            'OneDragon Installer.exe',
+            'OneDragon Launcher.exe',
+            'OneDragon Scheduler.exe',
+        ]
+        for legacy_file in legacy_files:
+            legacy_path = work_dir / legacy_file
+            if not legacy_path.exists():
+                continue
+            try:
+                legacy_path.unlink()
+                log.info(f'删除旧版本遗留文件: {legacy_file}')
+            except Exception as error:
+                log.error(f'删除旧版本遗留文件失败 {legacy_file}: {error}')

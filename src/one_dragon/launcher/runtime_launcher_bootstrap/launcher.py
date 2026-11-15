@@ -27,6 +27,9 @@ from one_dragon.launcher.runtime_launcher_bootstrap.source_packages import (
 )
 from one_dragon.version import __version__
 
+_UPDATE_TRANSACTION_MODULE = 'one_dragon.envs.launcher_update_transaction'
+"""启动器替换事务所在模块，从所选源码树加载，不冻结。"""
+
 
 @dataclass(frozen=True, slots=True)
 class LauncherOptions:
@@ -92,6 +95,7 @@ class RuntimeLauncherSupervisor:
                 runtime_layout.RUNTIME_MODE_EXTERNAL,
             )
             pre_modules = set(sys.modules)
+            self._restore_interrupted_update()
             source_changed = bool(self.profile.sync_source(self.version))
             if source_changed:
                 self._clear_source_modules(pre_modules, self.paths.external_src)
@@ -130,6 +134,7 @@ class RuntimeLauncherSupervisor:
                 self.paths.builtin_src,
                 runtime_layout.RUNTIME_MODE_RECOVERY,
             )
+            self._restore_interrupted_update()
             self._hide_console()
             recovery_entry = importlib.import_module(
                 self.profile.recovery_entry_module
@@ -148,6 +153,19 @@ class RuntimeLauncherSupervisor:
                 self._format_failure(exc),
             )
             return 1
+
+    @staticmethod
+    def _restore_interrupted_update() -> None:
+        """处理上次没有走完的启动器替换事务，每次启动只在这里执行一次。
+
+        事务代码属于所选源码树，因此必须在激活源码之后、导入业务入口之前调用；
+        一条龙、GUI 和恢复模式都会经过这里。处理失败只打印错误，不阻止启动。
+        """
+        try:
+            transaction_module = importlib.import_module(_UPDATE_TRANSACTION_MODULE)
+            transaction_module.LauncherUpdateTransaction().restore_interrupted()
+        except Exception:
+            traceback.print_exc()
 
     def mark_ready(self) -> None:
         """记录业务应用已经越过自动回退边界。"""
