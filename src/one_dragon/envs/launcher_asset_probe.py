@@ -4,6 +4,10 @@ import urllib.request
 from one_dragon.envs.env_config import EnvConfig
 
 
+class LauncherAssetNotFoundError(Exception):
+    """所有下载源都明确返回启动器附件不存在。"""
+
+
 def probe_launcher_asset_urls(
     urls: dict[str, str],
     env_config: EnvConfig,
@@ -18,7 +22,7 @@ def probe_launcher_asset_urls(
         可以访问的下载源编号和原始附件地址。
 
     Raises:
-        FileNotFoundError: 所有下载源都明确返回附件不存在。
+        LauncherAssetNotFoundError: 所有下载源都明确返回附件不存在。
         RuntimeError: 网络或服务端错误导致无法确认附件是否存在。
     """
     available: dict[str, str] = {}
@@ -52,7 +56,7 @@ def probe_launcher_asset_urls(
     if available:
         return available
     if not_found == len(urls):
-        raise FileNotFoundError('所选版本没有集成启动器安装包，请选择其他版本')
+        raise LauncherAssetNotFoundError('所选版本没有集成启动器安装包，请选择其他版本')
     detail = '；'.join(errors) if errors else '无法确认附件是否存在'
     raise RuntimeError(f'检查启动器安装包失败：{detail}')
 
@@ -82,7 +86,9 @@ def _probe_url(
         source_id,
         opener,
     )
-    return found, missing or range_missing, errors + range_errors
+    if found or range_missing:
+        return found, range_missing, []
+    return False, missing, errors + range_errors
 
 
 def _open_probe(

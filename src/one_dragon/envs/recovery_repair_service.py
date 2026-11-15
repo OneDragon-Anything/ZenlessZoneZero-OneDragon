@@ -15,6 +15,7 @@ from one_dragon.base.web.common_downloader import (
 )
 from one_dragon.base.web.zip_downloader import ZipDownloader
 from one_dragon.envs.git_service import GitSyncStatus, WorkingDirectorySnapshot
+from one_dragon.envs.launcher_asset_probe import LauncherAssetNotFoundError
 from one_dragon.utils.log_utils import log
 
 if TYPE_CHECKING:
@@ -58,6 +59,14 @@ class RecoveryRepairEvent:
 
 
 RecoveryEventCallback = Callable[[RecoveryRepairEvent], None]
+
+
+class RecoveryRepairError(Exception):
+    """恢复重装中可预期的失败，消息直接展示给用户。"""
+
+
+class RecoveryTargetUnavailableError(RecoveryRepairError):
+    """所选通道没有可用的版本或启动器安装包。"""
 
 
 @dataclass
@@ -183,7 +192,8 @@ class RecoveryRepairService:
                 self._restart_callback()
         except _RecoveryCancelled:
             self._emit_cancelled()
-        except FileNotFoundError as error:
+        except RecoveryRepairError as error:
+            log.error(f'恢复模式一键重装失败: {error}')
             self._emit_failure(str(error))
         except Exception as error:
             log.error('恢复模式一键重装失败', exc_info=True)
@@ -250,7 +260,7 @@ class RecoveryRepairService:
         if status is GitSyncStatus.LOCAL_CHANGES:
             raise _RecoveryCancelled
         if status not in (GitSyncStatus.SUCCESS, GitSyncStatus.UP_TO_DATE):
-            raise RuntimeError(message)
+            raise RecoveryRepairError(message)
         if not self._commit_started:
             self._check_cancelled()
 
@@ -335,7 +345,7 @@ class RecoveryRepairService:
             candidates = stable_tags
             channel_name = '正式版'
         if not candidates:
-            raise FileNotFoundError(f'没有可用的{channel_name}标签')
+            raise RecoveryTargetUnavailableError(f'没有可用的{channel_name}标签')
         return candidates
 
     def _select_available_tag(
@@ -354,7 +364,7 @@ class RecoveryRepairService:
             ))
             try:
                 urls = self.ctx.update_service.check_launcher_asset('runtime', tag)
-            except FileNotFoundError:
+            except LauncherAssetNotFoundError:
                 log.info(f'{tag} 没有集成启动器安装包，尝试下一版本')
                 continue
             return tag, urls
@@ -364,7 +374,9 @@ class RecoveryRepairService:
             if self._target == RecoveryRepairChannel.BETA.value
             else '正式版'
         )
-        raise FileNotFoundError(f'没有可下载的{channel_name}集成启动器安装包')
+        raise RecoveryTargetUnavailableError(
+            f'没有可下载的{channel_name}集成启动器安装包'
+        )
 
     def _download(self, param: CommonDownloaderParam) -> None:
         """下载并解压启动器；用户取消时抛出取消异常。"""
@@ -391,13 +403,13 @@ class RecoveryRepairService:
         if self._cancel_event.is_set() or self._progress_signal.get('signal') == 'cancel':
             raise _RecoveryCancelled
         if not success:
-            raise RuntimeError('启动器下载或解压失败')
+            raise RecoveryRepairError('启动器下载或解压失败')
 
     def _get_workspace_snapshot(self) -> WorkingDirectorySnapshot:
         """返回当前工作区快照；无法检查时视为重装失败。"""
         snapshot = self.ctx.git_service.get_uncommitted_changes_snapshot()
         if snapshot is None:
-            raise RuntimeError('无法检查代码工作区')
+            raise RecoveryRepairError('无法检查代码工作区')
         return snapshot
 
     def _ensure_workspace_confirmation(
