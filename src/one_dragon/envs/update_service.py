@@ -228,10 +228,11 @@ class UpdateService:
         if not staged_runtime.is_dir():
             raise RuntimeError(gt('启动器更新包缺少运行环境'))
         builtin_root = staged_runtime / BUILTIN_SOURCE_DIR
-        if not (builtin_root / BUILTIN_SOURCE_SUBDIR).is_dir():
-            # 带内置源码之前的集成启动器包无法提供恢复模式，不允许再安装
-            raise RuntimeError(gt('该启动器包版本过旧、缺少内置源码，不支持安装'))
-        if not (builtin_root / BUILTIN_MANIFEST).is_file():
+        # 带内置源码之前的旧版启动器包没有这个目录，允许回退安装；
+        # 只有目录存在但缺清单时才说明包不完整
+        if (builtin_root / BUILTIN_SOURCE_SUBDIR).is_dir() and not (
+            builtin_root / BUILTIN_MANIFEST
+        ).is_file():
             raise RuntimeError(gt('启动器更新包不完整：缺少内置源码清单'))
 
     def apply_staged_launcher_update(
