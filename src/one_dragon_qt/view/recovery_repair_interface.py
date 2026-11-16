@@ -24,6 +24,7 @@ from one_dragon.envs.recovery_repair_service import (
 from one_dragon.utils.i18_utils import gt
 from one_dragon_qt.services.recovery_repair_adapter import RecoveryRepairQtAdapter
 from one_dragon_qt.utils.image_utils import scale_pixmap_for_high_dpi
+from one_dragon_qt.widgets.combo_box import ComboBox
 from one_dragon_qt.widgets.setting_card.download_source_settings_group import (
     DownloadSourceSettingsGroup,
 )
@@ -96,6 +97,22 @@ class RecoveryRepairInterface(QWidget):
             alignment=Qt.AlignmentFlag.AlignHCenter,
         )
 
+        self.channel_combo = ComboBox(action_widget)
+        self.channel_combo.setFixedWidth(320)
+        self.channel_combo.addItem(
+            gt('正式版'),
+            userData=RecoveryRepairChannel.STABLE.value,
+        )
+        self.channel_combo.addItem(
+            gt('测试版'),
+            userData=RecoveryRepairChannel.BETA.value,
+        )
+        self.channel_combo.setCurrentIndex(0)
+        action_layout.addWidget(
+            self.channel_combo,
+            alignment=Qt.AlignmentFlag.AlignHCenter,
+        )
+
         self.settings_button = HyperlinkButton('', gt('设置'), action_widget)
         action_layout.addWidget(
             self.settings_button,
@@ -140,6 +157,7 @@ class RecoveryRepairInterface(QWidget):
         main_layout.addSpacing(40)
 
         self.repair_button.clicked.connect(self._start_repair)
+        self.channel_combo.currentIndexChanged.connect(self._on_channel_changed)
         self.settings_button.clicked.connect(self._show_recovery_settings)
         self.cancel_button.clicked.connect(self._cancel_repair)
 
@@ -169,11 +187,21 @@ class RecoveryRepairInterface(QWidget):
         """请求取消恢复服务。"""
         self.recovery_adapter.cancel()
 
+    def selected_channel(self) -> str:
+        """返回当前选择的版本通道。"""
+        value = self.channel_combo.currentData()
+        return str(value) if value is not None else ''
+
     def _start_repair(self) -> None:
-        """固定按正式版通道启动一键重装。"""
+        """按当前版本通道启动一键重装。"""
+        channel = self.selected_channel()
+        if not channel:
+            self._set_status(gt('请选择版本通道'))
+            return
+        channel_name = gt('测试版') if channel == 'beta' else gt('正式版')
         self._set_running(True)
-        self._set_status(f'{gt("准备重装")} {gt("正式版")}')
-        if not self.recovery_adapter.start(RecoveryRepairChannel.STABLE.value):
+        self._set_status(f'{gt("准备重装")} {channel_name}')
+        if not self.recovery_adapter.start(channel):
             self._set_running(False)
             self._set_status(gt('恢复任务未能启动'))
 
@@ -186,14 +214,18 @@ class RecoveryRepairInterface(QWidget):
     def _set_running(self, running: bool) -> None:
         """切换安装器式空闲布局和进度布局。"""
         self.repair_button.setVisible(not running)
+        self.channel_combo.setVisible(not running)
         self.settings_button.setVisible(not running)
         self.progress_ring.setVisible(running)
         self.cancel_button.setVisible(running)
         self.cancel_button.setEnabled(running)
 
+        self.channel_combo.setDisabled(running)
         self.settings_button.setDisabled(running)
         self.download_settings_group.setDisabled(running)
-        self.repair_button.setEnabled(not running)
+        self.repair_button.setEnabled(
+            not running and self.channel_combo.currentIndex() >= 0
+        )
 
     def _set_status(self, message: str) -> None:
         """显示或隐藏当前状态文字；调用方传入已经翻译好的文案。"""
@@ -244,3 +276,7 @@ class RecoveryRepairInterface(QWidget):
         dialog.yesButton.setText(gt('继续更新'))
         dialog.cancelButton.setText(gt('取消'))
         self.recovery_adapter.respond_force_confirmation(bool(dialog.exec()))
+
+    def _on_channel_changed(self, _index: int) -> None:
+        """版本通道变化后更新重装按钮是否可点。"""
+        self.repair_button.setEnabled(self.channel_combo.currentIndex() >= 0)
