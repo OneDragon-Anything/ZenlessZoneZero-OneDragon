@@ -1,11 +1,16 @@
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable
 
 from PySide6.QtCore import QObject, Signal
 
 from one_dragon.base.operation.one_dragon_env_context import OneDragonEnvContext
-from one_dragon.envs.recovery_repair_service import RecoveryRepairService
+from one_dragon.envs.recovery_repair_service import (
+    RecoveryChannelVersions,
+    RecoveryRepairService,
+)
+from one_dragon.utils.log_utils import log
 
 
 class RecoveryRepairQtAdapter(QObject):
@@ -13,6 +18,7 @@ class RecoveryRepairQtAdapter(QObject):
 
     event_received = Signal(object)
     restart_requested = Signal()
+    channel_versions_loaded = Signal(object)
 
     def __init__(
         self,
@@ -28,6 +34,23 @@ class RecoveryRepairQtAdapter(QObject):
             event_callback=self.event_received.emit,
             restart_callback=self.restart_requested.emit,
         )
+
+    def load_channel_versions(self) -> None:
+        """在后台查询各通道最新版本，结果通过信号返回；查询失败时返回空版本。"""
+        threading.Thread(
+            target=self._load_channel_versions,
+            name='RecoveryChannelVersions',
+            daemon=True,
+        ).start()
+
+    def _load_channel_versions(self) -> None:
+        """后台线程：查询版本并发出信号。"""
+        try:
+            versions = self.service.query_channel_versions()
+        except Exception:
+            log.error('查询恢复通道版本失败', exc_info=True)
+            versions = RecoveryChannelVersions()
+        self.channel_versions_loaded.emit(versions)
 
     def start(self, target: str) -> bool:
         """按版本通道开始一键重装。"""

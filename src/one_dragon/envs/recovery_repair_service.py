@@ -23,6 +23,14 @@ if TYPE_CHECKING:
     from one_dragon.base.operation.one_dragon_env_context import OneDragonEnvContext
 
 
+@dataclass(frozen=True)
+class RecoveryChannelVersions:
+    """各通道可用的最新版本标签，没有可用版本时为空字符串。"""
+
+    stable: str = ''
+    beta: str = ''
+
+
 class RecoveryRepairChannel(StrEnum):
     """恢复重装使用的版本通道。"""
 
@@ -306,15 +314,21 @@ class RecoveryRepairService:
             message=gt('已取消'),
         ))
 
-    def _get_candidate_tags(self) -> list[str]:
-        """按通道返回从新到旧的候选标签。"""
-        if self._target not in (
-            RecoveryRepairChannel.STABLE.value,
-            RecoveryRepairChannel.BETA.value,
-        ):
-            return [self._target]
-
+    def query_channel_versions(self) -> RecoveryChannelVersions:
+        """查询各通道可用的最新版本，用于恢复页展示；查询失败时抛出异常。"""
         tags = self.ctx.git_service.get_version_tags_list()
+        stable_tags, beta_tags, _ = self._classify_tags(tags)
+        return RecoveryChannelVersions(
+            stable=stable_tags[0] if stable_tags else '',
+            beta=beta_tags[0] if beta_tags else '',
+        )
+
+    @staticmethod
+    def _classify_tags(tags: list[str]) -> tuple[list[str], list[str], bool]:
+        """拆分正式版和测试版标签，返回正式版、可用测试版、是否存在任何测试版。
+
+        测试版必须高于最新正式版，否则装上去相当于回退到更旧的代码。
+        """
         stable_tags: list[str] = []
         beta_versions: list[tuple[str, version.Version]] = []
         latest_stable: version.Version | None = None
@@ -329,17 +343,28 @@ class RecoveryRepairService:
                 stable_tags.append(tag)
                 if latest_stable is None or parsed > latest_stable:
                     latest_stable = parsed
+        beta_tags = [
+            tag for tag, parsed in beta_versions
+            if latest_stable is None or parsed > latest_stable
+        ]
+        return stable_tags, beta_tags, bool(beta_versions)
+
+    def _get_candidate_tags(self) -> list[str]:
+        """按通道返回从新到旧的候选标签。"""
+        if self._target not in (
+            RecoveryRepairChannel.STABLE.value,
+            RecoveryRepairChannel.BETA.value,
+        ):
+            return [self._target]
+
+        tags = self.ctx.git_service.get_version_tags_list()
+        stable_tags, beta_tags, has_any_beta = self._classify_tags(tags)
 
         if self._target == RecoveryRepairChannel.BETA.value:
-            # 测试版必须高于最新正式版，否则装上去相当于回退到更旧的代码
-            beta_tags = [
-                tag for tag, parsed in beta_versions
-                if latest_stable is None or parsed > latest_stable
-            ]
             candidates = beta_tags + stable_tags if beta_tags else []
             missing_message = (
                 gt('测试版低于最新正式版，不允许使用，请选择正式版')
-                if beta_versions
+                if has_any_beta
                 else gt('没有可用的测试版标签')
             )
         else:

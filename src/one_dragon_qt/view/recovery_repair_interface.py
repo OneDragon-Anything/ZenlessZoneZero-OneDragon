@@ -17,6 +17,7 @@ from qfluentwidgets import (
 
 from one_dragon.base.operation.one_dragon_env_context import OneDragonEnvContext
 from one_dragon.envs.recovery_repair_service import (
+    RecoveryChannelVersions,
     RecoveryRepairChannel,
     RecoveryRepairEvent,
     RecoveryRepairStage,
@@ -43,6 +44,9 @@ class RecoveryRepairInterface(QWidget):
         self.ctx: OneDragonEnvContext = ctx
         self.recovery_adapter: RecoveryRepairQtAdapter = adapter
         self.recovery_settings_dialog: MessageBoxBase | None = None
+        self._channel_selectable: bool = False
+        self._channel_versions_requested: bool = False
+        self._running: bool = False
         self._build_download_settings()
         self._build_layout()
         self._connect_adapter()
@@ -108,6 +112,8 @@ class RecoveryRepairInterface(QWidget):
             userData=RecoveryRepairChannel.BETA.value,
         )
         self.channel_combo.setCurrentIndex(0)
+        # 测试版不可用时下拉框只有正式版一项，保持隐藏；版本查询完成后再决定是否显示
+        self.channel_combo.hide()
         action_layout.addWidget(
             self.channel_combo,
             alignment=Qt.AlignmentFlag.AlignHCenter,
@@ -171,10 +177,16 @@ class RecoveryRepairInterface(QWidget):
     def _connect_adapter(self) -> None:
         """连接恢复服务状态回调。"""
         self.recovery_adapter.event_received.connect(self._on_repair_event)
+        self.recovery_adapter.channel_versions_loaded.connect(
+            self._on_channel_versions_loaded,
+        )
 
     def on_interface_shown(self) -> None:
         """初始化设置适配器。"""
         self.download_settings_group.init_adapters()
+        if not self._channel_versions_requested:
+            self._channel_versions_requested = True
+            self.recovery_adapter.load_channel_versions()
 
     def on_interface_hidden(self) -> None:
         """固定布局页面隐藏时的生命周期钩子。"""
@@ -214,7 +226,8 @@ class RecoveryRepairInterface(QWidget):
     def _set_running(self, running: bool) -> None:
         """切换安装器式空闲布局和进度布局。"""
         self.repair_button.setVisible(not running)
-        self.channel_combo.setVisible(not running)
+        self._running = running
+        self.channel_combo.setVisible(not running and self._channel_selectable)
         self.settings_button.setVisible(not running)
         self.progress_ring.setVisible(running)
         self.cancel_button.setVisible(running)
@@ -276,6 +289,27 @@ class RecoveryRepairInterface(QWidget):
         dialog.yesButton.setText(gt('继续更新'))
         dialog.cancelButton.setText(gt('取消'))
         self.recovery_adapter.respond_force_confirmation(bool(dialog.exec()))
+
+    def _on_channel_versions_loaded(self, versions: RecoveryChannelVersions) -> None:
+        """按查询到的版本刷新下拉框；没有可用测试版时保持隐藏，固定重装正式版。"""
+        self.channel_combo.blockSignals(True)
+        self.channel_combo.clear()
+        stable_text = (
+            f'{gt("正式版")} {versions.stable}' if versions.stable else gt('正式版')
+        )
+        self.channel_combo.addItem(
+            stable_text,
+            userData=RecoveryRepairChannel.STABLE.value,
+        )
+        if versions.beta:
+            self.channel_combo.addItem(
+                f'{gt("测试版")} {versions.beta}',
+                userData=RecoveryRepairChannel.BETA.value,
+            )
+        self.channel_combo.setCurrentIndex(0)
+        self.channel_combo.blockSignals(False)
+        self._channel_selectable = bool(versions.beta)
+        self.channel_combo.setVisible(not self._running and self._channel_selectable)
 
     def _on_channel_changed(self, _index: int) -> None:
         """版本通道变化后更新重装按钮是否可点。"""
