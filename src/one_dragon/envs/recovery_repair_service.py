@@ -316,20 +316,32 @@ class RecoveryRepairService:
 
         tags = self.ctx.git_service.get_version_tags_list()
         stable_tags: list[str] = []
-        beta_tags: list[str] = []
+        beta_versions: list[tuple[str, version.Version]] = []
+        latest_stable: version.Version | None = None
         for tag in tags:
             try:
-                prerelease = version.parse(tag).is_prerelease
+                parsed = version.parse(tag)
             except version.InvalidVersion:
                 continue
-            if prerelease:
-                beta_tags.append(tag)
+            if parsed.is_prerelease:
+                beta_versions.append((tag, parsed))
             else:
                 stable_tags.append(tag)
+                if latest_stable is None or parsed > latest_stable:
+                    latest_stable = parsed
 
         if self._target == RecoveryRepairChannel.BETA.value:
-            candidates = beta_tags + stable_tags
-            missing_message = gt('没有可用的测试版标签')
+            # 测试版必须高于最新正式版，否则装上去相当于回退到更旧的代码
+            beta_tags = [
+                tag for tag, parsed in beta_versions
+                if latest_stable is None or parsed > latest_stable
+            ]
+            candidates = beta_tags + stable_tags if beta_tags else []
+            missing_message = (
+                gt('测试版低于最新正式版，不允许使用，请选择正式版')
+                if beta_versions
+                else gt('没有可用的测试版标签')
+            )
         else:
             candidates = stable_tags
             missing_message = gt('没有可用的正式版标签')
