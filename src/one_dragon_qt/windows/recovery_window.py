@@ -4,11 +4,11 @@ import sys
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QCloseEvent, QColor, QPainter, QPaintEvent
+from PySide6.QtGui import QCloseEvent, QColor, QIcon, QPainter, QPaintEvent
 from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
 from qfluentwidgets import Theme, isDarkTheme, setTheme
 
-from one_dragon.utils import runtime_source
+from one_dragon.utils import os_utils, runtime_source
 from one_dragon_qt.services.recovery_repair_adapter import RecoveryRepairQtAdapter
 from one_dragon_qt.services.styles_manager import OdQtStyleSheet
 from one_dragon_qt.view.recovery_repair_interface import RecoveryRepairInterface
@@ -61,6 +61,7 @@ class RecoveryWindow(PhosFluentWindowBase):
         self.titleBar.issue_url = f'{ctx.project_config.github_homepage}/issues'
         self.titleBar.setLauncherVersion(launcher_version)
         self.setWindowTitle(f'{application_name} 恢复模式 {launcher_version}')
+        self.setWindowIcon(QIcon(os_utils.get_resource_path('assets', 'ui', 'logo.ico')))
         self.resize(1000, 760)
 
         self.content_layout: QVBoxLayout = QVBoxLayout(self)

@@ -22,6 +22,7 @@ from one_dragon.envs.recovery_repair_service import (
     RecoveryRepairEvent,
     RecoveryRepairStage,
 )
+from one_dragon.utils import os_utils
 from one_dragon.utils.i18_utils import gt
 from one_dragon_qt.services.recovery_repair_adapter import RecoveryRepairQtAdapter
 from one_dragon_qt.utils.image_utils import scale_pixmap_for_high_dpi
@@ -70,7 +71,7 @@ class RecoveryRepairInterface(QWidget):
         self.logo_label = QLabel(logo_widget)
         target_size = QSize(160, 160)
         logo_pixmap = scale_pixmap_for_high_dpi(
-            QPixmap('assets/ui/logo.ico'),
+            QPixmap(os_utils.get_resource_path('assets', 'ui', 'logo.ico')),
             target_size,
             self.devicePixelRatio(),
         )

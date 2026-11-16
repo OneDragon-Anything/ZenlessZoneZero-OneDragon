@@ -70,6 +70,8 @@ analysis = Analysis(
         (str(DEPLOY_DIR / 'module_manifest.py'), '.'),
         (str(REPO_ROOT / 'config' / 'project.yml'), 'resources/config'),
         (str(REPO_ROOT / 'config' / 'repository.yml'), 'resources/config'),
+        # 没有外部 assets 目录时（如只解压 RuntimeLauncher.zip）恢复窗口仍需要应用图标
+        (str(REPO_ROOT / 'assets' / 'ui' / 'logo.ico'), 'resources/assets/ui'),
     ],
     hiddenimports=['_cffi_backend'],
     hookspath=[],
