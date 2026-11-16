@@ -4,6 +4,7 @@ from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 from qfluentwidgets import (
+    BodyLabel,
     Dialog,
     HyperlinkButton,
     MessageBoxBase,
@@ -11,6 +12,7 @@ from qfluentwidgets import (
     ProgressRing,
     PushButton,
     SubtitleLabel,
+    setFont,
 )
 
 from one_dragon.base.operation.one_dragon_env_context import OneDragonEnvContext
@@ -127,7 +129,8 @@ class RecoveryRepairInterface(QWidget):
             alignment=Qt.AlignmentFlag.AlignHCenter,
         )
 
-        self.status_label = SubtitleLabel('', action_widget)
+        self.status_label = BodyLabel('', action_widget)
+        setFont(self.status_label, 16)
         self.status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.status_label.setWordWrap(True)
         self.status_label.setFixedWidth(420)
