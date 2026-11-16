@@ -130,7 +130,7 @@ class RecoveryRepairInterface(QWidget):
         self.status_label = SubtitleLabel('', action_widget)
         self.status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.status_label.setWordWrap(True)
-        self.status_label.setMaximumWidth(420)
+        self.status_label.setFixedWidth(420)
         self.status_label.hide()
         action_layout.addWidget(
             self.status_label,
@@ -227,6 +227,10 @@ class RecoveryRepairInterface(QWidget):
     def _set_status(self, message: str) -> None:
         """显示或隐藏当前状态文字；调用方传入已经翻译好的文案。"""
         self.status_label.setText(message)
+        # 自动换行的标签在布局里拿不到足够高度会被裁切，按固定宽度预留换行后的高度
+        self.status_label.setMinimumHeight(
+            self.status_label.heightForWidth(self.status_label.width())
+        )
         self.status_label.setVisible(bool(message))
 
     def _show_recovery_settings(self) -> None:
