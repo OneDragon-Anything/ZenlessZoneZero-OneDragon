@@ -132,7 +132,7 @@ class BuiltinSourceValidator:
         actual_paths = {
             path.relative_to(self.source_root).as_posix()
             for path in self.source_root.rglob('*')
-            if path.is_file()
+            if path.is_file() and '__pycache__' not in path.parts
         }
         extra_paths = sorted(actual_paths - recorded_paths)
         if extra_paths:

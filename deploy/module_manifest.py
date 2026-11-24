@@ -53,6 +53,7 @@ if not getattr(sys, 'frozen', False):
     import string
     import subprocess
     import sys
+    import sysconfig
     import tempfile
     import threading
     import time
@@ -102,6 +103,8 @@ if not getattr(sys, 'frozen', False):
     from enum import Enum, IntEnum, StrEnum
     from functools import cached_property, lru_cache, partial, wraps
     from importlib import metadata
+    from importlib.abc import MetaPathFinder
+    from importlib.machinery import ModuleSpec, PathFinder
     from io import BytesIO
     from logging import DEBUG
     from logging.handlers import TimedRotatingFileHandler

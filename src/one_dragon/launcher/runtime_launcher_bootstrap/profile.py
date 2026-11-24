@@ -7,10 +7,15 @@
 from abc import ABC, abstractmethod
 
 CORE_FROZEN_MODULE_TREES: tuple[str, ...] = (
-    'one_dragon.launcher',
+    'one_dragon.launcher.runtime_launcher_bootstrap',
+    'one_dragon.launcher.launch_options',
     'one_dragon.version',
 )
-"""公共启动内核固定冻结的模块树。"""
+"""公共启动内核固定冻结的模块树。
+
+只包含启动监督器及其依赖；application_launcher、exe_launcher、launcher_base 依赖
+业务代码，必须从所选源码树加载，不能冻结。
+"""
 
 
 class SourceSyncError(RuntimeError):

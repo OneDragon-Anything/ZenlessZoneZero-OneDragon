@@ -6,19 +6,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from one_dragon.launcher.runtime_launcher_bootstrap import runtime_layout
-from one_dragon.utils import os_utils
 
 SourceMode = runtime_layout.RuntimeMode
-
-
-def get_source_root() -> Path:
-    """返回当前进程唯一启用的业务源码根目录。"""
-    configured = os.environ.get(runtime_layout.SOURCE_ROOT_ENV, '').strip()
-    if configured:
-        return Path(configured).resolve()
-    return (
-        Path(os_utils.get_work_dir()) / runtime_layout.EXTERNAL_SOURCE_DIR
-    ).resolve()
 
 
 def get_source_mode() -> SourceMode:

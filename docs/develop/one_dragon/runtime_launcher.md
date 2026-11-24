@@ -55,13 +55,13 @@
 
 exe 里只冻结启动内核本身，其余代码全部来自磁盘源码树。冻结白名单由 profile 的 `frozen_module_trees` 声明：
 
-- 公共部分固定为 `one_dragon.launcher`（含子模块）和 `one_dragon.version`；
+- 公共部分固定为 `one_dragon.launcher.runtime_launcher_bootstrap`、`one_dragon.launcher.launch_options` 和 `one_dragon.version`；`application_launcher`、`exe_launcher`、`launcher_base` 依赖业务代码，不冻结；
 - 绝区零追加 `zzz_od.win_exe.runtime_launcher_bootstrap` 和 `zzz_od.win_exe.runtime_launcher_profile`；
 - 白名单模块的父包（`one_dragon`、`zzz_od`、`zzz_od.win_exe`）只冻结 `__init__`。
 
 同步、Git、下载、更新、启动器替换事务、恢复编排和全部业务代码都不冻结：正常模式从外部 `src/` 加载，可以随代码更新一起修复；恢复模式从内置 `builtin_src` 加载，版本一致性由与 exe 同一次构建生成的 SHA-256 清单保证。
 
-白名单内的模块（启动内核、profile、项目冻结入口）只能依赖标准库、第三方依赖和白名单内的其他模块。需要业务依赖的代码（例如 profile 的 `sync_source()`）必须在函数内部延迟导入，且只在源码激活之后执行。外部源码会直接导入冻结版本的白名单模块（例如 `runtime_layout` 中的常量），而已发布的启动器不会随代码更新，所以白名单模块中被外部源码使用的名称只增不改。
+白名单内的模块（启动内核、profile、项目冻结入口）只能依赖标准库、第三方依赖和白名单内的其他模块。需要业务依赖的代码（例如 profile 的 `sync_source()`）必须在函数内部延迟导入，且只在源码激活之后执行。外部源码会直接导入冻结版本的白名单模块（例如 `runtime_layout` 中的常量），而已发布的启动器不会随代码更新，所以外部源码只能使用最老受支持启动器里已经存在的名称：白名单模块中被外部源码使用的名称只增不改，新增名称在所有受支持启动器都带上它之前不能被外部源码依赖（例如给 `SourceSyncError` 加必填参数、从 `runtime_layout` 导入新常量）。违反时旧启动器会在导入或构造时失败，被当作非同步错误进入恢复模式。清单兼容检查只覆盖第三方依赖，不覆盖这类第一方耦合。
 
 spec 用 `collect_submodules` 列出全部第一方模块，减去白名单后作为 `excludes`，因此函数内的延迟导入也不会被 PyInstaller 收进 PYZ。Analysis 之后 spec 会检查 `analysis.pure`：出现白名单外的第一方模块（`one_dragon*`、`one_dragon_qt*`、`zzz_od*`、`onnxocr*`）时打印模块名并让构建失败，同时打印实际冻结的第一方模块清单，便于审查。
 
@@ -102,9 +102,9 @@ PyInstaller 6.21 的冻结查找器处理冻结包时，只在 PYZ 和 `_MEIPASS
 
 GUI 的 ready 定义为：窗口已经创建，且 `ZContext.init()` 完整成功。命令行一条龙的 ready 定义为同步上下文初始化成功。
 
-完整成功由 `OneDragonContext.init(raise_on_error=True)` 表达：初始化任一步骤失败都会抛出异常；若其他线程正在初始化，会等待其结束后再完整初始化一次。`ready_for_application` 仍在 `init_for_application()` 之后置为 True，含义不变。只有集成启动器传入 `on_ready` 时 GUI 才按上述规则在失败时退出；源码方式运行保持原行为，初始化失败只记录日志，窗口继续可用。
+完整成功由 `OneDragonContext.init(raise_on_error=True)` 表达：初始化任一步骤失败都会抛出异常；若其他线程正在初始化，会等待其结束后再完整初始化一次。`ready_for_application` 仍在 `init_for_application()` 和运行记录刷新之后置为 True，含义不变。只有集成启动器传入 `on_ready` 时 GUI 才按上述规则在失败时退出；源码方式运行保持原行为，初始化失败只记录日志，窗口继续可用。
 
-ready 前的导入、窗口创建或上下文初始化失败会触发恢复进程；源码同步失败按下一节处理。GUI 在 ready 前被用户正常关闭时按正常退出处理，不触发恢复。ready 后的运行错误只显示错误并退出，不自动切换源码。
+ready 前的导入、窗口创建或上下文初始化失败会触发恢复进程；源码同步失败按下一节处理。GUI 在 ready 前被用户正常关闭时按正常退出处理，不触发恢复。ready 后的运行错误只显示错误并退出，不自动切换源码。ready 之后业务入口主动 `sys.exit()`（例如 `-o --instance 99` 的参数错误）按正常命令行结果处理，直接返回其退出码，不弹对话框，避免卡住无人值守的定时任务。
 
 ## 源码同步失败后的启动
 
@@ -195,6 +195,15 @@ ready 前的导入、窗口创建或上下文初始化失败会触发恢复进�
 - **CI 兼容性检查**：`runtime-compatibility.yml` 在推送到 main 或手动触发时，下载最新正式版 RuntimeLauncher。检查脚本提取 EXE 内的 PYZ 和冻结导入器，使用同版本 Python 加载 `.runtime` 中的标准库、扩展模块和 DLL，再调用同一套新增导入检查。确认不兼容时打开或评论同一个未关闭 issue，并提醒仓库变量 `COMPATIBILITY_NOTIFY_USER` 指定的 GitHub 用户；变量缺失、为空或不是合法用户名时，Action 失败且不打开 issue。下载、解压或检查进程异常同样只让 Action 失败，不打开 issue。
 
 检查只使用发布列表中第一个非草稿、非预发布版本；该正式版缺少 RuntimeLauncher 资产时直接失败，不回退到较旧版本。两个 CI 下载脚本仅在协议、主机名和有效端口均相同时保留 Authorization，其他来源的重定向移除凭据；携带凭据的 HTTPS 请求重定向到 HTTP 时直接拒绝。兼容性子进程开启 UTF-8，并在检查期间持有 `.runtime` 的 DLL 搜索目录句柄。
+
+## 恢复重装后的状态
+
+- 恢复重装检出的是固定 tag，HEAD 处于分离状态，不移动本地分支。下次正常启动开启自动更新时，会按配置分支重新同步，可能切到分支最新提交，不一定是恢复时选的版本（例如选了正式版，但 main 更靠前）。
+- 仓库由 `fetch_tag` 新建时，没有本地分支，每次启动都会走首次运行路径并按内置版本号重新拉取 tag。
+- 同步后仍不能启动会再次进入恢复模式，形成循环；此时应在恢复页重装更高版本或手动处理。
+- 没有仓库、空仓库或 HEAD 尚未出生时，工作区快照视为空，不提示覆盖确认，也不对安装目录做哈希。
+- 版本通道查询在临时裸仓库中进行，不改写正式仓库的 origin 地址，可以和重装并发；所有代码源都查询失败时抛出错误，恢复页显示网络错误，而不是“没有可用版本”。
+- 替换启动器前，恢复服务先确认没有遗留备份、暂存目录和安装目录在同一磁盘，不满足时在改动代码之前失败。没有事务标记的旧备份在现有启动器完整时直接清理。
 
 ## 与更新服务的边界
 

@@ -104,7 +104,6 @@ class ResourceManagementInterface(VerticalScrollInterface):
         self.page_size: int = 10
         self.ctx: OneDragonContext = ctx
         self.download_queue: DownloadQueueService = download_queue
-        self._last_proxy_type: str = ctx.env_config.proxy_type
 
         VerticalScrollInterface.__init__(
             self,

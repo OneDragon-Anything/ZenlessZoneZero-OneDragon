@@ -118,12 +118,29 @@ class RuntimeLauncherSupervisor:
                     return 0
                 raise RuntimeError('应用在 ready 前退出')
             return exit_code
-        except (Exception, SystemExit) as exc:
+        except SystemExit as exc:
+            if self.ready:
+                # ready 之后业务入口主动退出（例如参数错误）是正常的命令行结果，
+                # 不弹对话框，避免卡住无人值守的定时任务。
+                return self._get_exit_code(exc)
+            return self._start_recovery_process(self._format_failure(exc))
+        except Exception as exc:
             error_info = self._format_failure(exc)
             if self.ready:
                 self._show_fatal_error('运行失败', error_info)
                 return 1
             return self._start_recovery_process(error_info)
+
+    @staticmethod
+    def _get_exit_code(exc: SystemExit) -> int:
+        """把 SystemExit 转成进程退出码，非整数的退出信息写到 stderr 并按失败处理。"""
+        code = exc.code
+        if code is None:
+            return 0
+        if isinstance(code, int):
+            return code
+        print(code, file=sys.stderr)
+        return 1
 
     def run_recovery(self) -> int:
         """只使用内置源码启动轻量恢复界面。"""

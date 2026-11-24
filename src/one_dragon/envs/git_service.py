@@ -1736,6 +1736,10 @@ class GitService:
             return ()
         try:
             repo = self._open_repo()
+            if repo.head_is_unborn:
+                # 还没有检出过任何提交（没有仓库、空仓库或刚初始化），没有可被覆盖的改动；
+                # 此时 status() 会把整个安装目录当成未跟踪文件逐个哈希。
+                return ()
             work_dir = Path(repo.workdir or self.repo_dir)
             snapshot: list[WorkingDirectoryEntry] = []
             for relative_path, status in repo.status().items():
@@ -1960,35 +1964,27 @@ class GitService:
             _remove_temp_repo(temp_repo_dir)
 
     def get_version_tags_list(self) -> list[str]:
-        """返回远程有效版本标签，按版本从新到旧排列。"""
-        has_local_repository = self.check_repo_exists()
-        heads = None
-        restored = True
-        try:
-            for repository, repository_url in self._get_repository_candidates():
-                repository_name = self._get_repository_item(repository).ui_text
-                try:
-                    if has_local_repository:
-                        remote = self._ensure_remote(repository_url)
-                        callbacks = self._create_fetch_callbacks(None, 0.0, 1.0)
-                        with self._temporary_fetch_timeout():
-                            heads = remote.list_heads(
-                                callbacks=callbacks,
-                                proxy=self._get_proxy_address(),
-                            )
-                    else:
-                        heads = self._list_remote_tag_heads(repository_url)
-                    log.info(f'标签查询使用代码源: {repository_name}')
-                    break
-                except Exception:
-                    log.warning(f'代码源 {repository_name} 获取标签失败，尝试下一个代码源', exc_info=True)
-        finally:
-            if has_local_repository:
-                restored = self._restore_origin()
+        """返回远程有效版本标签，按版本从新到旧排列。
 
-        if heads is None or not restored:
+        始终在临时裸仓库中查询，不碰正式仓库的 origin 地址和缓存的仓库对象，
+        所以可以和同步、检出并发执行。
+
+        Raises:
+            GitTagError: 所有代码源都查询失败。
+        """
+        heads = None
+        for repository, repository_url in self._get_repository_candidates():
+            repository_name = self._get_repository_item(repository).ui_text
+            try:
+                heads = self._list_remote_tag_heads(repository_url)
+                log.info(f'标签查询使用代码源: {repository_name}')
+                break
+            except Exception:
+                log.warning(f'代码源 {repository_name} 获取标签失败，尝试下一个代码源', exc_info=True)
+
+        if heads is None:
             log.error('获取最新标签失败')
-            return []
+            raise GitTagError(GitSyncStatus.REMOTE_UNAVAILABLE, gt('获取版本列表失败，请检查网络'))
         return self._sort_version_tags(heads)
 
     def fetch_tag(
@@ -2078,7 +2074,11 @@ class GitService:
             return '', ''
         latest_stable = ''
         latest_beta = ''
-        for tag in self.get_version_tags_list():
+        try:
+            tags = self.get_version_tags_list()
+        except GitTagError:
+            return '', ''
+        for tag in tags:
             if version.parse(tag).is_prerelease:
                 if not latest_beta:
                     latest_beta = tag

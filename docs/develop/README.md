@@ -105,7 +105,7 @@ uv run pyinstaller --noconfirm --clean "OneDragon-Launcher.spec"
 集成启动器将 Python 运行时直接嵌入发行包，无需用户单独安装 Python / uv。
 
 - **PyInstaller 目录模式**：`contents_directory='.runtime'`，运行时文件放在 `.runtime/` 子目录
-- **最小冻结内核**：exe 只冻结 `one_dragon.launcher`、`one_dragon.version` 和绝区零冻结入口/profile（白名单由 profile 声明，spec 构建时校验）；同步、Git、更新和全部业务代码都从所选源码树加载
+- **最小冻结内核**：exe 只冻结 `one_dragon.launcher.runtime_launcher_bootstrap`、`one_dragon.launcher.launch_options`、`one_dragon.version` 和绝区零冻结入口/profile（白名单由 profile 声明，spec 构建时校验）；同步、Git、更新和全部业务代码都从所选源码树加载
 - **两棵完整源码**：正常模式只使用安装目录 `src/`；ready 前失败时，新进程只使用 `.runtime/builtin_src/src/` 进入恢复模式。源码同步失败但现有源码完好时继续启动，主窗口提示并可手动进入恢复模式
 - **恢复边界**：恢复模式只提供下载设置、版本选择和一键重装，不初始化自动化上下文；下载进度直接显示在恢复窗口内
 - **自动更新**：外部源码仍可通过 Git 更新；恢复重装由不依赖 Qt 的恢复服务按固定 tag 编排下载、校验、代码检出和最终替换

@@ -24,7 +24,7 @@ from qfluentwidgets import (
 )
 
 from one_dragon.base.operation.one_dragon_env_context import OneDragonEnvContext
-from one_dragon.utils import app_utils
+from one_dragon.utils import app_utils, os_utils
 from one_dragon.utils.i18_utils import gt
 from one_dragon.utils.log_utils import log
 from one_dragon_qt.utils.image_utils import scale_pixmap_for_high_dpi
@@ -394,7 +394,7 @@ class InstallerInterface(VerticalScrollInterface):
         logo_vlayout.setSpacing(0)
         logo_vlayout.addStretch(1)
         self.card_logo_label = QLabel()
-        card_logo_pixmap = QPixmap('assets/ui/logo.ico')
+        card_logo_pixmap = QPixmap(os_utils.get_resource_path('assets', 'ui', 'logo.ico'))
 
         target_size = QSize(160, 160)
         scaled_pixmap = scale_pixmap_for_high_dpi(

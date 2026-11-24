@@ -1,6 +1,8 @@
 import gc
 import importlib
+import os
 import shutil
+import sys
 import time
 from importlib import metadata
 from pathlib import Path
@@ -68,6 +70,23 @@ class LauncherUpdateTransaction:
         except Exception:
             self._rollback_if_needed(launcher_type)
             raise
+
+    def ensure_replaceable(self, launcher_type: LauncherType, staging_dir: Path) -> None:
+        """在改动任何文件前确认替换可以进行，不能进行时抛出异常。
+
+        先按启动时同样的规则处理遗留备份，再检查是否还剩未确认的备份，以及暂存目录
+        和安装目录是否在同一个卷上（跨卷无法原子改名）。
+
+        Args:
+            launcher_type: 启动器类型。
+            staging_dir: 已通过校验的暂存目录。
+        """
+        self.restore_interrupted()
+        if self._has_backup(launcher_type):
+            raise RuntimeError(gt('发现未确认的旧启动器备份，请先处理后重试'))
+        work_dir = Path(os_utils.get_work_dir())
+        if os.stat(staging_dir).st_dev != os.stat(work_dir).st_dev:
+            raise RuntimeError(gt('启动器暂存目录与安装目录不在同一磁盘，无法替换'))
 
     @staticmethod
     def get_exe_name(launcher_type: LauncherType) -> str:
@@ -150,7 +169,13 @@ class LauncherUpdateTransaction:
             # 保留到下次启动，由事务标记证明这些备份属于本次更新。
             log.info('集成启动器更新完成，备份将在下次启动时清理')
             return
-        self._cleanup_backup(launcher_type)
+        try:
+            self._cleanup_backup(launcher_type)
+        except Exception:
+            # 新启动器已经就位，备份清理失败不应让更新显示为失败；保留 cleanup 标记，
+            # 下次启动由 restore_interrupted() 重试。
+            log.error('启动器已替换，但备份清理未完成，将在下次启动重试', exc_info=True)
+            return
         self._remove_marker(launcher_type)
 
     def _rollback_if_needed(self, launcher_type: LauncherType) -> None:
@@ -163,29 +188,63 @@ class LauncherUpdateTransaction:
         else:
             self._remove_marker(launcher_type)
 
+    @staticmethod
+    def _is_running_from_current_runtime(launcher_type: LauncherType) -> bool:
+        """返回当前进程是否正从安装目录里的 .runtime 运行。
+
+        能走到这里说明现有 exe 和 .runtime 已经成功启动，回滚会删除正在使用的
+        .runtime，只能当作新启动器已就位处理。
+        """
+        if launcher_type != 'runtime' or not getattr(sys, 'frozen', False):
+            return False
+        meipass = getattr(sys, '_MEIPASS', '')
+        if not meipass:
+            return False
+        runtime_dir = Path(os_utils.get_work_dir()) / RUNTIME_DIR
+        return os.path.normcase(os.path.realpath(meipass)) == os.path.normcase(
+            os.path.realpath(runtime_dir)
+        )
+
     def restore_interrupted(self) -> None:
-        """启动时只处理有事务标记的备份，未知旧 bak 保留不动。"""
+        """启动时处理上次没走完的替换事务。
+
+        有事务标记的备份按标记回滚或清理；没有标记的备份是旧版更新流程的遗留，
+        现有启动器完整时直接清理，不完整时保留现场。
+        """
         work_dir = Path(os_utils.get_work_dir())
         for launcher_type in ('launcher', 'runtime'):
             marker = self._get_marker_path(launcher_type)
-            backup_path = work_dir / self._get_backup_name(launcher_type)
-            runtime_backup = work_dir / RUNTIME_DIR_BACKUP
-            has_backup = backup_path.exists() or (
-                launcher_type == 'runtime' and runtime_backup.exists()
-            )
+            has_backup = self._has_backup(launcher_type)
             if not has_backup and not marker.exists():
                 continue
-            if not marker.exists():
-                log.warning(
-                    f'发现没有事务标记的旧启动器备份，保留现场: {backup_path.name}'
-                )
-                continue
 
-            marker_state = self._read_marker_state(launcher_type)
             exe_path = work_dir / self.get_exe_name(launcher_type)
             current_valid = exe_path.is_file() and exe_path.stat().st_size > 0
             if launcher_type == 'runtime':
                 current_valid = current_valid and (work_dir / RUNTIME_DIR).is_dir()
+
+            if not marker.exists():
+                if not current_valid:
+                    log.warning(
+                        f'发现没有事务标记的旧启动器备份，但现有启动器不完整，保留现场: '
+                        f'{self._get_backup_name(launcher_type)}'
+                    )
+                    continue
+                log.info(f'清理旧版更新流程遗留的启动器备份: {launcher_type}')
+                try:
+                    self._cleanup_backup(launcher_type)
+                except Exception:
+                    log.error(
+                        f'清理遗留启动器备份未完成，将在下次启动重试: {launcher_type}',
+                        exc_info=True,
+                    )
+                continue
+
+            marker_state = self._read_marker_state(launcher_type)
+            if marker_state == 'rollback' and self._is_running_from_current_runtime(
+                launcher_type
+            ):
+                marker_state = 'cleanup'
             try:
                 if marker_state == 'cleanup' and current_valid:
                     self._cleanup_backup(launcher_type)

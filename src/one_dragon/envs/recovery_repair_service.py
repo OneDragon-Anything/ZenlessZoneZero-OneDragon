@@ -44,7 +44,6 @@ class RecoveryRepairStage(StrEnum):
     CHECKING_ASSET = 'checking_asset'
     DOWNLOADING = 'downloading'
     VERIFYING = 'verifying'
-    CHECKING_WORKSPACE = 'checking_workspace'
     WAITING_FORCE_CONFIRM = 'waiting_force_confirm'
     SYNCING_CODE = 'syncing_code'
     COMMITTING = 'committing'
@@ -105,8 +104,8 @@ class RecoveryRepairService:
         """设置状态回调。"""
         self._event_callback = callback
 
-    def start(self, target: str, force: bool = False) -> bool:
-        """按版本通道或兼容的固定 tag 开始恢复重装。"""
+    def start(self, target: str) -> bool:
+        """按版本通道开始恢复重装。"""
         with self._state_lock:
             if self.is_active():
                 return False
@@ -121,7 +120,7 @@ class RecoveryRepairService:
             self._tag = ''
             self._cancel_event.clear()
             self._commit_started = False
-            self._force_decision = force
+            self._force_decision = None
             self._force_decision_event.clear()
             self._worker = threading.Thread(
                 target=self._run,
@@ -170,10 +169,7 @@ class RecoveryRepairService:
         """按选版本、下载校验、检出代码、替换启动器的顺序执行重装。"""
         try:
             initial_snapshot = self._get_workspace_snapshot()
-            approved = self._ensure_workspace_confirmation(
-                initial_snapshot,
-                preapproved=self._force_decision is True,
-            )
+            approved = self._ensure_workspace_confirmation(initial_snapshot)
             if approved is None:
                 self._emit_cancelled()
                 return
@@ -236,6 +232,8 @@ class RecoveryRepairService:
             message=gt('正在校验启动器安装包'),
         ))
         self.ctx.update_service.validate_staged_launcher('runtime', staging_dir)
+        # 提交阶段会先换代码再换启动器，替换不可行时必须在动代码之前失败。
+        self.ctx.update_service.ensure_launcher_replaceable('runtime', staging_dir)
         self._check_cancelled()
         return staging_dir
 
@@ -351,13 +349,10 @@ class RecoveryRepairService:
 
     def _get_candidate_tags(self) -> list[str]:
         """按通道返回从新到旧的候选标签。"""
-        if self._target not in (
-            RecoveryRepairChannel.STABLE.value,
-            RecoveryRepairChannel.BETA.value,
-        ):
-            return [self._target]
-
-        tags = self.ctx.git_service.get_version_tags_list()
+        try:
+            tags = self.ctx.git_service.get_version_tags_list()
+        except GitTagError as error:
+            raise RecoveryRepairError(str(error)) from error
         stable_tags, beta_tags, has_any_beta = self._classify_tags(tags)
 
         if self._target == RecoveryRepairChannel.BETA.value:
@@ -444,13 +439,10 @@ class RecoveryRepairService:
     def _ensure_workspace_confirmation(
         self,
         snapshot: WorkingDirectorySnapshot,
-        preapproved: bool = False,
     ) -> bool | None:
         """确认是否覆盖未提交改动；取消时返回 None。"""
         if not snapshot:
             return False
-        if preapproved:
-            return True
         with self._state_lock:
             self._force_decision = None
             self._force_decision_event.clear()

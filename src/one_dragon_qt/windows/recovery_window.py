@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
 from qfluentwidgets import Theme, isDarkTheme, setTheme
 
 from one_dragon.utils import os_utils, runtime_source
+from one_dragon.utils.i18_utils import gt
 from one_dragon_qt.services.recovery_repair_adapter import RecoveryRepairQtAdapter
 from one_dragon_qt.services.styles_manager import OdQtStyleSheet
 from one_dragon_qt.view.recovery_repair_interface import RecoveryRepairInterface
@@ -49,9 +50,7 @@ class RecoveryWindow(PhosFluentWindowBase):
             restart_callback=restart_callback,
             parent=self,
         )
-        self.recovery_adapter.event_received.connect(
-            lambda *_args: self._continue_close_after_cancel()
-        )
+        self.recovery_adapter.event_received.connect(self._on_adapter_event)
 
         self.setTitleBar(PhosTitleBar(self))
         self.titleBar.setObjectName('TitleBar')
@@ -60,7 +59,7 @@ class RecoveryWindow(PhosFluentWindowBase):
         OdQtStyleSheet.TITLE_BAR.apply(self.titleBar)
         self.titleBar.issue_url = f'{ctx.project_config.github_homepage}/issues'
         self.titleBar.setLauncherVersion(launcher_version)
-        self.setWindowTitle(f'{application_name} 恢复模式 {launcher_version}')
+        self.setWindowTitle(f'{application_name} {gt("恢复模式")} {launcher_version}')
         self.setWindowIcon(QIcon(os_utils.get_resource_path('assets', 'ui', 'logo.ico')))
         self.resize(1000, 760)
 
@@ -89,6 +88,10 @@ class RecoveryWindow(PhosFluentWindowBase):
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(self.backgroundColor)
         painter.drawRect(self.rect())
+
+    def _on_adapter_event(self, _event: object) -> None:
+        """恢复服务状态变化后，若正在等待任务结束则继续关闭。"""
+        self._continue_close_after_cancel()
 
     def _continue_close_after_cancel(self) -> None:
         """等待取消完成或不可取消的提交阶段结束后关闭窗口。"""

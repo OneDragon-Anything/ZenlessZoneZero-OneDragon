@@ -235,6 +235,14 @@ class UpdateService:
         ).is_file():
             raise RuntimeError(gt('启动器更新包不完整：缺少内置源码清单'))
 
+    def ensure_launcher_replaceable(
+        self,
+        launcher_type: LauncherType,
+        staging_dir: Path,
+    ) -> None:
+        """在改动代码之前确认启动器替换可以进行，不能进行时抛出异常。"""
+        self._launcher_transaction.ensure_replaceable(launcher_type, staging_dir)
+
     def apply_staged_launcher_update(
         self,
         launcher_type: LauncherType,

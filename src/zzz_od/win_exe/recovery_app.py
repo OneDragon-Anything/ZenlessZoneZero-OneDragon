@@ -2,11 +2,19 @@
 
 import os
 
+from PySide6.QtWidgets import QApplication
+
 from one_dragon.launcher.runtime_launcher_bootstrap import runtime_layout
 from one_dragon.utils.app_utils import start_one_dragon
 from one_dragon.version import __version__
 from one_dragon_qt.windows.recovery_window import run_recovery_app
 from zzz_od.context.recovery_context import RecoveryContext
+
+
+def _restart() -> None:
+    """拉起新进程并退出恢复窗口的事件循环，由调用方的收尾逻辑释放上下文。"""
+    start_one_dragon(restart=False)
+    QApplication.quit()
 
 
 def main(launcher_version: str) -> int:
@@ -15,7 +23,7 @@ def main(launcher_version: str) -> int:
         ctx=RecoveryContext(),
         application_name='绝区零 一条龙',
         launcher_version=launcher_version,
-        restart_callback=lambda: start_one_dragon(restart=True),
+        restart_callback=_restart,
     )
 
 
