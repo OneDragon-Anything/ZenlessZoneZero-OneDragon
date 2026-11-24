@@ -109,7 +109,7 @@ uv run pyinstaller --noconfirm --clean "OneDragon-Launcher.spec"
 - **两棵完整源码**：正常模式只使用安装目录 `src/`；ready 前失败时，新进程只使用 `.runtime/builtin_src/src/` 进入恢复模式。源码同步失败但现有源码完好时继续启动，主窗口提示并可手动进入恢复模式
 - **恢复边界**：恢复模式只提供下载设置、版本选择和一键重装，不初始化自动化上下文；下载进度直接显示在恢复窗口内
 - **自动更新**：外部源码仍可通过 Git 更新；恢复重装由不依赖 Qt 的恢复服务按固定 tag 编排下载、校验、代码检出和最终替换
-- **两类清单**：`module_manifest.py` 检查第三方依赖兼容性，`builtin_src/manifest.json` 校验内置源码版本和 SHA-256
+- **两类清单**：`module_manifest.py` 记录打包时的外部导入，代码更新时只检查新增导入能否由当前运行时满足，详见 [模块清单机制](one_dragon/runtime_launcher.md#模块清单机制)；`builtin_src/manifest.json` 校验内置源码版本和 SHA-256
 
 #### 打包命令
 
