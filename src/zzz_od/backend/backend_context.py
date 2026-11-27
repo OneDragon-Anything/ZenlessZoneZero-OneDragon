@@ -64,7 +64,7 @@ _AGENT_MAP: dict[str, Agent] = {e.value.agent_id: e.value for e in AgentEnum}
 
 # analyze_screen 返回的能力边界提示:本结果仅含 OCR + 模板匹配的部分识别,
 # 提醒调用方(智能体)需要全面判断画面时,补一步视觉工具 / 多模态再看。
-# 见 docs/develop/zzz/backend/design-principles.md P6/P13。
+# 见 od-dev-write-backend skill §3.1(analyze_screen 感知与读图分工)。
 _VISION_HINT = (
     '本结果仅包含 OCR 识别的文字与模板匹配的命中项,是画面的部分识别结果,'
     '不等同于对画面的完整视觉理解。需要全面判断画面时,请用视觉工具或多模态大模型再看一遍该画面。'

@@ -1,6 +1,6 @@
 # HTTP 适配器
 
-> 把 `ZzzBackendContext`（见 [architecture.md](architecture.md)）以 **HTTP** 暴露。它是 **web 前端 + skill 的共同目标**——任何能发 HTTP 的客户端（含 AI 经 Bash / curl）都能用；MCP 客户端另走 [mcp.md](mcp.md)。两个适配器并行、共享同一 backend。
+> 把 `ZzzBackendContext`（见 [architecture.md](architecture.md)）以 **HTTP** 暴露。它是 **web 前端 + skill 的共同目标**——任何能发 HTTP 的客户端（含 AI 经 Bash / curl）都能用；MCP 客户端另走 MCP 适配器（`src/zzz_od/backend/mcp/`）。两个适配器并行、共享同一 backend。
 
 ## 端点
 
@@ -44,7 +44,7 @@
 | 调用方式 | REST | tool-call |
 | 共享对象 | 同一个 `ZzzBackendContext` | 同一个 `ZzzBackendContext` |
 
-运行态三件套**对称暴露**：`/game/enter` ↔ `open_game`、`/game/status` ↔ `get_run_status`、`/game/stop` ↔ `stop_run`，两侧调同一 backend 方法（[design-principles.md](design-principles.md) P11），跨适配器状态共享同一 `RunSlot`（HTTP 触发的运行 MCP 也能查到）；应用运行端点对应 `run_one_dragon` / `run_standalone_app` / `list_applications`；自定义 op 运行入口对应 `list_operations` / `describe_operation` / `run_operation`（`/game/operations` ↔ `list_operations`、`/game/operations/describe` ↔ `describe_operation`、`/game/run/operation` ↔ `run_operation`）。
+运行态三件套**对称暴露**：`/game/enter` ↔ `open_game`、`/game/status` ↔ `get_run_status`、`/game/stop` ↔ `stop_run`，两侧调同一 backend 方法（od-dev-write-backend skill §1.1 对称落层），跨适配器状态共享同一 `RunSlot`（HTTP 触发的运行 MCP 也能查到）；应用运行端点对应 `run_one_dragon` / `run_standalone_app` / `list_applications`；自定义 op 运行入口对应 `list_operations` / `describe_operation` / `run_operation`（`/game/operations` ↔ `list_operations`、`/game/operations/describe` ↔ `describe_operation`、`/game/run/operation` ↔ `run_operation`）。
 
 ## 路线图（尚未实现）
 
@@ -54,5 +54,5 @@
 ## 相关文档
 
 - [architecture.md](architecture.md) - backend 方法定义
-- [mcp.md](mcp.md) - 并行的 MCP 适配器
+- MCP 适配器：`src/zzz_od/backend/mcp/`（开发方法论归 `od-dev-write-backend` skill）
 - [entry.md](entry.md) - 服务入口

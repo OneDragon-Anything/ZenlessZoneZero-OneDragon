@@ -211,5 +211,5 @@ git -C zzz-od-test add test/ && git -C zzz-od-test commit -m "..."
 
 - **能压**:整屏画面匹配 / 事件识别(容差大)。
 - **保留 PNG**:精度敏感(小地图角度)、含细文字 OCR(webp q90 致 OCR 空)、**模板裁剪源**(webp lossy → 裁剪放大 artifacts → 模板 conf 降)。
-- **转换**:`cv2.imencode('.webp', img, [cv2.IMWRITE_WEBP_QUALITY, 90])` + `ndarray.tofile(path)`(中文路径安全,非 `cv2.imwrite`);批量见 [onboard skill 的 `convert_to_webp.py`](../../../skills/zzz-od-dev-screen-onboarding/convert_to_webp.py)。原 PNG 保留,确认无引用且测试过后手动删。
+- **转换**:`cv2.imencode('.webp', img, [cv2.IMWRITE_WEBP_QUALITY, 90])` + `ndarray.tofile(path)`(中文路径安全,非 `cv2.imwrite`);批量用 `od-dev-screen-onboarding` skill 自带的 `convert_to_webp.py`(挂载见 `.agents/skills/`)。原 PNG 保留,确认无引用且测试过后手动删。
 - **改引用**:转后同步改测试代码 `.png`→`.webp`(保留 PNG 的不改)。

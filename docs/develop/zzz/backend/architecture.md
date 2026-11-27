@@ -53,7 +53,7 @@ src/zzz_od/backend/
 | `stop()` | 发出停止信号（单槽） | `dict` |
 | `close_game()` | 发关闭窗口信号，不走运行槽 | `str` |
 
-> 自定义 operation 运行入口（`list_operations` / `describe_operation` / `run_operation`）不经过 `ZzzBackendContext` 方法，而是由 MCP / HTTP 适配器直接调用 `operation_registry`（扫描 / 解析 / 校验）+ `run_slot._start`（op 路径），详见 [mcp.md](mcp.md) / [http.md](http.md)。
+> 自定义 operation 运行入口（`list_operations` / `describe_operation` / `run_operation`）不经过 `ZzzBackendContext` 方法，而是由 MCP / HTTP 适配器直接调用 `operation_registry`（扫描 / 解析 / 校验）+ `run_slot._start`（op 路径），详见 [http.md](http.md)。
 
 ## 运行槽
 
@@ -109,6 +109,6 @@ MCP 与 HTTP 只做传输适配：
 ## 相关文档
 
 - [README.md](README.md) - 总览
-- [mcp.md](mcp.md) - MCP 适配器
+- MCP 适配器：`src/zzz_od/backend/mcp/`（开发方法论归 `od-dev-write-backend` skill）
 - [http.md](http.md) - HTTP 适配器
 - [entry.md](entry.md) - 服务入口
