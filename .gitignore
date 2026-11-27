@@ -74,6 +74,7 @@ config/temp/
 .install/
 .temp_clone/
 .temp_clone**/
+.temp/
 .debug/
 .conda/
 .venv/

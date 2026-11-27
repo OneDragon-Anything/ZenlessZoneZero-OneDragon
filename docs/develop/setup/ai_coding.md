@@ -77,11 +77,9 @@ New-Item -ItemType HardLink -Path "CLAUDE.md" -Target "AGENTS.md"
 
 Skill 是 Claude Code（及 Codex 等少数工具）的可调用能力。要点：**每个工具只读自己目录下的 skill**——Claude Code 读 `.claude/skills/`，**不读根目录 `skills/`**；且 skill 没有 `@import` 之类的引入逃逸口。
 
-### 推荐安装 superpowers
+### 依赖 superpowers
 
-**项目已统一采用 [superpowers](https://github.com/anthropics/superpowers)**（团队共识）—— 它是一整套**开发流程方法论**，指导从需求探索（`brainstorming`）、写计划（`writing-plans`）、TDD 实现（`test-driven-development`）、调试（`systematic-debugging`）、code review、到分支收尾合并（`finishing-a-development-branch`）的全链路；本项目按这套流程开发。
-
-本项目 dev skill（`zzz-od-dev-*`）是叠加在 superpowers 之上的**项目特定补充**（PR 收尾适配 CodeRabbit、本项目 skill 写作硬规范、修复决策框架等），非替代 —— 使用者需同时具备 superpowers。Claude Code 安装：插件市场搜 `superpowers`，或 `/plugin install superpowers`。
+[superpowers](https://github.com/anthropics/superpowers)（需求探索 / 计划 / TDD / 调试 / review / 收尾全链路方法论）是 Claude Code 侧插件，装不装随个人；**项目开发流程的权威方法论是公共仓 `od-dev-*` skills**（跨工具，经各工具的 skill 目录加载），不依赖 superpowers。
 
 ### 推荐安装 mcp-server-dev（写 MCP tool 时）
 
@@ -100,7 +98,7 @@ Skill 分两类，统一用 `zzz-od-` 项目前缀，开发类再加 `dev-`：
 
 | 类别 | 前缀 | 用途 |
 |---|---|---|
-| **开发** | `zzz-od-dev-` | 指引 AI 在本项目开发/配置/构建（superpowers 风格） |
+| **开发** | `zzz-od-dev-` | 指引 AI 在本项目开发/配置/构建 |
 | **历史遗留** | 无前缀 | 早期 skill，暂保留原名（迁移价值待评估） |
 
 > 现有 skill 清单见 [`skills/` 目录](../../../skills/)（每个 SKILL.md frontmatter 有触发描述），不在此罗列以免随增减过时。
@@ -123,7 +121,7 @@ Skill 分两类，统一用 `zzz-od-` 项目前缀，开发类再加 `dev-`：
 
 ### 现状
 
-仓库根 [`skills/`](../../../skills/) 是 skill 的单一源（③）；开发类（`zzz-od-dev-*`，superpowers 风格）经 junction（`.claude/skills/<name>` → 根 `skills/<name>`）被 Claude Code 自动加载。**现有 skill 清单见目录本身**（每个 SKILL.md frontmatter 有触发描述），不在此罗列以免随增减过时。
+仓库根 [`skills/`](../../../skills/) 是 skill 的单一源（③）；开发类（`zzz-od-dev-*`）经 junction（`.claude/skills/<name>` → 根 `skills/<name>`）被 Claude Code 自动加载。**现有 skill 清单见目录本身**（每个 SKILL.md frontmatter 有触发描述），不在此罗列以免随增减过时。
 
 新 skill 按上面的命名规范用 `zzz-od-` 前缀。
 

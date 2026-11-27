@@ -121,7 +121,7 @@ claude mcp add --transport http zzz_od http://127.0.0.1:23001/mcp
 
 ### Skills
 
-项目有开发类 skill（`zzz-od-dev-*`），Claude Code 经 `.claude/skills/` junction 自动加载；叠加在团队采用的 [superpowers](https://github.com/anthropics/superpowers) 开发流程方法论之上（brainstorming → 计划 → TDD → review → 合并）。建议一并安装：`/plugin install superpowers`。
+项目有开发类 skill（`zzz-od-dev-*`），Claude Code 经 `.claude/skills/` junction 自动加载；开发流程方法论以 `od-dev-*` skills 为准（Claude Code 侧 [superpowers](https://github.com/anthropics/superpowers) 为可选补充）。
 
 - **现有 skill 见 [`skills/` 目录](../../../skills/)**（每个 SKILL.md 的 frontmatter 有触发描述）；分类与命名规范见 [AI 编码助手接入 §Skills](ai_coding.md#skills)。
 

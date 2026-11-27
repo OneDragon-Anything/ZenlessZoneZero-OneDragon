@@ -6,7 +6,7 @@
 
 ## 主干
 
-流程主干采用团队共识的 [superpowers](https://github.com/anthropics/superpowers)(brainstorming → writing-plans → TDD → review → finishing-a-branch);本页只讲**本项目在各阶段要插入的项目特定动作**。
+流程主干采用公共仓的 `od-dev-run-iteration` skill(探索 → 立项与设计 → 对抗与定稿 → 实施 → 正本更新 → 收口);本页只讲**本项目在各阶段要插入的项目特定动作**。
 
 ## 游戏自动化功能
 
@@ -60,7 +60,7 @@
 
 尚无足够实例,流程待补;不提前臆造。已知方向:
 
-- **bug 修复**:`systematic-debugging`(定位)→ `zzz-od-dev-deciding-a-fix`(定修法)→ 改 → 回归测试 → PR。
+- **bug 修复**:定位 → 改 → 回归测试 → PR。
 - **性能优化**:定位瓶颈 → 改 → benchmark 验证 → PR。(待实例)
 - **UI / GUI**:复用 Fluent widgets / setting card → 视觉 / 交互验证 → PR。(待实例)
 - **模型 / 识别**:跨 yolo / dataset 仓训练 → release → 主仓消费。(待实例)
