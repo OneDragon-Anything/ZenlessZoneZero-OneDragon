@@ -13,7 +13,7 @@
       只调 backend 公开方法，不戳 run_slot 私有，便于独立测试。
 
 tool 写法（annotations / Field / 返回 / docstring）遵循
-``docs/develop/zzz/backend/mcp-implementation.md``。
+od-dev-write-backend skill（公共仓 OneDragon-Skills）。
 """
 
 import asyncio
@@ -34,6 +34,7 @@ from zzz_od.backend.mcp.config_app import (
     make_list_app_configs,
     make_set_config,
 )
+from zzz_od.backend.mcp.mys_tools import register_mys_tools
 from zzz_od.backend.mcp.prompts import (
     register_prompt_tools,
     register_prompts,
@@ -394,6 +395,7 @@ def create_mcp_server(backend: ZzzBackendContext, name: str = "zzz_od") -> MCPSe
     mcp.tool(annotations=ToolAnnotations(title="修改配置字段"))(make_set_config(backend))
     mcp.tool(annotations=ToolAnnotations(read_only_hint=True, title="描述配置结构"))(make_describe_config(backend))
     mcp.tool(annotations=ToolAnnotations(read_only_hint=True, title="列出可改配置"))(make_list_app_configs(backend))
+    register_mys_tools(mcp, backend)
     register_prompts(mcp)
     register_prompt_tools(mcp)
 

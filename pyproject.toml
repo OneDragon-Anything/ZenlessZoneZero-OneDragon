@@ -17,6 +17,9 @@ dependencies = [
     "soundcard==0.4.6",
     "scipy==1.17.1",
     "requests==2.34.2",
+    "cryptography==50.0.0",
+    "mcp==2.0.0",
+    "uvicorn==0.52.1",
     "gensim==4.4.0",
     "pygit2==1.19.3",
     "psutil==7.2.2",
@@ -38,8 +41,6 @@ dev = [
     "pytest-asyncio>=1.4.0",
     "ruff>=0.15.18",
     "pyuac==0.0.3",
-    "mcp>=2.0.0,<3",
-    "uvicorn>=0.30.0",
     "pyright>=1.1.411",
 ]
 
