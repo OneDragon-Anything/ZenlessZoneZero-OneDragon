@@ -297,6 +297,39 @@ class RunStopResult:
     source: str | None = None
 
 
+@dataclass
+class GotoScreenResult:
+    """画面导航结果(传输无关;arrived=False 是带现场的正常结果,非错误)。
+
+    Attributes:
+        arrived: 是否已到达目标画面;False 为正常中断结果。
+        current_screen: 最终确认所在画面名;画面无法识别时 None。
+        steps: 实际执行的跳转步骤(「画面 --区域--> 画面」);中断时含已完成部分。
+        reason: 中断原因;arrived=True 时 None。
+
+    ``arrived`` / ``current_screen`` / ``steps`` 不给默认值:中断结果必带现场,
+    给了默认值则不带现场的构造也能通过,「中断必带现场」在构造处就锁不住。
+    """
+
+    arrived: bool
+    current_screen: str | None
+    steps: list[str]
+    reason: str | None = None
+
+
+@dataclass
+class ScreenCreateResult:
+    """新建画面结果(传输无关)。
+
+    Attributes:
+        screen_id: 画面 ID(英文 snake_case,yml 文件名)。
+        screen_name: 画面名(中文,建档匹配键)。
+    """
+
+    screen_id: str
+    screen_name: str
+
+
 # —— MCP 输出模型（字段描述经 outputSchema 随工具列表对模型可见;字段名与框架
 #    dataclass 同构,转换用 from_backend 一步完成。字段集与 SR 同件已分叉的件
 #    （analyze 家族嵌套件、OperationListOut、PredefinedTeam 系）按本仓字段集自建;
@@ -345,7 +378,7 @@ class ScreenMatchOut(_OutBase):
     """单个画面的匹配结果。"""
 
     screen_name: str = Field(
-        description='画面名，可作为 upsert_screen_area 的定位入参')
+        description='画面名，可作为 goto_screen / upsert_screen_area 的定位入参')
     is_precise: bool = Field(
         description='画面身份是否已确认；False 表示仅候选，画面未确认，应读图确认所在画面')
     areas: list[AreaMatchOut] = Field(
@@ -441,6 +474,47 @@ class AreaMutationOut(_OutBase):
     @classmethod
     def from_backend(cls, result: AreaMutationResult) -> 'AreaMutationOut':
         """框架 area 变更结果 dataclass → MCP 输出模型(同构 asdict 转换)。"""
+        return cls(**asdict(result))
+
+
+class GotoScreenOut(_OutBase):
+    """画面导航结果(goto_screen 返回;arrived=False 是带现场的正常结果,非错误)。"""
+
+    arrived: bool = Field(
+        description='是否已到达目标画面；False 为正常中断结果(非错误)，据 reason 判断如何继续')
+    current_screen: str | None = Field(
+        description='最终确认所在的画面名(可直接作 goto_screen 目标或 analyze_screen 核对)；'
+                    '画面无法识别(过渡帧/未建档/没有可匹配的 id_mark/有可匹配的 id_mark 但本帧未命中)时为 null')
+    steps: list[str] = Field(
+        description='实际执行的跳转步骤，每步『画面 --区域--> 画面』；中断时含已完成部分')
+    reason: str | None = Field(
+        description='arrived=False 时的中断原因(无路径/area 未命中/点击失败等，文案带下一步提示)；'
+                    'arrived=True 时为 null')
+
+    @classmethod
+    def from_backend(cls, result: GotoScreenResult) -> 'GotoScreenOut':
+        """框架导航结果 dataclass → MCP 输出模型(同构 asdict 转换)。"""
+        return cls(**asdict(result))
+
+
+class ScreenNamesOut(_OutBase):
+    """画面名清单(list_screen_names 返回)。"""
+
+    screen_names: list[str] = Field(
+        description='画面名全集(排序后)；screen_name 是画面建档的匹配键(中文，须完全一致)，'
+                    '作 goto_screen / upsert_screen_area 的定位入参；'
+                    '全集含还没有 id_mark 的画面，这类画面作 goto_screen 目标会被拒绝并指引先补 id_mark')
+
+
+class ScreenCreateOut(_OutBase):
+    """新建画面结果(create_screen 返回)。"""
+
+    screen_id: str = Field(description='画面 ID(英文 snake_case,作 yml 文件名)')
+    screen_name: str = Field(description='画面名(中文,作 analyze_screen / goto_screen 的匹配键)')
+
+    @classmethod
+    def from_backend(cls, result: ScreenCreateResult) -> 'ScreenCreateOut':
+        """框架新建画面结果 dataclass → MCP 输出模型(同构 asdict 转换)。"""
         return cls(**asdict(result))
 
 
