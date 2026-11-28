@@ -51,14 +51,20 @@ class CompendiumChooseMissionType(ZOperation):
 
         before_target_cnt: int = 0  # 在目标副本前面的数量
         target_idx: int = -1
-        target_list = []
-        name_to_idx = {}  # 名称到索引的映射，包含别名
+        target_list: list[str] = []
+        name_to_idx: dict[str, int] = {}  # 名称到索引的映射，包含显示名和别名
         for idx, mission_type in enumerate(mission_type_list):
             if mission_type.mission_type_name == self.mission_type.mission_type_name:
                 target_idx = idx
             name = gt(mission_type.mission_type_name, 'game')
             target_list.append(name)
             name_to_idx[name] = idx
+            # 游戏内显示名与内部名不一致时（如区域巡防副本界面上写的是驱动盘套装名），
+            # OCR 只能识别到显示名，内部名永远匹配不到，需要把显示名一并纳入候选
+            display_name = gt(mission_type.mission_type_name_display, 'game')
+            if display_name not in name_to_idx:
+                target_list.append(display_name)
+                name_to_idx[display_name] = idx
             # 添加别名到映射
             for alias in mission_type.alias_list:
                 alias_name = gt(alias, 'game')
