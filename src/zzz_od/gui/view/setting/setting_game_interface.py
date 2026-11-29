@@ -175,7 +175,7 @@ class SettingGameInterface(VerticalScrollInterface):
 
         self.overlay_mask_uid_switch = SwitchSettingCard(
             icon=FluentIcon.HIDE, title='遮挡 UID',
-            content='在 normal/debug 模式下遮挡右下角 UID（对齐截图工具打码）',
+            content='在 normal/debug 模式下遮挡右下角 UID',
         )
         self.overlay_mask_uid_switch.value_changed.connect(self._on_overlay_appearance_changed)
         overlay_group.addSettingCard(self.overlay_mask_uid_switch)
