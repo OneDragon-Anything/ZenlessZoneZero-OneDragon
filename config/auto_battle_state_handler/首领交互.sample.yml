@@ -154,4 +154,61 @@ handlers:
         debug_name: "熔狱行赭-首领交互-闪避"
         operations:
           - op_name: "等待秒数"
-            seconds: 5
+            seconds: 6
+
+  # 焚昼余火·法厄同：普攻禁用后切换 3 次，实测绝对时间 1.95 / 4 / 5.2
+  # 等待值未做微调，行尾注释为按等待累计出的时间
+  - states: "[首领-焚昼余火·法厄同, 0, 999]"
+    debug_name: "焚昼余火·法厄同-首领交互"
+    sub_handlers:
+      - states: "[按键禁用-普通攻击, 0, 999]"
+        debug_name: "焚昼余火·法厄同-首领交互-切人"
+        operations:
+          - op_name: "等待秒数"
+            seconds: 1.95 #1.95
+          - op_name: "按键-切换角色-下一个"
+          - op_name: "等待秒数"
+            seconds: 2.05 #4
+          - op_name: "按键-切换角色-下一个"
+          - op_name: "等待秒数"
+            seconds: 1.2 #5.2
+          - op_name: "按键-切换角色-下一个"
+          - op_name: "等待秒数"
+            seconds: 10
+      - states: "[按键禁用-终结技, 0, 999]"
+        interrupt_states: "[按键禁用-普通攻击, 0, 999]"
+        debug_name: "焚昼余火·法厄同-首领交互-闪避"
+        # 闪避失败会乱轴，这里不建议闪避；挨打不会死，保留等待占住这段时间
+        operations:
+          - op_name: "等待秒数"
+            seconds: 6
+
+  # 库萨里库：普攻禁用后切换 4 次，实测绝对时间 2.3 / 3.3 / 4.9 / 6.4
+  # 视频帧不稳，等待值按帧微调过，行尾注释为按等待累计出的时间
+  - states: "[首领-库萨里库, 0, 999]"
+    debug_name: "库萨里库-首领交互"
+    sub_handlers:
+      - states: "[按键禁用-普通攻击, 0, 999]"
+        debug_name: "库萨里库-首领交互-切人"
+        operations:
+          - op_name: "等待秒数"
+            seconds: 2.3 #2.3
+          - op_name: "按键-切换角色-下一个"
+          - op_name: "等待秒数"
+            seconds: 1.0 #3.3
+          - op_name: "按键-切换角色-下一个"
+          - op_name: "等待秒数"
+            seconds: 1.55 #4.85
+          - op_name: "按键-切换角色-下一个"
+          - op_name: "等待秒数"
+            seconds: 1.45 #6.3
+          - op_name: "按键-切换角色-下一个"
+          - op_name: "等待秒数"
+            seconds: 10
+      - states: "[按键禁用-终结技, 0, 999]"
+        interrupt_states: "[按键禁用-普通攻击, 0, 999]"
+        debug_name: "库萨里库-首领交互-闪避"
+        # 闪避失败会乱轴，这里不建议闪避；挨打不会死，保留等待占住这段时间
+        operations:
+          - op_name: "等待秒数"
+            seconds: 6

@@ -143,7 +143,56 @@
       "interrupt_states": "[按键禁用-普通攻击, 0, 999]"
       "operations":
       - "op_name": "等待秒数"
-        "seconds": 5
+        "seconds": 6
+      "states": "[按键禁用-终结技, 0, 999]"
+  - "debug_name": "焚昼余火·法厄同-首领交互"
+    "states": "[首领-焚昼余火·法厄同, 0, 999]"
+    "sub_handlers":
+    - "debug_name": "焚昼余火·法厄同-首领交互-切人"
+      "operations":
+      - "op_name": "等待秒数"
+        "seconds": 1.95
+      - "op_name": "按键-切换角色-下一个"
+      - "op_name": "等待秒数"
+        "seconds": 2.05
+      - "op_name": "按键-切换角色-下一个"
+      - "op_name": "等待秒数"
+        "seconds": 1.2
+      - "op_name": "按键-切换角色-下一个"
+      - "op_name": "等待秒数"
+        "seconds": 10
+      "states": "[按键禁用-普通攻击, 0, 999]"
+    - "debug_name": "焚昼余火·法厄同-首领交互-闪避"
+      "interrupt_states": "[按键禁用-普通攻击, 0, 999]"
+      "operations":
+      - "op_name": "等待秒数"
+        "seconds": 6
+      "states": "[按键禁用-终结技, 0, 999]"
+  - "debug_name": "库萨里库-首领交互"
+    "states": "[首领-库萨里库, 0, 999]"
+    "sub_handlers":
+    - "debug_name": "库萨里库-首领交互-切人"
+      "operations":
+      - "op_name": "等待秒数"
+        "seconds": 2.3
+      - "op_name": "按键-切换角色-下一个"
+      - "op_name": "等待秒数"
+        "seconds": 1.0
+      - "op_name": "按键-切换角色-下一个"
+      - "op_name": "等待秒数"
+        "seconds": 1.55
+      - "op_name": "按键-切换角色-下一个"
+      - "op_name": "等待秒数"
+        "seconds": 1.45
+      - "op_name": "按键-切换角色-下一个"
+      - "op_name": "等待秒数"
+        "seconds": 10
+      "states": "[按键禁用-普通攻击, 0, 999]"
+    - "debug_name": "库萨里库-首领交互-闪避"
+      "interrupt_states": "[按键禁用-普通攻击, 0, 999]"
+      "operations":
+      - "op_name": "等待秒数"
+        "seconds": 6
       "states": "[按键禁用-终结技, 0, 999]"
   "interval": 0.01
   "priority": 100
