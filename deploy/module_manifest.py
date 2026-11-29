@@ -133,6 +133,7 @@ if not getattr(sys, 'frozen', False):
     from scipy.signal import butter, filtfilt, resample_poly
     from scipy.spatial import KDTree
     from shapely.geometry import Polygon
+    from shiboken6 import isValid
     from soundcard.mediafoundation import SoundcardRuntimeWarning
     from threading import Event, Lock
     from types import ModuleType, TracebackType
