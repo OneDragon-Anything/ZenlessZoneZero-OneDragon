@@ -582,6 +582,13 @@ class AgentEnum(Enum):
 
     ROXY = Agent('roxy', '洛克茜', RareTypeEnum.S, AgentTypeEnum.STUN, DmgTypeEnum.WIND, ['roxy'])
 
+    SEVERIAN = Agent('severian', '赛维里安', RareTypeEnum.S, AgentTypeEnum.ATTACK, DmgTypeEnum.WIND,
+                     ['severian', 'severianskin'],
+                     state_list=[AgentStateDef('赛维里安-流息', AgentStateCheckWay.FOREGROUND_COLOR_RANGE_LENGTH,
+                                               template_id='severian',
+                                               hsv_color=(19, 125, 220), hsv_color_diff=(6, 50, 30),
+                                               max_length=150)])
+
     PHOENIX = Agent('phoenix', '菲欧妮', RareTypeEnum.S, AgentTypeEnum.ANOMALY, DmgTypeEnum.FIRE, ['phoenix', 'phoenix_daydream_complex', 'phoenix_the_illness_called_life'],
                     state_list=[AgentStateDef('菲欧妮-燔焰', AgentStateCheckWay.FOREGROUND_COLOR_RANGE_LENGTH,
                                               template_id='phoenix',
