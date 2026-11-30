@@ -108,8 +108,6 @@ TEMPLATE_STEPS: list[TemplateStep] = [
                  'battle', 'avatar_chain_{agent_id}', 'avatar_chain_template', side_selectable=True),
     TemplateStep('quick', '快速支援', '使用同样的编队，在自由训练中触发目标角色的快速支援',
                  'battle', 'avatar_quick_{agent_id}', 'avatar_quick_template'),
-    TemplateStep('hollow', '零号空洞', '进入零号空洞-枯萎之都（走格子）的随意关卡，并设置目标角色为编队 1 号位',
-                 'hollow', 'avatar_{agent_id}', 'avatar_hollow_template'),
     TemplateStep('team', '预备编队', '菜单 > 更多 > 预备编队，目标角色在 1 号队伍 1 号位',
                  'predefined_team', 'avatar_{agent_id}', 'avatar_template_team'),
 ]
