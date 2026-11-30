@@ -1946,9 +1946,9 @@
   - area_name: TAB-训练
     id_mark: false
     pc_rect:
-    - 708
+    - 1083
     - 140
-    - 1636
+    - 1268
     - 220
     text: 训练
     lcs_percent: 0.5
@@ -1963,7 +1963,7 @@
     pc_rect:
     - 708
     - 140
-    - 1636
+    - 890
     - 220
     text: 目标
     lcs_percent: 0.5
@@ -1976,9 +1976,9 @@
   - area_name: TAB-日常
     id_mark: false
     pc_rect:
-    - 708
+    - 895
     - 140
-    - 1636
+    - 1080
     - 220
     text: 日常
     lcs_percent: 0.5
@@ -1991,28 +1991,22 @@
   - area_name: TAB-作战
     id_mark: true
     pc_rect:
-    - 708
+    - 1270
     - 140
-    - 1636
+    - 1455
     - 220
     text: 作战
     lcs_percent: 0.5
     template_sub_dir: ''
     template_id: ''
     template_match_threshold: 0.7
-    color_range:
-    - - 200
-      - 160
-      - 0
-    - - 255
-      - 210
-      - 60
+    color_range: null
     goto_list:
     - 快捷手册-作战
   - area_name: TAB-战术
     id_mark: false
     pc_rect:
-    - 708
+    - 1458
     - 140
     - 1636
     - 220
@@ -2024,6 +2018,20 @@
     color_range: null
     goto_list:
     - 快捷手册-战术
+  - area_name: 危局强袭战
+    id_mark: true
+    pc_rect:
+    - 164
+    - 287
+    - 429
+    - 870
+    text: 危局强袭战
+    lcs_percent: 0.5
+    template_sub_dir: ''
+    template_id: ''
+    template_match_threshold: 0.7
+    color_range: null
+    goto_list: []
   - area_name: 按钮-关闭
     id_mark: false
     pc_rect:
@@ -2047,9 +2055,9 @@
   - area_name: TAB-训练
     id_mark: false
     pc_rect:
-    - 708
+    - 1083
     - 140
-    - 1636
+    - 1268
     - 220
     text: 训练
     lcs_percent: 0.5
@@ -2064,7 +2072,7 @@
     pc_rect:
     - 708
     - 140
-    - 1636
+    - 890
     - 220
     text: 目标
     lcs_percent: 0.5
@@ -2077,30 +2085,24 @@
   - area_name: TAB-日常
     id_mark: true
     pc_rect:
-    - 708
+    - 895
     - 140
-    - 1636
+    - 1080
     - 220
     text: 日常
     lcs_percent: 0.5
     template_sub_dir: ''
     template_id: ''
     template_match_threshold: 0.7
-    color_range:
-    - - 200
-      - 160
-      - 0
-    - - 255
-      - 210
-      - 60
+    color_range: null
     goto_list:
     - 快捷手册-日常
   - area_name: TAB-作战
     id_mark: false
     pc_rect:
-    - 708
+    - 1270
     - 140
-    - 1636
+    - 1455
     - 220
     text: 作战
     lcs_percent: 0.5
@@ -2113,7 +2115,7 @@
   - area_name: TAB-战术
     id_mark: false
     pc_rect:
-    - 708
+    - 1458
     - 140
     - 1636
     - 220
@@ -2125,6 +2127,20 @@
     color_range: null
     goto_list:
     - 快捷手册-战术
+  - area_name: 今日最大活跃度
+    id_mark: true
+    pc_rect:
+    - 417
+    - 250
+    - 646
+    - 320
+    text: 今日最大活跃度
+    lcs_percent: 0.5
+    template_sub_dir: ''
+    template_id: ''
+    template_match_threshold: 0.7
+    color_range: null
+    goto_list: []
   - area_name: 按钮-关闭
     id_mark: false
     pc_rect:
@@ -2148,9 +2164,9 @@
   - area_name: TAB-训练
     id_mark: false
     pc_rect:
-    - 708
+    - 1083
     - 140
-    - 1636
+    - 1268
     - 220
     text: 训练
     lcs_percent: 0.5
@@ -2165,28 +2181,22 @@
     pc_rect:
     - 708
     - 140
-    - 1636
+    - 890
     - 220
     text: 目标
     lcs_percent: 0.5
     template_sub_dir: ''
     template_id: ''
     template_match_threshold: 0.7
-    color_range:
-    - - 200
-      - 160
-      - 0
-    - - 255
-      - 210
-      - 60
+    color_range: null
     goto_list:
     - 快捷手册-目标
   - area_name: TAB-日常
     id_mark: false
     pc_rect:
-    - 708
+    - 895
     - 140
-    - 1636
+    - 1080
     - 220
     text: 日常
     lcs_percent: 0.5
@@ -2199,9 +2209,9 @@
   - area_name: TAB-作战
     id_mark: false
     pc_rect:
-    - 708
+    - 1270
     - 140
-    - 1636
+    - 1455
     - 220
     text: 作战
     lcs_percent: 0.5
@@ -2214,7 +2224,7 @@
   - area_name: TAB-战术
     id_mark: false
     pc_rect:
-    - 708
+    - 1458
     - 140
     - 1636
     - 220
@@ -2226,6 +2236,20 @@
     color_range: null
     goto_list:
     - 快捷手册-战术
+  - area_name: 研究历程
+    id_mark: true
+    pc_rect:
+    - 170
+    - 340
+    - 430
+    - 420
+    text: 研究历程
+    lcs_percent: 0.5
+    template_sub_dir: ''
+    template_id: ''
+    template_match_threshold: 0.7
+    color_range: null
+    goto_list: []
   - area_name: 按钮-关闭
     id_mark: false
     pc_rect:
@@ -2249,9 +2273,9 @@
   - area_name: TAB-训练
     id_mark: false
     pc_rect:
-    - 708
+    - 1083
     - 140
-    - 1636
+    - 1268
     - 220
     text: 训练
     lcs_percent: 0.5
@@ -2266,7 +2290,7 @@
     pc_rect:
     - 708
     - 140
-    - 1636
+    - 890
     - 220
     text: 目标
     lcs_percent: 0.5
@@ -2279,9 +2303,9 @@
   - area_name: TAB-日常
     id_mark: false
     pc_rect:
-    - 708
+    - 895
     - 140
-    - 1636
+    - 1080
     - 220
     text: 日常
     lcs_percent: 0.5
@@ -2294,9 +2318,9 @@
   - area_name: TAB-作战
     id_mark: false
     pc_rect:
-    - 708
+    - 1270
     - 140
-    - 1636
+    - 1455
     - 220
     text: 作战
     lcs_percent: 0.5
@@ -2309,7 +2333,7 @@
   - area_name: TAB-战术
     id_mark: true
     pc_rect:
-    - 708
+    - 1458
     - 140
     - 1636
     - 220
@@ -2318,15 +2342,23 @@
     template_sub_dir: ''
     template_id: ''
     template_match_threshold: 0.7
-    color_range:
-    - - 200
-      - 160
-      - 0
-    - - 255
-      - 210
-      - 60
+    color_range: null
     goto_list:
     - 快捷手册-战术
+  - area_name: 养成指南
+    id_mark: true
+    pc_rect:
+    - 1400
+    - 240
+    - 1680
+    - 300
+    text: 养成指南
+    lcs_percent: 0.5
+    template_sub_dir: ''
+    template_id: ''
+    template_match_threshold: 0.7
+    color_range: null
+    goto_list: []
   - area_name: 按钮-关闭
     id_mark: false
     pc_rect:
@@ -2350,22 +2382,16 @@
   - area_name: TAB-训练
     id_mark: true
     pc_rect:
-    - 708
+    - 1083
     - 140
-    - 1636
+    - 1268
     - 220
     text: 训练
     lcs_percent: 0.5
     template_sub_dir: ''
     template_id: ''
     template_match_threshold: 0.7
-    color_range:
-    - - 200
-      - 160
-      - 0
-    - - 255
-      - 210
-      - 60
+    color_range: null
     goto_list:
     - 快捷手册-训练
   - area_name: TAB-目标
@@ -2373,7 +2399,7 @@
     pc_rect:
     - 708
     - 140
-    - 1636
+    - 890
     - 220
     text: 目标
     lcs_percent: 0.5
@@ -2386,9 +2412,9 @@
   - area_name: TAB-日常
     id_mark: false
     pc_rect:
-    - 708
+    - 895
     - 140
-    - 1636
+    - 1080
     - 220
     text: 日常
     lcs_percent: 0.5
@@ -2401,9 +2427,9 @@
   - area_name: TAB-作战
     id_mark: false
     pc_rect:
-    - 708
+    - 1270
     - 140
-    - 1636
+    - 1455
     - 220
     text: 作战
     lcs_percent: 0.5
@@ -2416,7 +2442,7 @@
   - area_name: TAB-战术
     id_mark: false
     pc_rect:
-    - 708
+    - 1458
     - 140
     - 1636
     - 220
@@ -2428,6 +2454,20 @@
     color_range: null
     goto_list:
     - 快捷手册-战术
+  - area_name: 特训目标
+    id_mark: true
+    pc_rect:
+    - 170
+    - 340
+    - 430
+    - 420
+    text: 特训目标
+    lcs_percent: 0.5
+    template_sub_dir: ''
+    template_id: ''
+    template_match_threshold: 0.7
+    color_range: null
+    goto_list: []
   - area_name: 按钮-关闭
     id_mark: false
     pc_rect:
