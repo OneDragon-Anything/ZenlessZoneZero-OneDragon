@@ -607,8 +607,10 @@ class AgentEnum(Enum):
                                                max_length=150)])
 
     SUNBRINGER = Agent('sunbringer', '挽昼', RareTypeEnum.S, AgentTypeEnum.ARMORER, DmgTypeEnum.LIAOYUAN,
-                       ['sunbringer_big', 'sunbringer_middle', 'sunbringer_small'])
+                       ['sunbringer_big', 'sunbringer_middle', 'sunbringer_small',
+                        'sunbringer_big_skin', 'sunbringer_middle_skin', 'sunbringer_small_skin'])
 
-    ROBIN = Agent('robin', '知更鸟', RareTypeEnum.S, AgentTypeEnum.DEFENSE, DmgTypeEnum.ETHER, ['robin'])
+    ROBIN = Agent('robin', '知更鸟', RareTypeEnum.S, AgentTypeEnum.DEFENSE, DmgTypeEnum.ETHER,
+                  ['robin', 'robin_skin'])
 
     KAFKA = Agent('kafka', '卡芙卡', RareTypeEnum.S, AgentTypeEnum.ANOMALY, DmgTypeEnum.ELECTRIC, ['kafka'])
