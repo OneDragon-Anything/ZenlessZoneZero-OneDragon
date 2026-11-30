@@ -210,7 +210,7 @@ class WitheredDomainContext:
                     continue
                 template_raw, template_mask = hollow_template
                 mrl = cv2_utils.match_template(
-                    img, template_raw, threshold=0.75, mask=template_mask,
+                    img, template_raw, threshold=0.8, mask=template_mask,
                     only_best=True, ignore_inf=True,
                 )
                 if mrl.max is not None and mrl.max.confidence > best_confidence:
