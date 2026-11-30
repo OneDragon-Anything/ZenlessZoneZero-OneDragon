@@ -33,7 +33,6 @@ class DmgTypeEnum(Enum):
     ICE = '冰属性'
     WIND = '风属性'
     LUMIFLUX = '流明属性'
-    LIAOYUAN = '燎源属性'
     UNKNOWN = '未知'
 
     @classmethod
@@ -606,7 +605,7 @@ class AgentEnum(Enum):
                                                hsv_color=(19, 125, 220), hsv_color_diff=(6, 50, 30),
                                                max_length=150)])
 
-    SUNBRINGER = Agent('sunbringer', '挽昼', RareTypeEnum.S, AgentTypeEnum.ARMORER, DmgTypeEnum.LIAOYUAN,
+    SUNBRINGER = Agent('sunbringer', '挽昼', RareTypeEnum.S, AgentTypeEnum.ARMORER, DmgTypeEnum.FIRE,
                        ['sunbringer_big', 'sunbringer_middle', 'sunbringer_small'])
 
     ROBIN = Agent('robin', '知更鸟', RareTypeEnum.S, AgentTypeEnum.DEFENSE, DmgTypeEnum.ETHER, ['robin'])
