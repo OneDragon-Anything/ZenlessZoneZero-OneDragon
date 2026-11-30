@@ -208,8 +208,6 @@ class Agent:
         代理人
         """
         self.agent_id: str = agent_id  # 代理人的英文名称
-        # 代理人头像的模板ID 不同皮肤的头像会不一样 在启动时由context根据配置写入正确的皮肤
-        # 这里没有简单地用template_id_list去遍历可能的头像，主要是效率癖 + 对python运行效率的担忧
         self.template_id: str = agent_id
         self.agent_name: str = agent_name  # 代理人的中文名称
         self.rare_type: RareTypeEnum = rare_type  # 稀有等级
@@ -217,8 +215,16 @@ class Agent:
         self.agent_type: AgentTypeEnum = agent_type  # 角色类型
         self.dmg_type: DmgTypeEnum = dmg_type  # 伤害类型
 
-        self.template_id_list: list[str] = template_id_list  # 代理人的头像模板ID列表
+        # 同一角色的多个头像变体，每个变体允许只配置部分场景模板，识别时跳过缺失模板并继续尝试其他变体
+        self.template_id_list: list[str] = template_id_list
         self.state_list: list[AgentStateDef] = state_list  # 可能有的状态
+
+    def get_template_id_priority_list(self, specific_template_id: str | None = None) -> list[str]:
+        """返回头像模板匹配顺序：上次命中的模板优先，其余保持配置顺序且不重复。"""
+        template_id_list = self.template_id_list.copy()
+        if specific_template_id is not None:
+            template_id_list.insert(0, specific_template_id)
+        return list(dict.fromkeys(template_id_list))
 
     @property
     def agent_type_str(self) -> str:

@@ -100,7 +100,10 @@ class WitheredDomainContext:
             if agent is None:
                 continue
             for template_id in agent.template_id_list:
-                mrl = self.ctx.tm.match_template(img, 'hollow', prefix + template_id, threshold=0.8)
+                template_name = prefix + template_id
+                if self.ctx.template_loader.get_template('hollow', template_name) is None:
+                    continue
+                mrl = self.ctx.tm.match_template(img, 'hollow', template_name, threshold=0.8)
                 if mrl.max is not None:
                     return agent
 
