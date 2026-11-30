@@ -335,12 +335,20 @@ class AgentTemplateGeneratorInterface(VerticalScrollInterface):
     # 列表
 
     def _local_agent_ids(self) -> list[str]:
-        battle_dir = Path(os_utils.get_path_under_work_dir('assets', 'template', 'battle'))
-        prefix = 'avatar_1_'
-        return [
-            p.name.removeprefix(prefix) for p in battle_dir.iterdir()
-            if p.is_dir() and p.name.startswith(prefix) and p.name != f'{prefix}template'
-        ]
+        agent_ids: set[str] = set()
+        for step in TEMPLATE_STEPS:
+            step_dir = Path(os_utils.get_path_under_work_dir('assets', 'template', step.sub_dir))
+            if not step_dir.is_dir():
+                continue
+            prefix, suffix = step.template_id.split('{agent_id}')
+            for p in step_dir.iterdir():
+                if not p.is_dir() or p.name == step.template_ref:
+                    continue
+                if p.name.startswith(prefix) and p.name.endswith(suffix):
+                    agent_id = p.name.removeprefix(prefix).removesuffix(suffix)
+                    if agent_id:
+                        agent_ids.add(agent_id)
+        return sorted(agent_ids)
 
     def _committed_agent_ids(self) -> set[str] | None:
         """当前提交中已有的代理人，读取失败时返回 None。"""
@@ -502,8 +510,7 @@ class AgentTemplateGeneratorInterface(VerticalScrollInterface):
 
     def _can_save(self) -> bool:
         return (self.agent_id is not None
-                and any(crop is not None for crop in self.crops)
-                and all(self._step_done(i) for i in range(len(TEMPLATE_STEPS))))
+                and any(crop is not None for crop in self.crops))
 
     def _show_step(self, idx: int) -> None:
         self.current_step = max(0, min(idx, len(TEMPLATE_STEPS) - 1))
