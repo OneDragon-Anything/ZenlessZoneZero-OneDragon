@@ -2,6 +2,7 @@ import os
 import platform
 from collections.abc import Sequence
 from enum import Enum
+from pathlib import Path
 from typing import Any
 
 import onnxruntime
@@ -23,6 +24,7 @@ class EP(Enum):
     CPU = "CPUExecutionProvider"
     CUDA = "CUDAExecutionProvider"
     DIRECTML = "DmlExecutionProvider"
+    COREML = "CoreMLExecutionProvider"
     CANN = "CANNExecutionProvider"
 
 
@@ -32,6 +34,11 @@ DEFAULT_CUDA_EP_CFG: dict[str, Any] = {
     "device_id": 0,
 }
 DEFAULT_DML_EP_CFG: dict[str, Any] = {}
+DEFAULT_COREML_EP_CFG: dict[str, Any] = {
+    "ModelFormat": "MLProgram",
+    "MLComputeUnits": "ALL",
+    "RequireStaticInputShapes": "1",
+}
 DEFAULT_CANN_EP_CFG: dict[str, Any] = {}
 
 
@@ -51,6 +58,7 @@ def build_providers(
     use_gpu: bool = False,
     gpu_id: int = 0,
     providers: Sequence[Provider] | None = None,
+    model_path: str | None = None,
 ) -> list[Provider]:
     if providers is not None:
         return list(providers)
@@ -63,6 +71,16 @@ def build_providers(
             return [(EP.CUDA.value, cuda_cfg), EP.CPU.value]
         elif EP.DIRECTML.value in available:
             return [EP.DIRECTML.value, EP.CPU.value]
+        elif EP.COREML.value in available:
+            coreml_cfg = dict(DEFAULT_COREML_EP_CFG)
+            if model_path:
+                cache_dir = Path(model_path).parent / "coreml_cache"
+                try:
+                    cache_dir.mkdir(parents=True, exist_ok=True)
+                    coreml_cfg["ModelCacheDirectory"] = str(cache_dir)
+                except OSError:
+                    log.warning("Failed to create CoreML cache dir, skipping cache: {}", cache_dir)
+            return [(EP.COREML.value, coreml_cfg), EP.CPU.value]
         elif EP.CANN.value in available:
             return [EP.CANN.value, EP.CPU.value]
     return [EP.CPU.value]
@@ -84,6 +102,9 @@ def build_providers_from_engine_cfg(engine_cfg: Any) -> list[Provider]:
 
     if _cfg_bool(engine_cfg, "use_dml") and _is_windows() and EP.DIRECTML.value in available:
         providers.insert(0, (EP.DIRECTML.value, _cfg_dict(engine_cfg, "dm_ep_cfg", DEFAULT_DML_EP_CFG)))
+
+    if _cfg_bool(engine_cfg, "use_coreml") and _is_macos() and EP.COREML.value in available:
+        providers.insert(0, (EP.COREML.value, _cfg_dict(engine_cfg, "coreml_ep_cfg", DEFAULT_COREML_EP_CFG)))
 
     if _cfg_bool(engine_cfg, "use_cann") and EP.CANN.value in available:
         providers.insert(0, (EP.CANN.value, _cfg_dict(engine_cfg, "cann_ep_cfg", DEFAULT_CANN_EP_CFG)))
@@ -136,6 +157,17 @@ def _is_windows() -> bool:
     return platform.system() == "Windows"
 
 
+def _is_macos() -> bool:
+    return platform.system() == "Darwin"
+
+
+def _uses_provider(providers: Sequence[Provider], provider_name: str) -> bool:
+    return any(
+        (provider[0] if isinstance(provider, tuple) and len(provider) > 0 else provider) == provider_name
+        for provider in providers
+    )
+
+
 def _default_session_options() -> SessionOptions:
     """Build a SessionOptions with graph optimization and memory pattern enabled.
 
@@ -168,6 +200,7 @@ def create_session(
         use_gpu=use_gpu,
         gpu_id=gpu_id,
         providers=providers,
+        model_path=model_path,
     )
     log.info("Creating ONNX session: {}, providers={}", model_path, session_providers)
     try:
@@ -177,5 +210,20 @@ def create_session(
             providers=session_providers,
         )
     except Exception as e:
+        if providers is None and _uses_provider(session_providers, EP.COREML.value):
+            log.warning(
+                "CoreML session creation failed for {}, falling back to CPUExecutionProvider: {}",
+                model_path,
+                e,
+            )
+            try:
+                return InferenceSession(
+                    model_path,
+                    sess_options=sess_options,
+                    providers=[EP.CPU.value],
+                )
+            except Exception as fallback_err:
+                log.error("Failed to load model on CPU fallback: {}, error: {}", model_path, fallback_err)
+                raise
         log.error("Failed to load model: {}, error: {}", model_path, e)
         raise
