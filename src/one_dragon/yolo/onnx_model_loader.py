@@ -1,4 +1,6 @@
+import hashlib
 import os
+import shutil
 import time
 import urllib.request
 import zipfile
@@ -129,6 +131,26 @@ class OnnxModelLoader:
 
         log.info('解压完成 %s', zip_file_path)
 
+    @staticmethod
+    def _prepare_coreml_cache_dir(onnx_path: Path) -> Path | None:
+        """按模型文件内容哈希生成 CoreML 缓存目录，并清理同名模型的旧缓存。"""
+        if not onnx_path.is_file():
+            return None
+        try:
+            with onnx_path.open('rb') as f:
+                model_hash = hashlib.file_digest(f, 'sha256').hexdigest()[:16]
+            cache_root = onnx_path.parent / 'coreml_cache'
+            prefix = f'{onnx_path.stem}_'
+            cache_dir = cache_root / f'{prefix}{model_hash}'
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            for old_dir in cache_root.iterdir():
+                if old_dir != cache_dir and old_dir.is_dir() and old_dir.name.startswith(prefix):
+                    shutil.rmtree(old_dir, ignore_errors=True)
+            return cache_dir
+        except OSError:
+            log.warning('准备 CoreML 模型缓存目录失败，将不启用磁盘缓存: %s', onnx_path, exc_info=True)
+            return None
+
     def _build_providers(self) -> list[ProviderSpec]:
         """根据配置与当前环境构建 ONNX Runtime 执行提供程序列表。"""
         if not self.gpu:
@@ -141,12 +163,9 @@ class OnnxModelLoader:
             return ['DmlExecutionProvider']
         if _COREML_PROVIDER in availables:
             coreml_options = dict(_DEFAULT_COREML_OPTIONS)
-            cache_dir = Path(self.model_dir_path) / 'coreml_cache'
-            try:
-                cache_dir.mkdir(parents=True, exist_ok=True)
+            cache_dir = self._prepare_coreml_cache_dir(Path(self.model_dir_path) / 'model.onnx')
+            if cache_dir is not None:
                 coreml_options['ModelCacheDirectory'] = str(cache_dir)
-            except OSError:
-                log.warning('创建 CoreML 模型缓存目录失败，将不启用磁盘缓存: %s', cache_dir, exc_info=True)
             return [(_COREML_PROVIDER, coreml_options), 'CPUExecutionProvider']
 
         log.warning('未找到GPU执行提供程序，回退到CPU')

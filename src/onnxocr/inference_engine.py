@@ -1,5 +1,7 @@
+import hashlib
 import os
 import platform
+import shutil
 from collections.abc import Sequence
 from enum import Enum
 from pathlib import Path
@@ -54,6 +56,27 @@ def is_session(value: Any) -> bool:
     return isinstance(value, InferenceSession)
 
 
+def _prepare_coreml_cache_dir(model_path: str) -> Path | None:
+    """按模型文件内容哈希生成 CoreML 缓存目录，并清理同名模型的旧缓存。"""
+    onnx_path = Path(model_path)
+    if not onnx_path.is_file():
+        return None
+    try:
+        with onnx_path.open("rb") as f:
+            model_hash = hashlib.file_digest(f, "sha256").hexdigest()[:16]
+        cache_root = onnx_path.parent / "coreml_cache"
+        prefix = f"{onnx_path.stem}_"
+        cache_dir = cache_root / f"{prefix}{model_hash}"
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        for old_dir in cache_root.iterdir():
+            if old_dir != cache_dir and old_dir.is_dir() and old_dir.name.startswith(prefix):
+                shutil.rmtree(old_dir, ignore_errors=True)
+        return cache_dir
+    except OSError:
+        log.warning("Failed to prepare CoreML cache dir, skipping cache: {}", onnx_path)
+        return None
+
+
 def build_providers(
     use_gpu: bool = False,
     gpu_id: int = 0,
@@ -74,12 +97,9 @@ def build_providers(
         elif EP.COREML.value in available:
             coreml_cfg = dict(DEFAULT_COREML_EP_CFG)
             if model_path:
-                cache_dir = Path(model_path).parent / "coreml_cache"
-                try:
-                    cache_dir.mkdir(parents=True, exist_ok=True)
+                cache_dir = _prepare_coreml_cache_dir(model_path)
+                if cache_dir is not None:
                     coreml_cfg["ModelCacheDirectory"] = str(cache_dir)
-                except OSError:
-                    log.warning("Failed to create CoreML cache dir, skipping cache: {}", cache_dir)
             return [(EP.COREML.value, coreml_cfg), EP.CPU.value]
         elif EP.CANN.value in available:
             return [EP.CANN.value, EP.CPU.value]
