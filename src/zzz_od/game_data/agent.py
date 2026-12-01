@@ -591,3 +591,10 @@ class AgentEnum(Enum):
                                               template_id='phoenix_pp',
                                               hsv_color=(10, 128, 255), hsv_color_diff=(10, 128, 20),
                                               connect_cnt=4)])
+
+    SEVERIAN = Agent('severian', '赛维里安', RareTypeEnum.S, AgentTypeEnum.ATTACK, DmgTypeEnum.WIND,
+                     ['severian', 'severianskin'],
+                     state_list=[AgentStateDef('赛维里安-流息', AgentStateCheckWay.FOREGROUND_COLOR_RANGE_LENGTH,
+                                               template_id='severian',
+                                               hsv_color=(19, 125, 220), hsv_color_diff=(6, 50, 30),
+                                               max_length=150)])
