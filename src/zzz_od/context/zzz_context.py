@@ -96,7 +96,7 @@ class ZContext(OneDragonContext):
         custom_title = self.game_account_config.custom_win_title
         if self.game_account_config.use_custom_win_title and custom_title and custom_title.strip():
             return [custom_title]
-        return ['绝区零', 'ZenlessZoneZero']
+        return ['绝区零', 'ZenlessZoneZero', '绝区零Beta', 'ZenlessZoneZeroBeta']
 
     def on_switch_instance(self) -> None:
         """
