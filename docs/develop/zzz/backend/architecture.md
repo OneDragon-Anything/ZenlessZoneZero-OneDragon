@@ -49,12 +49,12 @@ src/zzz_od/backend/
 | `check_window()` | 查询游戏窗口状态 | `WindowStatus` |
 | `capture()` | 截取当前游戏画面 | RGB `MatLike` |
 | `analyze()` | 截图 + OCR + 画面匹配 | `AnalyzeScreenResult`；失败 raise `AnalyzeScreenError` |
-| `create_screen(...)` | 新建空画面档（无 area，写 yml + reload，无需游戏在线）；画面级属性 `app_id` / `pc_alt` 建后不可改。写入前校验 `screen_id` 格式，并对 `screen_id`（含画面目录下尚未加载的分档文件）与 `screen_name` 查重 | `ScreenCreateResult`；入参校验失败 raise `ScreenInfoError`，写盘前置条件不满足 raise `BackendNotReadyError` |
+| `create_screen(...)` | 新建空画面档（无 area，写 yml + reload，无需游戏在线）；画面级属性 `app_id` / `pc_alt` 建后不可改。写入前校验 `screen_id` 格式，并按加载器内存里的画面表对 `screen_id`（不区分大小写）与 `screen_name` 查重 | `ScreenCreateResult`；校验失败 raise `ScreenInfoError` |
 | `upsert_screen_area(...)` / `delete_screen_area(...)` | 画面 area 增删（写 yml + reload，无需游戏在线）；`upsert_screen_area` 写入前校验 `goto_list` 的目标画面都已建档（不支持先写跳转边、后建画面） | `AreaMutationResult`；校验失败 raise `ScreenInfoError` |
 | `get_screen_detail(...)` | 读取单个画面档全集（画面级属性 + 全部 area + 路由图可达画面；只读，无需游戏在线） | `ScreenDetailResult`；画面名未找到 raise `ScreenInfoError` |
 | `delete_screen(...)` | 删除整个画面档（删分档 yml + 重写合并缓存 + reload，无需游戏在线）；仍被其他画面的跳转边指向时拒绝并列出引用方 | `ScreenDeleteResult`；校验失败 raise `ScreenInfoError` |
 | `list_screen_names()` | 列出服务进程已加载的全部画面名（排序，只读，无需游戏在线）；供选 `goto_screen` 的目标与填 `goto_list` 时查全量 | `list[str]` |
-| `goto_screen(...)` | 沿建档路由（area 的 `goto_list` 构成的路由图，与 op 层 `round_by_goto_screen` 共用同一张）逐跳点击，导航到目标画面（需游戏窗口就绪）；点击前校验目标画面存在且有可匹配的 `id_mark`，每步点击后等转场再识别下一画面 | `GotoScreenResult`；目标校验失败 raise `ScreenInfoError`；导航中断（无路径 / 当前画面无法识别 / 出口 area 未命中 / 点击失败 / 超过 `max_steps` 等）是 `arrived=False` 的正常结果、带现场（`current_screen` / `steps` / `reason`），不 raise |
+| `goto_screen(...)` | 沿建档路由（area 的 `goto_list` 构成的路由图，与 op 层 `round_by_goto_screen` 共用同一张）逐跳点击，导航到目标画面（需游戏窗口就绪）；点击前校验目标画面存在且有可匹配的 `id_mark`，每步点击后等转场再识别下一画面。`max_steps` 是点击预算：只限制点击次数，每次点击后都会识别，预算用完且未到达才中断 | `GotoScreenResult`；目标校验失败 raise `ScreenInfoError`；导航中断（无路径 / 当前画面无法识别 / 出口 area 未命中 / 点击失败 / 预算用尽未到达等）是 `arrived=False` 的正常结果、带现场（`current_screen` / `steps` / `reason`），不 raise |
 | `click_game(...)` / `key_tap(...)` / `drag(...)` / `input_text(...)` | 鼠标点击 / 键盘按键 / 拖拽 / 文本输入（需游戏窗口就绪） | `bool`（False=不在窗口内）/ 确认文案 `str` / 确认文案 `str` / `InputTextResult` |
 | `start_run(source, op_factory, display_name=None)` | 启动 operation（op 路径，供 `open_game` / `run_operation` 经适配器调用） | `(ok, future)`；`ok=False` 时适配器 raise `RunStartRefusedError` |
 | `run_one_dragon(source)` | 按当前配置启动完整一条龙（app 路径） | `(ok, future)` |
@@ -70,7 +70,7 @@ src/zzz_od/backend/
 
 | 异常 | 语义 | 消费方 |
 |---|---|---|
-| `BackendNotReadyError` | `ZContext` / 控制器 / 游戏窗口未就绪（含 `upsert_screen_area` / `delete_screen_area` 等画面建档方法的入口就绪检查），或画面目录下的单画面 yml（即分档文件）都在、加载器里却一个都没加载到（合并缓存缺失或未正确加载；`create_screen` 写盘前检查） | MCP 透传 + HTTP 503 |
+| `BackendNotReadyError` | `ZContext` / 控制器 / 游戏窗口未就绪（含画面建档方法的入口就绪检查） | MCP 透传 + HTTP 503 |
 | `AnalyzeScreenError` | `analyze` 各失败分支统一归它（窗口未就绪 / 截图失败 / 读图失败 / 识别内部异常），异常文本带现场 | MCP 透传 + HTTP 503 |
 | `ScreenInfoError` | 画面建档校验失败（area 增删入参 / 引用校验 / `goto_list` 目标画面校验；路由导航的目标画面校验——目标画面不存在或没有可匹配的 `id_mark`；新建画面的入参校验；删除画面的引用方检查——画面仍被其他画面的跳转边指向），画面名未找到经 `_screen_not_found_error` 统一构造文案（带既有画面名示例） | 仅 MCP 通道（HTTP 无 area / 画面档读取 / 删除 / 导航 / 新建画面端点） |
 | `RunStartRefusedError` | 运行受理被拒（单跑道已有运行）——backend 保 `(ok, future)` 契约不 raise，适配器 ok-check 后 raise `run_refusal_error(hint)` / HTTP 用 `run_refusal_response(hint)` 构造同文案拒绝响应 | MCP raise / HTTP 拒绝 JSON |

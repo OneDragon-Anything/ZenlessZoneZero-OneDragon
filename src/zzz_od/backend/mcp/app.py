@@ -252,8 +252,6 @@ def create_mcp_server(backend: ZzzBackendContext, name: str = "zzz_od") -> MCPSe
         整体改写它们的 goto_list,改完再来删除;
         删之前可用 get_screen_detail 看清将删除的全部区域。
         只删画面档本身:不动区域引用的模板图片,也不检查代码里对该画面名的引用,需要时自行清理。
-        拿不准 server 内存里的画面表与磁盘是否一致时(例如刚在 GUI 画面管理页改过档),先重启 server 再删
-        (本工具按 server 内存里的画面表判断引用方、重写合并缓存)。
         只想删画面里的一个区域用 ``delete_screen_area``。
         """
         return ScreenDeleteOut.from_backend(backend.delete_screen(screen_name))

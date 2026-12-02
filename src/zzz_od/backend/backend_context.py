@@ -774,18 +774,11 @@ class ZzzBackendContext:
         ``check_and_update_current_screen`` / ``round_by_goto_screen`` 与 ``goto_screen`` 都经
         ``screen_utils.get_match_screen_name`` 识别画面,它从加载器记着的当前画面沿跳转边扩散,走到坏边的
         目标名时取画面档那一步抛裸异常,整次识别失败;所以删掉一个被引用的画面,凡是能沿边走到引用方的画面,
-        识别都会出错。目标画面自己的 area 指向自己不算引用方,这些边随画面一起消失。本方法与并发的
-        ``upsert_screen_area`` 之间没有互斥:引用方检查之后、删除之前写入的指向本画面的跳转边会留成坏边。
+        识别都会出错。目标画面自己的 area 指向自己不算引用方,这些边随画面一起消失。
 
         只删画面档本身。不动这个画面的 area 引用过的模板图片(模板可能被别的画面共用,工具分不出来);
         不检查代码里对该画面名的引用(operation 里写死的画面名),需要时由调用方清理——漏查的一种后果是
         应用代码把画面记录写成已被删掉的画面名,下一次画面识别抛异常。
-
-        加载器比磁盘旧时(GUI 与 server 同跑、GUI 改过档而 server 没重启):这次删除照常用 server 内存里的
-        画面表重写合并缓存,磁盘上有、内存里没有的画面会从合并缓存里掉出(分档文件还在,GUI 画面管理页
-        「更新合并配置文件」的「更新」能从分档重建);被删画面的分档文件在磁盘上已被换成同一个画面 ID 的
-        另一个画面时,删掉的是磁盘上现在那个文件。调用方没有任何工具能确认 server 启动后有没有人在 GUI 里
-        改过档,拿不准就先重启 MCP server 再删。
 
         Args:
             screen_name: 要删除的画面名(与画面建档的 screen_name 完全一致)。
@@ -825,8 +818,6 @@ class ZzzBackendContext:
                 f'upsert_screen_area 对同名 area 整体覆盖,只传 goto_list 会把文本 / id_mark 等未传字段清成缺省值;改完再删除画面)')
         screen_id = screen_info.screen_id
         removed_area_count = len(screen_info.area_list)
-        # 加载器比磁盘旧时(GUI 改过档而 server 没重启):这一句用 server 内存里的画面表全量重写合并缓存,磁盘上有、内存里
-        # 没有的画面会从合并缓存里掉出(分档文件还在,可从分档重建);写档前从磁盘重读属框架级欠账,本方法不单独加防线。
         loader.delete_screen(screen_id)
         # 被删画面若是加载器记着的当前 / 上一个画面,两条记录是画面识别的扩散起点:留着则下一次识别在第一个节点就取不到
         # 画面档、抛裸异常,agent 也没有干净的办法把记录拨回去,所以清掉。不走 update_current_screen_name(None)——它会把
@@ -858,53 +849,22 @@ class ZzzBackendContext:
             新建画面结果(screen_id / screen_name)。
 
         Raises:
-            BackendNotReadyError: 加载器状态的前置条件失败,两种原因——① ``ZContext`` 未就绪:
-                就绪校验挡「初始化在画面加载之前失败」,不校验则查重空过、写盘把合并缓存
-                改写成只剩新画面;它挡不到合并缓存 ``_od_merged.yml`` 缺失,那条由 ② 堵。
-                ② 空加载器防线:画面目录下有分档 yml、加载器里却一个分档画面都没有;真首次
-                建档(目录下也没有分档)放行,挡不到插件画面 id 与主仓分档主名相撞的情形。
+            BackendNotReadyError: ``ZContext`` 未就绪时抛出(初始化在画面加载之前失败;不拦则查重空过)。
             ScreenInfoError: screen_id / screen_name 为空、screen_id 格式非法
-                (只允许英文、数字、下划线,且以英文或数字开头)、screen_id 已存在、画面目录下已存在
-                同名分档文件而画面未加载(加载器比磁盘旧;按小写比较,同 screen_id 查重,排在它之后),
-                或 screen_name 已存在。
+                (只允许英文、数字、下划线,且以英文或数字开头)、screen_id 已存在,或 screen_name 已存在。
         """
         self._ensure_ready()
         loader = self._ctx.screen_loader
-        # 空加载器防线(就绪校验挡不到的一条):合并缓存 _od_merged.yml 缺失时 ScreenContext.reload
-        # 按空配置加载、不抛异常,加载器里没有分档画面而 ready_for_application 为 True;此时放行,
-        # save_screen 会用内存里的画面表全量重写合并缓存,把既有建档改写成只剩新建的那一个画面。
-        # 判据不取「加载器为空」:插件自带的画面由 load_extra_screen_dir 追加进同一个 screen_info_list,
-        # 合并缓存缺失时加载器可以不为空,而写盘时 save 跳过插件画面——只判「为空」就放行照样改写。
-        # 按小写比较的理由同下方 screen_id 查重。
-        separated_ids = {f.stem.lower() for f in loader.yml_file_dir.iterdir()
-                         if f.suffix == '.yml' and f.name != '_od_merged.yml'}
-        loaded_ids = {s.screen_id.lower() for s in loader.screen_info_list}
-        # 残余边界:插件画面 id 与主仓分档主名相撞时判据放行——插件画面登记在私有集合
-        # _extra_screen_ids,公开属性上区分不出,加不了这道区分。
-        if separated_ids and not (separated_ids & loaded_ids):
-            # 恢复要两步:「更新」在 GUI 进程里从分档重写合并缓存文件;server 是独立进程,画面
-            # 加载器只在初始化时读合并缓存文件,之后写档触发的重载读的是内存,不会自己读到重建后的文件。
-            raise BackendNotReadyError(
-                f'画面加载器里没有分档画面,但画面目录下存在 {len(separated_ids)} 个分档 yml'
-                '(合并缓存 _od_merged.yml 缺失或未正确加载);此时新建画面会把合并缓存改写成只剩新画面。'
-                '请在 GUI 开发工具的画面管理页点「更新合并配置文件」的「更新」从分档重建合并缓存,'
-                '再重启 MCP server 后重试')
         if not screen_id or not screen_name:
             raise ScreenInfoError('screen_id / screen_name 不能为空')
         # 首字符不许下划线:避开合并缓存的保留名 _od_merged;不许路径分隔符与 ..:screen_id 直接作文件名。
         if re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_]*', screen_id) is None:
             raise ScreenInfoError(
                 f'screen_id 格式非法: {screen_id}(只允许英文、数字、下划线,且以英文或数字开头;作 yml 文件名)')
-        if screen_id.lower() in loaded_ids:
+        # 查重按小写比较:screen_id 直接拼成 <screen_id>.yml 落盘,Windows 文件名不区分大小写,
+        # 按原样比较会让仅大小写不同的两个 id 落成同一个分档文件。
+        if screen_id.lower() in {s.screen_id.lower() for s in loader.screen_info_list}:
             raise ScreenInfoError(f'screen_id 已存在: {screen_id}')
-        # 磁盘查重兜内存查重的盲区:画面加载器只在进程初始化时读合并缓存文件、之后写档触发的重载读的是
-        # 内存,加载器里的画面表可以比磁盘旧;磁盘上已有 <screen_id>.yml 而加载器没有这个画面时内存查重
-        # 空过,save_screen 随即用新建的空画面重写该分档。复用防线算好的 separated_ids,本步不读盘。
-        if screen_id.lower() in separated_ids:
-            raise ScreenInfoError(
-                f'画面目录下已存在分档文件 {screen_id}.yml,但画面未加载(合并缓存 _od_merged.yml 未包含它);'
-                '此时新建会把该文件覆盖成空画面。请先在 GUI 开发工具的画面管理页点「更新合并配置文件」的「更新」'
-                '并重启 MCP server 后重试,或换一个 screen_id')
         if screen_name in {s.screen_name for s in loader.screen_info_list}:
             raise ScreenInfoError(f'screen_name 已存在: {screen_name}')
         screen_info = ScreenInfo({
@@ -1032,7 +992,8 @@ class ZzzBackendContext:
 
         Args:
             target_screen_name: 目标画面名(与 screen_info 的 screen_name 完全一致)。
-            max_steps: 最多点击次数(防路由环 / 坏边打转)。
+            max_steps: 点击预算(防路由环 / 坏边打转)。只限制点击次数,不限制识别:每次点击后都等
+                转场再识别,预算用完时未到达才中断。
 
         Returns:
             导航结果:arrived=True 到达;False 为正常中断结果(current_screen / steps
@@ -1070,7 +1031,10 @@ class ZzzBackendContext:
 
         # 循环前不调 controller.active_window()(手动输入族 click_game 等会在动作前调):游戏窗口
         # 不在前台时第一跳可能只起到激活窗口的作用,下一轮重新识别后再点同一出口,多耗一步。
-        for _ in range(max(1, max_steps)):
+        # max_steps 是点击预算:每次成功点击后都要等转场、重新识别,预算用完只代表「不再点击」,
+        # 到达确认不受它限制——否则一跳可达的路由在 max_steps=1 时点完就出循环,没识别就报未到达。
+        clicks_left = max(1, max_steps)
+        while True:
             # 对齐 analyze:controller.get_screenshot 返 ndarray;
             # controller.screenshot() 返 (image, 时间) 元组,不能直接喂识别。
             image = self._ctx.controller.get_screenshot(independent=False)
@@ -1089,6 +1053,9 @@ class ZzzBackendContext:
             self._ctx.screen_loader.update_current_screen_name(current)
             if current == target_screen_name:
                 return GotoScreenResult(arrived=True, current_screen=current, steps=steps, reason=None)
+            if clicks_left <= 0:
+                return interrupted(f'点击 {max_steps} 次后未到达 {target_screen_name},当前在 {current}(路由可能成环)')
+            clicks_left -= 1
             route = self._ctx.screen_loader.get_screen_route(current, target_screen_name)
             if route is None or not route.can_go or not route.node_list:
                 return interrupted(
@@ -1110,7 +1077,6 @@ class ZzzBackendContext:
             steps.append(f'{current} --{node.from_area}--> {node.to_screen}')
             self._ctx.screen_loader.update_current_screen_name(node.to_screen)
             time.sleep(_GOTO_SCREEN_TRANSITION_WAIT)  # 等转场动画,下一轮截图再识别
-        return interrupted(f'超过 max_steps={max_steps} 步未到达 {target_screen_name}(路由可能成环)')
 
     def close_game(self) -> str:
         """关闭游戏(发关闭窗口信号,秒级,不走运行槽)。

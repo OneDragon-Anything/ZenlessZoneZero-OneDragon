@@ -20,7 +20,10 @@
   结束等待调用本身，不改状态不关服务（页面仍有效可继续解题）。
 """
 
+import base64
+import hashlib
 import json
+import re
 import threading
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -29,10 +32,13 @@ from urllib.parse import urlsplit
 from one_dragon.mys.mys_client import AigisChallenge
 from one_dragon.utils.log_utils import log
 
-#: 验证页 CSP 白名单（照抄参考实现 verify.html policy：geetest/mihoyo/webstatic 域）
-_VERIFIER_CSP: str = (
+#: 验证页 CSP 白名单（照抄参考实现 verify.html policy：geetest/mihoyo/webstatic 域）。
+#: script-src 的哈希项由 ``_inline_script_csp_hash`` 从模板算出后拼入——不手抄常量:
+#: 模板改一个字哈希就失效,且浏览器静默拦截、页面只会停在「正在获取验证挑战…」,
+#: 手抄的常量没有任何东西会提醒它过期。
+_VERIFIER_CSP_TEMPLATE: str = (
     "default-src 'self'; "
-    "script-src 'self' https://*.geetest.com https://*.geevisit.com "
+    "script-src 'self' 'sha256-{script_hash}' https://*.geetest.com https://*.geevisit.com "
     "https://webstatic.mihoyo.com https://*.miyoushe.com; "
     "style-src 'self' 'unsafe-inline' https://*.geetest.com https://*.geevisit.com; "
     "font-src 'self' data: https://*.geetest.com https://*.geevisit.com; "
@@ -175,6 +181,29 @@ _VERIFIER_HTML: str = '''<!doctype html>
 </body>
 </html>
 '''
+
+
+def _inline_script_csp_hash(html: str) -> str:
+    """算 HTML 里唯一一段内联 ``<script>`` 正文的 CSP sha256 指令值(不含 ``'sha256-'`` 前缀)。
+
+    取材范围与浏览器一致:开闭标签之间的全部字符(含首尾换行)。模板有多段内联脚本时取第一段——
+    现模板只有一段,多段时每段都要各自授权,届时改成返回列表。
+
+    Args:
+        html: 完整页面模板。
+
+    Returns:
+        base64 编码的 sha256 摘要。
+    """
+    match = re.search(r'<script>(.*?)</script>', html, re.DOTALL)
+    if match is None:
+        raise ValueError('验证页模板里没有内联 <script>,CSP 哈希无从计算')
+    digest = hashlib.sha256(match.group(1).encode('utf-8')).digest()
+    return base64.b64encode(digest).decode('ascii')
+
+
+#: 验证页实际下发的 CSP:模板哈希拼入后的终值(模块加载时算一次)
+_VERIFIER_CSP: str = _VERIFIER_CSP_TEMPLATE.format(script_hash=_inline_script_csp_hash(_VERIFIER_HTML))
 
 
 class _AigisRequestHandler(BaseHTTPRequestHandler):

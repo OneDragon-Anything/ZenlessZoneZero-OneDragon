@@ -302,6 +302,10 @@ class MysAccessController:
                 self._reset_verification()
                 self._last_error = f'人机验证失败(retcode={e.code}): {detail}'
                 return
+            except Exception as e:  # noqa: BLE001 网络层/超时/解析异常同样要复位,否则卡在 awaiting_ticket 只能登出解围
+                self._reset_verification()
+                self._last_error = f'人机验证收尾异常({type(e).__name__}): {e}'
+                return
             if result.status == 'ok':
                 # 会话已由 client 整体覆盖落盘（save_session_full），本轮收尾
                 self._reset_verification()
@@ -321,7 +325,7 @@ class MysAccessController:
 
     def _reset_verification(self) -> None:
         """验证轮收尾（调用方须持锁）：状态回 idle、关闭 verifier、清轮内
-        状态。取消/验证成功/超限/异常四条路径共用。"""
+        状态。取消/验证成功/超限/异常（业务错误与非业务异常同路径）共用。"""
         self._state = STATE_IDLE
         verifier = self._verifier
         self._verifier = None
