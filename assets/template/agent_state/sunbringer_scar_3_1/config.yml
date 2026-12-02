@@ -1,0 +1,10 @@
+sub_dir: agent_state
+template_id: sunbringer_scar_3_1
+template_name: 角色状态-挽昼残痕-31
+template_shape: multi_rect
+auto_mask: true
+point_list:
+- 219, 122
+- 223, 125
+- 232, 125
+- 237, 129

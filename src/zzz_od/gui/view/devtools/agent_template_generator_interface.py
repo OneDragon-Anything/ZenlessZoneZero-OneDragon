@@ -336,21 +336,51 @@ class AgentTemplateGeneratorInterface(VerticalScrollInterface):
 
     # 列表
 
+    @staticmethod
+    def _agent_id_from_template_name(template_pattern: str, template_name: str) -> str | None:
+        """从模板目录名中提取代理人 ID，目录名不符合模板格式时返回 None。"""
+        prefix, suffix = template_pattern.split('{agent_id}', 1)
+        if not template_name.startswith(prefix):
+            return None
+        if suffix and not template_name.endswith(suffix):
+            return None
+        end = len(template_name) - len(suffix) if suffix else len(template_name)
+        agent_id = template_name[len(prefix):end]
+        return agent_id or None
+
     def _local_agent_ids(self) -> list[str]:
-        battle_dir = Path(os_utils.get_path_under_work_dir('assets', 'template', 'battle'))
-        prefix = 'avatar_1_'
-        return [
-            p.name.removeprefix(prefix) for p in battle_dir.iterdir()
-            if p.is_dir() and p.name.startswith(prefix) and p.name != f'{prefix}template'
-        ]
+        """从六类模板目录中发现角色，允许某个变体只有其中一类模板。"""
+        agent_ids: set[str] = set()
+        for step in TEMPLATE_STEPS:
+            template_dir = Path(os_utils.get_path_under_work_dir('assets', 'template', step.sub_dir))
+            if not template_dir.is_dir():
+                continue
+            for path in template_dir.iterdir():
+                if not path.is_dir() or path.name == step.template_ref:
+                    continue
+                agent_id = self._agent_id_from_template_name(step.template_id, path.name)
+                if agent_id is not None:
+                    agent_ids.add(agent_id)
+        return sorted(agent_ids)
 
     def _committed_agent_ids(self) -> set[str] | None:
         """当前提交中已有的代理人，读取失败时返回 None。"""
-        prefix = 'avatar_1_'
         try:
             repo = pygit2.Repository(os_utils.get_work_dir())
-            tree = repo.head.peel(pygit2.Commit).tree / 'assets' / 'template' / 'battle'
-            return {e.name.removeprefix(prefix) for e in tree if e.name.startswith(prefix)}
+            commit_tree = repo.head.peel(pygit2.Commit).tree
+            agent_ids: set[str] = set()
+            for step in TEMPLATE_STEPS:
+                try:
+                    tree = commit_tree / 'assets' / 'template' / step.sub_dir
+                except KeyError:
+                    continue
+                for entry in tree:
+                    if entry.name == step.template_ref:
+                        continue
+                    agent_id = self._agent_id_from_template_name(step.template_id, entry.name)
+                    if agent_id is not None:
+                        agent_ids.add(agent_id)
+            return agent_ids
         except Exception:
             log.error('读取已提交的代理人模板失败', exc_info=True)
             return None
@@ -503,9 +533,7 @@ class AgentTemplateGeneratorInterface(VerticalScrollInterface):
         return self._display_crop(idx) is not None
 
     def _can_save(self) -> bool:
-        return (self.agent_id is not None
-                and any(crop is not None for crop in self.crops)
-                and all(self._step_done(i) for i in range(len(TEMPLATE_STEPS))))
+        return self.agent_id is not None and any(crop is not None for crop in self.crops)
 
     def _show_step(self, idx: int) -> None:
         self.current_step = max(0, min(idx, len(TEMPLATE_STEPS) - 1))
