@@ -33,6 +33,7 @@ class DmgTypeEnum(Enum):
     ICE = '冰属性'
     WIND = '风属性'
     LUMIFLUX = '流明属性'
+    LIAOYUAN = '燎源属性'
     UNKNOWN = '未知'
 
     @classmethod
@@ -604,3 +605,28 @@ class AgentEnum(Enum):
                                                template_id='severian',
                                                hsv_color=(19, 125, 220), hsv_color_diff=(6, 50, 30),
                                                max_length=150)])
+
+    SUNBRINGER = Agent('sunbringer', '挽昼', RareTypeEnum.S, AgentTypeEnum.ARMORER, DmgTypeEnum.LIAOYUAN,
+                       ['sunbringer_big', 'sunbringer_middle', 'sunbringer_small',
+                        'sunbringer_big_skin', 'sunbringer_middle_skin', 'sunbringer_small_skin'],
+                       state_list=[
+                           AgentStateDef('挽昼-怨火', AgentStateCheckWay.FOREGROUND_COLOR_RANGE_LENGTH,
+                                         template_id='sunbringer_rage',
+                                         hsv_color=(100, 255, 255), hsv_color_diff=(30, 120, 120),
+                                         max_length=100),
+                           AgentStateDef('挽昼-残痕', AgentStateCheckWay.COLOR_RANGE_EXIST,
+                                         template_id='sunbringer_scar',
+                                         hsv_color=(179, 255, 255), hsv_color_diff=(30, 120, 50),
+                                         connect_cnt=5, min_value_trigger_state=0)
+                       ])
+
+    ROBIN = Agent('robin', '知更鸟', RareTypeEnum.S, AgentTypeEnum.DEFENSE, DmgTypeEnum.ETHER,
+                  ['robin', 'robin_skin'],
+                  state_list=[
+                      AgentStateDef('知更鸟-星耀值', AgentStateCheckWay.FOREGROUND_COLOR_RANGE_LENGTH,
+                                    template_id='robin_star',
+                                    hsv_color=(100, 30, 100), hsv_color_diff=(15, 20, 100),
+                                    max_length=160)
+                  ])
+
+    KAFKA = Agent('kafka', '卡芙卡', RareTypeEnum.S, AgentTypeEnum.ANOMALY, DmgTypeEnum.ELECTRIC, ['kafka'])
