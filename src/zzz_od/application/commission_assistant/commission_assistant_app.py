@@ -65,7 +65,9 @@ class CommissionAssistantApp(ZApplication):
         self.fishing_btn_pressed: str | None = None  # 钓鱼在按下的按键
         self.fishing_done: bool = False  # 钓鱼是否结束 通常是比赛类 最后会有挑战结果显示
         self.main_story_click_time: float = 0.  # 跳过主线时, 添加一个标记 点击菜单后的5s内没有跳过确认按钮出现则不处理对话框和黑框
-        self._skip_confirm_until: float = 0.  # 点击「跳过」后等待确认框的截止时间
+        self._skip_confirm_until: float = 0.  # 最近一次成功点击「跳过」后，识别「确定」的截止时间
+        self._skip_block_until: float = 0.  # 首次点击后暂缓普通对话的截止时间，同一按钮持续可见时保留
+        self._skip_retry_available: bool = False
         self._skip_confirm_clicked: bool = False
         self.option_click_interval_min = max(self.OPTION_CLICK_INTERVAL_MIN,
                                              self.config.dialog_click_interval)  # 选项的最小点击间隔(需要等待点击动画结束)
@@ -98,11 +100,20 @@ class CommissionAssistantApp(ZApplication):
     def _need_pause_in_background(self) -> bool:
         return self.config.pause_in_background and not self.ctx.controller.game_win.is_win_active
 
-    def _click_story_skip(self, area: ScreenArea) -> bool:
-        return self.round_by_ocr_and_click(
+    def _click_story_skip(self, area: ScreenArea, *, retry: bool = False) -> bool:
+        result = self.round_by_ocr_and_click(
             self.last_screenshot, '跳过', area=area, pre_delay=0, success_wait=0.4,
             color_range=[[240, 240, 240], [255, 255, 255]],
-        ).is_success
+        )
+        if not result.is_success:
+            return False
+
+        self._skip_confirm_until = time.monotonic() + 5
+        self._skip_confirm_clicked = False
+        self._skip_retry_available = not retry
+        if not self._skip_block_until:
+            self._skip_block_until = self._skip_confirm_until
+        return True
 
     def _click_dialog_confirm(self) -> OcrClickResultEnum:
         screen_name, area_name = '委托助手', '对话框确认'
@@ -120,6 +131,8 @@ class CommissionAssistantApp(ZApplication):
         # 游戏可能忽略动画期间的点击，直到按钮消失才结束等待。
         elif self._skip_confirm_clicked and click == OcrClickResultEnum.OCR_CLICK_NOT_FOUND:
             self._skip_confirm_until = 0.
+            self._skip_block_until = 0.
+            self._skip_retry_available = False
             self._skip_confirm_clicked = False
         return click
 
@@ -479,10 +492,9 @@ class CommissionAssistantApp(ZApplication):
             waiting_for_confirm = time.monotonic() < self._skip_confirm_until
             if not waiting_for_confirm:
                 if self._click_story_skip(area):
-                    self._skip_confirm_until = time.monotonic() + 5
-                    self._skip_confirm_clicked = False
                     log.info('节点 委托助手 -> 剧情模式 返回状态点击跳过键')
                 else:
+                    self._skip_block_until = 0.
                     result = self.round_by_ocr_and_click_by_priority(
                         ['菜单', '自动'], area=area, pre_delay=0, color_range=[[240, 240, 240], [255, 255, 255]],
                     )
@@ -498,12 +510,11 @@ class CommissionAssistantApp(ZApplication):
                 self.main_story_click_time = 0
                 return self.round_wait('跳过剧情', wait=0.1)
 
-            # 连续过场可能没有确认框；右上角仍有「跳过」时，需要及时再点一次。
-            if waiting_for_confirm and confirm == OcrClickResultEnum.OCR_CLICK_NOT_FOUND:
-                self._click_story_skip(area)
+            # 无弹窗的连续过场允许补点一次。补点只延长「确定」的识别时间。
+            if waiting_for_confirm and self._skip_retry_available and confirm == OcrClickResultEnum.OCR_CLICK_NOT_FOUND:
+                self._click_story_skip(area, retry=True)
 
-            # 因为有动画, 点击主线菜单后的5s 不处理对话框和黑屏
-            if now - self.main_story_click_time <= 5 or time.monotonic() < self._skip_confirm_until:
+            if now - self.main_story_click_time <= 5 or time.monotonic() < self._skip_block_until:
                 return self.round_wait('等待跳过键和确认框', wait=0.1)
 
         # region 容易和剧情模式穿插的界面, 放在剧情模式之后检测
