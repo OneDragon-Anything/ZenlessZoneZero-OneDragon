@@ -46,7 +46,7 @@ uv run python -m zzz_od.backend.entry.server --host 127.0.0.1 --port 23001
 | HTTP | `POST /game/enter?block=` | 打开游戏（op 路径） |
 | HTTP | `GET /game/applications` | 应用列表（只读） |
 | HTTP | `POST /game/run/one-dragon?block=` `/game/run/standalone?app_id=&block=` | 一条龙 / 独立应用（app 路径） |
-| HTTP | `GET /game/operations` `/game/operations/describe?op_id=` | 自定义 op 列表 / 单个 op 参数 schema |
+| HTTP | `GET /game/operations` `/game/operations/describe?op_id=` `/game/operations/flow?op_id=&mermaid=` | 自定义 op 列表 / 单个 op 参数 schema / 单个 op 节点流转图 |
 | HTTP | `POST /game/run/operation?op_id=&block=` | 运行自定义 op（`args` 走 body；业务失败 200+body） |
 | HTTP | `GET /game/status` `/game/stop` `/game/close` | 运行状态 / 停止 / 关闭游戏 |
 

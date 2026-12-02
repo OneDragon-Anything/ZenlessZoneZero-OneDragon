@@ -42,6 +42,7 @@ from zzz_od.backend.mcp.prompts import (
 )
 from zzz_od.backend.mcp.service_app import (
     make_describe_operation,
+    make_describe_operation_flow,
     make_get_predefined_teams,
     make_list_applications,
     make_list_operations,
@@ -390,6 +391,7 @@ def create_mcp_server(backend: ZzzBackendContext, name: str = "zzz_od") -> MCPSe
     mcp.tool(annotations=ToolAnnotations(title="停止运行"))(make_stop_run(backend))
     mcp.tool(annotations=ToolAnnotations(read_only_hint=True, title="列出可运行 operation"))(make_list_operations(backend))
     mcp.tool(annotations=ToolAnnotations(read_only_hint=True, title="查看 operation 参数"))(make_describe_operation(backend))
+    mcp.tool(annotations=ToolAnnotations(read_only_hint=True, title="查看 operation 节点流转"))(make_describe_operation_flow(backend))
     mcp.tool(annotations=ToolAnnotations(title="运行 operation"))(make_run_operation(backend))
     mcp.tool(annotations=ToolAnnotations(title="增改配置列表项"))(make_add_config_item(backend))
     mcp.tool(annotations=ToolAnnotations(destructive_hint=True, title="删除配置列表项"))(make_delete_config_item(backend))

@@ -6,10 +6,13 @@ from typing import TYPE_CHECKING, Annotated
 
 from pydantic import Field
 
-from zzz_od.backend import operation_registry
+from zzz_od.backend import operation_flow, operation_registry
 from zzz_od.backend.backend_context import ZzzBackendContext
 from zzz_od.backend.schemas import (
+    AmbiguousCandidatesOut,
     ApplicationListResultOut,
+    FlowAmbiguousResult,
+    FlowOut,
     OperationDescOut,
     OperationListOut,
     PredefinedTeamListResultOut,
@@ -110,7 +113,7 @@ def make_get_predefined_teams(backend: ZzzBackendContext) -> Callable[[], Predef
 def make_list_operations(backend: ZzzBackendContext) -> Callable[[], OperationListOut]:
     """构造 ``list_operations`` tool(自定义 operation 运行入口)。"""
     def list_operations() -> OperationListOut:
-        """列出可运行的自定义 operation(扫描 ``operation/`` 与 ``hollow_zero/`` 承载包)。观察类(纯反射,不实例化,不改任何状态)。
+        """列出可运行的自定义 operation(扫描 ``operation/``、``hollow_zero/`` 与 ``application/`` 承载包)。观察类(纯反射,不实例化,不改任何状态)。
 
         列 operation 用本 tool;列应用用 ``list_applications``。返回每项的 op_id
         (``<module>.<ClassName>``)与构造参数 schema:用 ``describe_operation`` 看单个
@@ -132,6 +135,31 @@ def make_describe_operation(backend: ZzzBackendContext) -> Callable[[str], Opera
         """
         return OperationDescOut.model_validate(operation_registry.describe_operation(backend.ctx, op_id))
     return describe_operation
+
+
+def make_describe_operation_flow(backend: ZzzBackendContext) -> Callable[[str, bool], FlowOut | AmbiguousCandidatesOut]:
+    """构造 ``describe_operation_flow`` tool(自定义 operation 运行入口)。
+
+    核心函数纯反射不依赖 backend.ctx,签名保留 backend 与既有工厂对齐
+    (挂接层统一注入模式);MCP / HTTP 同契约走同一核心函数,本工具只做 MCP 面的 Out 包装。
+    """
+    def describe_operation_flow(
+        op_id: Annotated[str, Field(description="operation 定位标识 <module>.<ClassName>,可从 list_operations 获取;也可只传类名短名(大小写敏感;短名依赖 server 进程内的扫描缓存,只覆盖可运行 op,新写的 op 要等 server 重启后才查得到;应用类与 *Base 基类不在缓存里,只能用完整 op_id)。完整形态实时解析,接受任意 Operation 子类含 Application")],
+        mermaid: Annotated[bool, Field(description="True 时额外返回 mermaid 字段(flowchart 源码,渲染交给客户端);默认 False 不占返回体")] = False,
+    ) -> FlowOut | AmbiguousCandidatesOut:
+        """查看单个 operation 的节点流转图(节点/边/诊断)。观察类(只读,不改任何状态),无需游戏在线。
+
+        改 op 的编排审查用(维护类工具,不是完成游戏内容的工具)。describe_operation 看参数 schema,
+        本 tool 看节点怎么流转(怎么走/失败走哪/收尾在哪),两者互补;短名仅本工具支持,
+        describe_operation / run_operation 仍需完整 op_id。改 op 前先看图了解现状,改完再看图核对。
+        纯静态提取零副作用,可在运行前发现断名边/多起点等编排错误。
+        工具反映的是 server 进程已加载的代码:改了 op 源码后要先重启 server 再查,否则看到的是旧图。
+        """
+        payload = operation_flow.describe_operation_flow(op_id, mermaid=mermaid)
+        if isinstance(payload, FlowAmbiguousResult):
+            return AmbiguousCandidatesOut.from_backend(payload)
+        return FlowOut.from_backend(payload)
+    return describe_operation_flow
 
 
 def make_run_operation(backend: ZzzBackendContext) -> Callable:

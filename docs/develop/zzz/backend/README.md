@@ -32,7 +32,7 @@ flowchart LR
 
 - 游戏感知与操作：窗口状态、截图、画面分析、进游戏、关闭游戏、读取画面档（`get_screen_detail`）、删除画面（`delete_screen`）、画面导航（`goto_screen`）、列出画面名（`list_screen_names`）、新建画面（`create_screen`）。
 - 应用运行：列出应用、一条龙运行、独立应用运行。
-- 自定义 operation 运行：`list_operations` / `describe_operation` / `run_operation`，按 `op_id` 定位运行任意 operation（调试定位 + 未来 agent 自由组合 op）。
+- 自定义 operation 运行：`list_operations` / `describe_operation` / `run_operation`，按 `op_id` 定位运行任意 operation（调试定位 + 未来 agent 自由组合 op）；`describe_operation_flow` 查看单个 operation 的节点流转图。
 - 统一状态：`query_status` / `stop` 覆盖 app 路径与 op 路径两类后台运行（单槽 `RunSlot`）。
 - 米游社账号接入：登录/登出、角色名册与角色养成全量明细（`mys_*` 工具组，见 [mys.md](mys.md)）。
 - 对外协议：MCP streamable-http、MCP prompts 与 HTTP `/game/*` / `/health`。

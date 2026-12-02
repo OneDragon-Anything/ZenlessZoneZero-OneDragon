@@ -2,10 +2,11 @@
 
 本模块仅做纯反射(扫描 + ``inspect.signature``),不实例化任何 operation
 (``ZOperation.__init__`` 会构造 ``OpenAndEnterGame`` 等有副作用的依赖)。
-供 ``list_operations`` / ``describe_operation`` / ``run_operation`` 复用。
+供 ``list_operations`` / ``describe_operation`` / ``run_operation`` / ``describe_operation_flow`` 复用。
 
-详见设计 spec §4.4(扫描根 operation/+hollow_zero/、三重过滤、op_id 拆分、纯反射)。
+设计说明见 ``docs/develop/zzz/backend/architecture.md`` 的「自定义 operation 运行入口」节。
 """
+import difflib
 import importlib
 import inspect
 import json
@@ -29,8 +30,12 @@ if TYPE_CHECKING:
     from zzz_od.context.zzz_context import ZContext
 
 
-# 扫描根(枚举 operation 承载包;application/ 全是 Application 子类会被过滤,不纳入)
-_SCAN_ROOTS: list[str] = ['zzz_od.operation', 'zzz_od.hollow_zero']
+# 扫描根(枚举 operation 承载包)。
+# - ``zzz_od.operation`` / ``zzz_od.hollow_zero``:通用 operation。
+# - ``zzz_od.application``:各 app 包内的工具型 operation(裸 Operation 子类)。
+#   app 本身的 Application 子类与基类被 _is_runnable_op 过滤,不纳入;
+#   新增 app 包内的裸 op 自动被发现,无需改这里。
+_SCAN_ROOTS: list[str] = ['zzz_od.operation', 'zzz_od.hollow_zero', 'zzz_od.application']
 # 显式排除的抽象/中间基类(HollowRunner 是具体可运行 op,不排除)
 _ABSTRACT_BASES: set[str] = {
     'Operation', 'Application', 'ZOperation', 'ZApplication',
@@ -270,6 +275,34 @@ def resolve_op_class(op_id: str) -> type:
     if not issubclass(cls, Operation):
         raise ValueError(f'{op_id} 不是 Operation 子类')
     return cls
+
+
+def match_short_name(name: str) -> list[OperationInfo] | None:
+    """类名短名匹配:返回类名精确命中的扫描条目(0/1/N 个)。
+
+    仅当 ``name`` 不含 ``.`` 时生效(短名形态);含 ``.`` 返回 None,调用方走
+    完整 op_id 实时解析路径(``resolve_op_class``)。完整 op_id 不经扫描缓存是
+    刻意的:缓存只在进程内、无刷新入口,新写的 op 类用完整 op_id 仍可实时命中,
+    短名(依赖缓存)不改变该语义,只做纯增量。
+
+    Args:
+        name: 类名短名(大小写敏感,精确匹配)。
+
+    Returns:
+        命中的扫描条目列表;短名形态无命中为空列表;非短名形态(含 ``.``)为 None。
+    """
+    if '.' in name:
+        return None
+    result = scan_operations(None)
+    return [o for o in result.operations if o.class_name == name]
+
+
+def _short_name_not_found_error(name: str) -> ValueError:
+    """短名未找到的报错(附 difflib 相似类名建议,降低传错名的试错轮次)。"""
+    candidates = sorted({o.class_name for o in scan_operations(None).operations})
+    near = difflib.get_close_matches(name, candidates, n=3, cutoff=0.4)
+    hint = f',最接近的类名: {", ".join(near)}' if near else ''
+    return ValueError(f'未找到类名 {name} 对应的 operation{hint};完整清单用 list_operations 查')
 
 
 def validate_args(cls: type, args: dict) -> str | None:

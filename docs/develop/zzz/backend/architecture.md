@@ -10,6 +10,7 @@ flowchart TB
     Backend --> ZContext["ZContext<br/>截图/OCR/控制器/Application"]
     Backend --> RunSlot["RunSlot(单跑道)<br/>app 路径委托 run_application<br/>op 路径自管 start_running/execute/stop_running"]
     Backend --> OpRegistry["operation_registry.py<br/>自定义 op 扫描/op_id 解析/args 校验"]
+    Backend --> OpFlow["operation_flow.py<br/>op 节点流转图:静态提取/诊断/渲染"]
     Backend --> Schemas["schemas.py<br/>传输无关 dataclass"]
     Backend --> MCPBase["mcp/app.py<br/>基础 MCP tools"]
     Backend --> MCPService["mcp/service_app.py<br/>应用运行 + 自定义 op tools"]
@@ -26,9 +27,10 @@ src/zzz_od/backend/
                          # + MCP 输出模型 *Out(BaseModel)（字段语义经 outputSchema 对模型可见）
   backend_context.py     # ZzzBackendContext + RunSlot（单槽，app/op 分派）+ 异常件与拒绝 helper
   operation_registry.py  # 自定义 op 扫描 / op_id 解析 / args 校验（纯反射，不实例化）
+  operation_flow.py      # op 节点流转的静态提取 / 诊断 / 渲染
   mcp/
     app.py               # create_mcp_server + 基础 game tools
-    service_app.py       # list_applications / run_one_dragon / run_standalone_app / list_operations / describe_operation / run_operation
+    service_app.py       # list_applications / run_one_dragon / run_standalone_app / list_operations / describe_operation / describe_operation_flow / run_operation
     config_app.py        # 配置六件套（ConfigError 异常通道 + *Out / str 确认文案）
     prompts.py           # MCP prompt 案例与注册
   http/
@@ -74,7 +76,7 @@ src/zzz_od/backend/
 | `RunStartRefusedError` | 运行受理被拒（单跑道已有运行）——backend 保 `(ok, future)` 契约不 raise，适配器 ok-check 后 raise `run_refusal_error(hint)` / HTTP 用 `run_refusal_response(hint)` 构造同文案拒绝响应 | MCP raise / HTTP 拒绝 JSON |
 | `ConfigError` | 配置读写校验失败（文案带可用值或提示） | 仅 MCP 通道（HTTP 无 config 端点） |
 
-> 自定义 operation 运行入口（`list_operations` / `describe_operation` / `run_operation`）不经过 `ZzzBackendContext` 方法，而是由 MCP / HTTP 适配器直接调用 `operation_registry`（扫描 / 解析 / 校验）+ `run_slot._start`（op 路径），详见 [http.md](http.md)。
+> 自定义 operation 运行入口（`list_operations` / `describe_operation` / `run_operation` / `describe_operation_flow`）不经过 `ZzzBackendContext` 方法，而是由 MCP / HTTP 适配器直接调用 `operation_registry`（扫描 / 解析 / 校验）+ `operation_flow`（节点流转图）+ `run_slot._start`（op 路径），详见 [http.md](http.md)。
 
 ## 运行槽
 
@@ -98,13 +100,24 @@ src/zzz_od/backend/
 
 `operation_registry.py` 提供「按 operation 运行」的通用能力（不框死为调试；当前主用于开发者复现 bug 时逐个 op 精确定位，未来智能体可经此自由组合 op）：
 
-- `scan_operations(ctx, refresh=False)`：扫描 `zzz_od.operation` + `zzz_od.hollow_zero` 承载包，三重过滤（`__module__` 守卫 + 显式抽象基类集 + `*Base` 兜底 + 排除 `Application` 子类），纯反射 `__init__` 参数（**不实例化**），结果缓存。
+- `scan_operations(ctx, refresh=False)`：扫描 `zzz_od.operation` + `zzz_od.hollow_zero` + `zzz_od.application` 承载包，三重过滤（`__module__` 守卫 + 显式抽象基类集 + `*Base` 兜底 + 排除 `Application` 子类），纯反射 `__init__` 参数（**不实例化**），结果缓存。
 - `resolve_op_class(op_id)`：按 `<dotted module path>.<ClassName>` 解析出 Operation 子类（`importlib` + `__module__` 守卫 + `issubclass(cls, Operation)`）。
+- `match_short_name(name)`：类名短名匹配——只在扫描缓存里按类名精确匹配（大小写敏感），返回命中的扫描条目（0 条 / 1 条 / 多条）；入参含点（完整 op_id 形态）时返回 `None`，由调用方改走 `resolve_op_class`。短名的覆盖面就是 `scan_operations` 的清单，应用类与基类不在缓存里，只能用完整 op_id 查。
 - `validate_args(cls, args)`：校验必填参数齐全 + 参数类型可传入(JSON 标量/列表/字典,或 `@dataclass`+`from_dict` 可从 dict 反序列化);其余复杂数据类拒绝(提示走 application)+ 值可 JSON 序列化。
 - `coerce_dataclass_params(cls, args)`：实例化前把 `@dataclass`+`from_dict` 参数的 dict 值用 `from_dict` 反序列化为实例(如 `ChargePlanItem`);`run_operation` 构造 op 前调用,使这类参数可经 JSON dict 传入。
 - `describe_operation(ctx, op_id)`：纯反射返回单个 op 的参数 schema(每个参数标 `json_serializable` + `coercible`——后者表示 `@dataclass`+`from_dict` 可从 dict 反序列化;整体 `debuggable` = 必填参数都可传入)。
 
 `run_operation` 在适配器侧组合上述能力：`resolve_op_class` + `validate_args` 先校验，通过后把 `cls` + `args` 烤进闭包 `op_factory = lambda ctx: cls(ctx, **args)`，提交 `run_slot._start`（op 路径，`display_name=op_id`）。槽只认统一签名 `op_factory(ctx) → Operation`，对 `open_game` 与自定义 op 一视同仁。
+
+`operation_flow.py` 提供节点流转图的静态提取，是 `describe_operation_flow` 工具与 `GET /game/operations/flow` 端点的能力来源，同样不经过 `ZzzBackendContext` 方法：
+
+- `extract_operation_flow(cls, mermaid=False)`：对任意 `Operation` 子类（含 Application 子类与基类）做类级反射，读 `@operation_node` / `@node_from` 挂在函数属性上的注解，返回节点、边、诊断与文本图。不实例化：实例化路径的编排校验要等 `execute` 才执行，而且构造函数会造出有副作用的依赖。
+- `describe_operation_flow(op_id, mermaid=False)`：op_id 到图的入口，MCP 与 HTTP 两个适配器都调它。`op_id` 支持两种形态——完整 `<module>.<ClassName>` 走 `resolve_op_class` 实时解析；不含点的类名短名走 `match_short_name`，只在扫描缓存里匹配。
+- 短名的边界来自缓存：缓存只收可运行 op，应用类与基类只能用完整 op_id 查；缓存是进程级的、没有刷新入口，新写的 op 类用完整 op_id 随时可查，用短名要等 server 重启。
+- 多命中与失败：短名命中多个同名类时返回候选 op_id 列表（正常结果，调用方换完整 op_id 重查）；短名未找到、完整 op_id 解析失败都抛 `ValueError`，适配器把它转成 tool error 或 `200 + {error}`。
+- 诊断分两级：`error` 级与运行时建图必炸一一对应，回归测试锁「全部类零 error」；`warn` 级是运行时静默的结构问题，可以是有意写法，不进回归断言。
+- 返回值是传输无关 dataclass：单命中 `FlowResult`，多命中 `FlowAmbiguousResult`；MCP 面经 `FlowOut` / `AmbiguousCandidatesOut` 包装，HTTP 面直接 `asdict`，两边键名一致。
+- 图是静态声明，反映 server 进程已加载的代码，不是某次运行的实际路径；改了 op 源码要先重启 server 才看得到新图。
 
 ## 适配器
 
@@ -112,7 +125,7 @@ MCP 与 HTTP 只做传输适配：
 
 - MCP 基础工具在 `mcp/app.py`，应用运行 + 自定义 op 工具在 `mcp/service_app.py`，prompt 在 `mcp/prompts.py`。
 - HTTP 基础端点在 `http/routes.py`，应用运行 + 自定义 op 和 `/health` 在 `http/service_routes.py`。
-- 应用运行类 tool / 端点只调 `ZzzBackendContext` 公开方法；自定义 op 类 tool / 端点额外经 `operation_registry` 校验后调 `run_slot._start`（op 路径）。
+- 应用运行类 tool / 端点只调 `ZzzBackendContext` 公开方法；自定义 op 类 tool / 端点额外经 `operation_registry` 校验后调 `run_slot._start`（op 路径）；节点流转图 tool / 端点（`describe_operation_flow` / `GET /game/operations/flow`）直接调 `operation_flow.describe_operation_flow`，不调运行槽，backend 未就绪时也可调。
 
 ## 进程模型
 

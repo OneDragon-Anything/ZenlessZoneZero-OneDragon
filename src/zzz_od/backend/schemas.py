@@ -1,5 +1,5 @@
 from dataclasses import asdict, dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -219,6 +219,110 @@ class OperationListResult:
 
     operations: list[OperationInfo] = field(default_factory=list)
     failures: list[str] = field(default_factory=list)
+
+
+@dataclass
+class FlowNode:
+    """节点流转图里的单个节点条目(静态提取)。
+
+    Attributes:
+        cn: 节点名(``@operation_node`` 的 name);边的 from_node / to_node 指它。
+        method: 承载该节点的方法名;同名节点靠它区分。
+        is_start_node: 是否显式声明的起点(``@operation_node`` 的 is_start_node=True)。
+        timeout_seconds: 节点超时秒数;None = 未单独设置。
+        node_max_retry_times: 节点最大重试次数。
+        reachable: 从起点是否可达;False = 没有任何边通到它(漏写 node_from 的典型症状)。
+    """
+
+    cn: str
+    method: str
+    is_start_node: bool
+    timeout_seconds: float | None
+    node_max_retry_times: int
+    reachable: bool
+
+
+@dataclass
+class FlowEdge:
+    """节点流转图里的单条边(静态提取)。
+
+    Attributes:
+        from_node: 来源节点名;None = 断名边(node_from 的 from_name 写错,匹配不到任何节点)。
+        to_node: 去向节点名(恒存在:取边注解所在方法自己的节点)。
+        success: True = 节点返回成功时走这条边,False = 返回失败时走。
+        status: 仅当节点返回这个 status 时才走这条边;None = 不按 status 匹配。
+        ignore_status: 是否兜底边(该方向上其余 status 都没匹配上时的落点);带 status 的边恒为 False。
+    """
+
+    from_node: str | None
+    to_node: str
+    success: bool
+    status: str | None
+    ignore_status: bool
+
+
+@dataclass
+class FlowDiagnostic:
+    """节点流转图的一条静态诊断。
+
+    Attributes:
+        level: error = 运行时必报错或图不成立(建图时抛异常);warn = 结构可疑但能跑。
+        code: 诊断码(missing_node / duplicate_node_name / multiple_start / no_start /
+            unreachable_node / duplicate_fallback_edge / edge_on_non_node)。
+        message: 人读说明(带具体节点名 / 方法名)。
+    """
+
+    level: Literal['error', 'warn']
+    code: str
+    message: str
+
+
+@dataclass
+class FlowResult:
+    """单个 operation 的节点流转图(extract_operation_flow 的返回)。
+
+    Attributes:
+        op_id: 定位标识,``<module>.<ClassName>``(完整形态,可直接再查)。
+        class_name: 类名。
+        module: 定义模块的导入路径。
+        start_node: 入口节点名;无起点(诊断 error)时 None。
+        node_count: 节点总数。
+        edge_count: 边总数。
+        flow: 文本流转图(主形态,线性、不需渲染):按节点分组,节点按从起点出发的执行序排。
+        mermaid: mermaid flowchart 源码;未要求渲染时 None。
+        nodes: 节点明细,顺序同文本图(同名节点各出一条)。
+        edges: 边明细,顺序与文本图里列边的顺序一致;断名边统一排在最后。
+        diagnostics: 静态诊断,按产出顺序;出现 error 级时 flow 仍尽力渲染。
+        notes: 固定说明(每行一条,随返回带)。
+    """
+
+    op_id: str
+    class_name: str
+    module: str
+    start_node: str | None
+    node_count: int
+    edge_count: int
+    flow: str
+    mermaid: str | None
+    nodes: list[FlowNode]
+    edges: list[FlowEdge]
+    diagnostics: list[FlowDiagnostic]
+    notes: list[str]
+
+
+@dataclass
+class FlowAmbiguousResult:
+    """类名短名命中多个同名类时的候选列表(describe_operation_flow 的多命中返回)。
+
+    Attributes:
+        ambiguous: 恒 True;短名命中多个同名类,用完整 op_id 精确指定后重查。
+        count: 候选数量。
+        candidates: 候选 op_id 列表(排序)。
+    """
+
+    ambiguous: bool
+    count: int
+    candidates: list[str]
 
 
 # —— 传输无关 dataclass（backend 方法返回;MCP 层经对应 *Out.from_backend 转换）——
@@ -771,6 +875,92 @@ class OperationDescOut(_OutBase):
         default_factory=list, description='构造参数 schema(已剔除 self/ctx)')
     debuggable: bool = Field(
         description='所有必填参数均可经 run_operation 直接构造(JSON 可序列化或可 from_dict)')
+
+
+class FlowNodeOut(_OutBase):
+    """节点流转图里的单个节点(describe_operation_flow 返回的 nodes 项)。"""
+
+    cn: str = Field(description='节点名(@operation_node 的 name);边的 from_node / to_node 指它')
+    method: str = Field(description='承载该节点的方法名;同名节点靠它区分')
+    is_start_node: bool = Field(description='是否显式声明的起点(is_start_node=True)')
+    timeout_seconds: float | None = Field(
+        default=None, description='节点超时秒数;null = 未单独设置')
+    node_max_retry_times: int = Field(description='节点最大重试次数')
+    reachable: bool = Field(
+        description='从起点是否可达;False = 没有任何边通到它(漏写 node_from 的典型症状)')
+
+
+class FlowEdgeOut(_OutBase):
+    """节点流转图里的单条边(describe_operation_flow 返回的 edges 项)。"""
+
+    from_node: str | None = Field(
+        default=None,
+        description='边的来源节点名;null = 断名边(node_from 的 from_name 写错,匹配不到任何节点,运行到建图时必报错)')
+    to_node: str = Field(description='边的去向节点名(恒存在:取边注解所在方法自己的节点)')
+    success: bool = Field(
+        description='按节点返回结果分流:True = 节点返回成功时走这条边,False = 返回失败时走')
+    status: str | None = Field(
+        default=None, description='仅当节点返回这个 status 时才走这条边;null = 不按 status 匹配')
+    ignore_status: bool = Field(
+        description='是否兜底边:该方向上其余 status 都没匹配上时的落点(带 status 的边恒为 False)')
+
+
+class FlowDiagnosticOut(_OutBase):
+    """节点流转图的一条静态诊断(describe_operation_flow 返回的 diagnostics 项)。"""
+
+    level: Literal['error', 'warn'] = Field(
+        description='error = 运行时必报错或图不成立(建图时抛异常);warn = 结构可疑但能跑(节点不可达 / 同方向多条兜底边 / 边挂在非节点方法上)')
+    code: str = Field(
+        description='诊断码:missing_node 断名边 / duplicate_node_name 节点重名 / multiple_start 多起点 / no_start 无起点 / unreachable_node 节点不可达 / duplicate_fallback_edge 同方向多条兜底边 / edge_on_non_node 边挂在非节点方法上')
+    message: str = Field(description='人读说明(带具体节点名 / 方法名)')
+
+
+class FlowOut(_OutBase):
+    """单个 operation 的节点流转图(describe_operation_flow 的单命中返回)。"""
+
+    op_id: str = Field(description='定位标识 <module>.<ClassName>(完整形态,可直接再查)')
+    class_name: str = Field(description='类名')
+    module: str = Field(description='定义模块的导入路径,如 zzz_od.operation.map_transport')
+    start_node: str | None = Field(
+        default=None, description='入口节点名;无起点(诊断 error)时 null')
+    node_count: int = Field(description='节点总数')
+    edge_count: int = Field(description='边总数')
+    flow: str = Field(
+        description='文本流转图(主形态,线性、不需渲染):按节点分组,节点按从起点出发的执行序排;'
+                    '每个节点一行头([起点] / [终点] / [不可达] / 入边两条以上列 ←入: 来源),'
+                    '下面缩进列出边 (成功|失败·status=xxx | 兜底·成功|失败)→ 目标;'
+                    '断名边挂在去向节点侧,标 ←✗不存在的来源')
+    mermaid: str | None = Field(
+        default=None, description='mermaid=true 时的 flowchart 源码(渲染交给客户端);默认 null')
+    nodes: list[FlowNodeOut] = Field(
+        default_factory=list, description='节点明细,顺序同文本图')
+    edges: list[FlowEdgeOut] = Field(
+        default_factory=list,
+        description='边明细,顺序与文本图里列边的顺序一致;断名边(来源为 null)统一排在最后')
+    diagnostics: list[FlowDiagnosticOut] = Field(
+        default_factory=list, description='静态诊断;出现 error 级时 flow 仍尽力渲染')
+    notes: list[str] = Field(
+        default_factory=list, description='固定说明(每行一条,随返回带)')
+
+    @classmethod
+    def from_backend(cls, result: FlowResult) -> 'FlowOut':
+        """operation 节点流转图 dataclass → MCP 输出模型(嵌套 dict 由 pydantic 递归校验转换)。"""
+        return cls(**asdict(result))
+
+
+class AmbiguousCandidatesOut(_OutBase):
+    """类名短名多命中时的候选列表(describe_operation_flow 的多命中返回)。"""
+
+    ambiguous: bool = Field(
+        description='恒 True:短名命中多个同名类,用完整 op_id 精确指定后重查')
+    count: int = Field(description='候选数量')
+    candidates: list[str] = Field(
+        default_factory=list, description='候选 op_id 列表(排序)')
+
+    @classmethod
+    def from_backend(cls, result: FlowAmbiguousResult) -> 'AmbiguousCandidatesOut':
+        """短名多命中候选 dataclass → MCP 输出模型(同构 asdict 转换)。"""
+        return cls(**asdict(result))
 
 
 class ApplicationInfoOut(_OutBase):
