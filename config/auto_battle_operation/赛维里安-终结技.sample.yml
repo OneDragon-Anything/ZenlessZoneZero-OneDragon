@@ -1,0 +1,9 @@
+operations:
+  - op_name: "设置状态"
+    state: "自定义-动作不打断"
+    seconds: 5.0
+  - op_name: "按键-终结技"
+    post_delay: 0.1
+    repeat: 50
+  - op_name: "清除状态"
+    state: "自定义-动作不打断"

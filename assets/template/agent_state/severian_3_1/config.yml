@@ -1,0 +1,8 @@
+sub_dir: agent_state
+template_id: severian_3_1
+template_name: 角色状态-赛维里安-流息
+template_shape: rectangle
+auto_mask: true
+point_list:
+- 136, 125
+- 200, 126

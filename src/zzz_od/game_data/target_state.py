@@ -178,6 +178,18 @@ DETECTION_TASKS: List[DetectionTask] = [
                 {"template_name": "target_state/boss_ochre", "threshold": 0.85},
                 clear_on_miss=True,
             ),
+            TargetStateDef(
+                "首领-焚昼余火·法厄同",
+                TargetCheckWay.TEMPLATE_MATCH_MULTI,
+                {"template_name": "target_state/boss_phaethon", "threshold": 0.85},
+                clear_on_miss=True,
+            ),
+            TargetStateDef(
+                "首领-库萨里库",
+                TargetCheckWay.TEMPLATE_MATCH_MULTI,
+                {"template_name": "target_state/boss_kusariku", "threshold": 0.85},
+                clear_on_miss=True,
+            ),
         ],
     ),
 ]

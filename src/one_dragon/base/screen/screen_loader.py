@@ -267,10 +267,9 @@ class ScreenContext:
         """
         extra_file_path = self._extra_screen_file_path_map.get(screen_id)
         if screen_id in self._id_2_screen:
-            del self._id_2_screen[screen_id]
-            self._extra_screen_ids.discard(screen_id)
-            self._extra_screen_file_path_map.pop(screen_id, None)
-
+            # 先删磁盘文件、成功后再动内存记录:顺序反过来时,文件被占用(Windows 上编辑器 /
+            # 资源管理器预览锁住)导致 unlink 抛异常,内存里已没有这条记录,重试会跳过 unlink
+            # 直接重写合并缓存——画面从缓存消失、分档文件却留在磁盘上。
             if extra_file_path is not None:
                 if extra_file_path.exists():
                     extra_file_path.unlink()
@@ -278,6 +277,10 @@ class ScreenContext:
                 file_path = self.get_yml_file_path(screen_id)
                 if file_path.exists():
                     file_path.unlink()
+
+            del self._id_2_screen[screen_id]
+            self._extra_screen_ids.discard(screen_id)
+            self._extra_screen_file_path_map.pop(screen_id, None)
 
         if save and extra_file_path is None:
             self.save(screen_id=screen_id)
