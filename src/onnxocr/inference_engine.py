@@ -69,7 +69,11 @@ def _prepare_coreml_cache_dir(model_path: str) -> Path | None:
         cache_dir = cache_root / f"{prefix}{model_hash}"
         cache_dir.mkdir(parents=True, exist_ok=True)
         for old_dir in cache_root.iterdir():
-            if old_dir != cache_dir and old_dir.is_dir() and old_dir.name.startswith(prefix):
+            if (
+                old_dir != cache_dir
+                and old_dir.is_dir()
+                and old_dir.name.rsplit("_", 1)[0] == onnx_path.stem
+            ):
                 shutil.rmtree(old_dir, ignore_errors=True)
         return cache_dir
     except OSError:
