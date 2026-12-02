@@ -158,6 +158,7 @@ uv run --env-file .env ruff check --fix src/你修改的文件.py
 - server 日志：运行/op 日志 `.log/mcp_server.log`（**启动成功的判定标志 = 尾部出现「Uvicorn running」**，写判活/启动脚本以它为准）；stdout 兜底（启动现场/崩溃）`.log/stdout.log`；GUI 的在 `.log/log.txt`。
 - 更新 screen_info 必须用 MCP 工具（`upsert_screen_area` / `delete_screen_area` 等）。
 - server 同一时间只跑一个运行（单跑道），运行中再发起会被拒绝，重启同样被拒——先查运行状态，必要时 `stop_run` 停掉再重启。
+- server 按单人单实例设计：同一时间只有一个 agent 连接；GUI 与 server 不同时改配置 / 画面档。不为多 agent 并发、GUI 与 server 同时写入做互斥。
 
 ## 7.Skills
 
