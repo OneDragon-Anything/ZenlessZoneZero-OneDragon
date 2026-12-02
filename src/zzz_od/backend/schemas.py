@@ -330,6 +330,77 @@ class ScreenCreateResult:
     screen_name: str
 
 
+@dataclass
+class ScreenDeleteResult:
+    """删除画面结果(传输无关)。
+
+    Attributes:
+        screen_id: 被删除画面的 ID(英文 snake_case,yml 文件名)。
+        screen_name: 被删除画面的画面名(中文,建档匹配键)。
+        removed_area_count: 随画面一并删除的 area 数。
+    """
+
+    screen_id: str
+    screen_name: str
+    removed_area_count: int
+
+
+@dataclass
+class ScreenAreaDetail:
+    """画面单个区域的全量建档字段(``ScreenDetailResult.areas`` 的元素;传输无关)。
+
+    Attributes:
+        area_name: 区域名(同画面内唯一,建档匹配键)。
+        area_type: 区域类型 'text'(文本匹配)/'template'(模板匹配)/'none'(纯定位,无识别特征)。
+        id_mark: 是否画面身份标识;画面识别要求存在可匹配的 id_mark 且全部命中。
+        pc_rect: 区域矩形 ``[x1, y1, x2, y2]``,1080p 游戏坐标。
+        text: 文本区域的固定目标文本;空串 = 动态 OCR 范围(只识别不比对)。
+        lcs_percent: 文本匹配的相似度阈值。
+        template_id: 模板区域的模板 ID。
+        template_sub_dir: 模板区域的模板子目录;空串 = 不在子目录下。
+        template_match_threshold: 模板匹配阈值。
+        color_range: 文本识别前的颜色过滤范围 ``[[下限 r,g,b],[上限 r,g,b]]``;None = 不过滤。
+        goto_list: 交互该区域后可能跳转到的画面名(路由图的边,一跳直达);空列表 = 无跳转边。
+        gamepad_key: 手柄动作名(后台模式下由操作层点击该区域时使用);None = 无。
+    """
+
+    area_name: str
+    area_type: str
+    id_mark: bool
+    pc_rect: list[int]
+    text: str
+    lcs_percent: float
+    template_id: str
+    template_sub_dir: str
+    template_match_threshold: float
+    color_range: list[list[int]] | None
+    goto_list: list[str]
+    gamepad_key: str | None
+
+
+@dataclass
+class ScreenDetailResult:
+    """单个画面档全集(``get_screen_detail`` 返回;传输无关)。
+
+    Attributes:
+        screen_name: 画面名(中文,建档匹配键)。
+        screen_id: 画面 ID(英文 snake_case,分档 yml 文件名)。
+        app_id: 画面归属的应用 id;空串 = 全局画面,非空 = 局部画面(建后不可改)。
+        pc_alt: 本画面 PC 端点击是否需按住 Alt 解锁光标。
+        area_count: 区域总数(等于 areas 的长度)。
+        areas: 全部区域,按建档顺序。
+        goto_neighbors: 路由图上从本画面可达的画面名(排序,含多跳);一跳直达的目标看各区域的 goto_list。
+    """
+
+    screen_name: str
+    screen_id: str
+    app_id: str
+    pc_alt: bool
+    area_count: int
+    areas: list[ScreenAreaDetail]
+    goto_neighbors: list[str]
+
+
 # —— MCP 输出模型（字段描述经 outputSchema 随工具列表对模型可见;字段名与框架
 #    dataclass 同构,转换用 from_backend 一步完成。字段集与 SR 同件已分叉的件
 #    （analyze 家族嵌套件、OperationListOut、PredefinedTeam 系）按本仓字段集自建;
@@ -378,7 +449,7 @@ class ScreenMatchOut(_OutBase):
     """单个画面的匹配结果。"""
 
     screen_name: str = Field(
-        description='画面名，可作为 goto_screen / upsert_screen_area 的定位入参')
+        description='画面名，可作为 goto_screen / get_screen_detail / upsert_screen_area 的定位入参')
     is_precise: bool = Field(
         description='画面身份是否已确认；False 表示仅候选，画面未确认，应读图确认所在画面')
     areas: list[AreaMatchOut] = Field(
@@ -502,7 +573,7 @@ class ScreenNamesOut(_OutBase):
 
     screen_names: list[str] = Field(
         description='画面名全集(排序后)；screen_name 是画面建档的匹配键(中文，须完全一致)，'
-                    '作 goto_screen / upsert_screen_area 的定位入参；'
+                    '作 goto_screen / get_screen_detail / upsert_screen_area 的定位入参；'
                     '全集含还没有 id_mark 的画面，这类画面作 goto_screen 目标会被拒绝并指引先补 id_mark')
 
 
@@ -515,6 +586,75 @@ class ScreenCreateOut(_OutBase):
     @classmethod
     def from_backend(cls, result: ScreenCreateResult) -> 'ScreenCreateOut':
         """框架新建画面结果 dataclass → MCP 输出模型(同构 asdict 转换)。"""
+        return cls(**asdict(result))
+
+
+class ScreenDeleteOut(_OutBase):
+    """删除画面结果(delete_screen 返回)。"""
+
+    screen_id: str = Field(description='被删除画面的 ID(英文 snake_case,分档 yml 文件名)')
+    screen_name: str = Field(description='被删除画面的画面名(建档匹配键)')
+    removed_area_count: int = Field(description='随画面一并删除的 area 数')
+
+    @classmethod
+    def from_backend(cls, result: ScreenDeleteResult) -> 'ScreenDeleteOut':
+        """框架删除画面结果 dataclass → MCP 输出模型(同构 asdict 转换)。"""
+        return cls(**asdict(result))
+
+
+class ScreenAreaDetailOut(_OutBase):
+    """画面单个区域的全量建档字段(get_screen_detail 返回的 areas 元素)。"""
+
+    area_name: str = Field(description='区域名(同画面内唯一,作匹配键)')
+    area_type: str = Field(
+        description="区域类型:'text'(文本匹配)/'template'(模板匹配)/'none'(纯定位,无识别特征)")
+    id_mark: bool = Field(
+        description='是否画面身份标识;画面识别要求存在可匹配的 id_mark 区域且全部命中'
+                    '(analyze_screen 的 is_precise 靠它)')
+    pc_rect: list[int] = Field(
+        description='区域矩形 [x1,y1,x2,y2],1080p 游戏坐标;可原样作 upsert_screen_area 的 pc_rect,'
+                    '中心点可作 click_game 的坐标')
+    text: str = Field(description='文本区域的固定目标文本;空串 = 动态 OCR 范围(只识别不比对)')
+    lcs_percent: float = Field(description='文本匹配的相似度阈值')
+    template_id: str = Field(description='模板区域的模板 ID')
+    template_sub_dir: str = Field(description='模板区域的模板子目录;空串 = 不在子目录下')
+    template_match_threshold: float = Field(description='模板匹配阈值')
+    color_range: list[list[int]] | None = Field(
+        description='文本识别前的颜色过滤范围 [[下限 r,g,b],[上限 r,g,b]];null = 不过滤')
+    goto_list: list[str] = Field(
+        description='交互该区域后可能跳转到的画面名(路由图的边,一跳直达);空列表 = 无跳转边')
+    gamepad_key: str | None = Field(
+        description='手柄动作名(后台模式下由操作层点击该区域时使用);null = 无')
+
+
+class ScreenDetailOut(_OutBase):
+    """画面档全集(get_screen_detail 返回)。"""
+
+    screen_name: str = Field(
+        description='画面名(建档匹配键);可作 goto_screen 的目标(需有可匹配的 id_mark 区域,看 areas 的 id_mark)、'
+                    'get_screen_detail / upsert_screen_area / delete_screen 的定位入参')
+    screen_id: str = Field(description='画面 ID(英文 snake_case,分档 yml 文件名)')
+    app_id: str = Field(
+        description='画面归属的应用 id;空串 = 全局画面,任何运行期都参与画面匹配;'
+                    '非空 = 局部画面,在自带局部画面的应用运行时只在该应用下参与匹配'
+                    '(没有应用运行 / 运行中的应用自己没有局部画面 / 没有任何全局画面时照常参与);'
+                    '建后不可改,填错只能 delete_screen 后用 create_screen 重建')
+    pc_alt: bool = Field(
+        description='本画面 PC 端点击是否需按住 Alt 解锁光标;为 True 时 click_game 要带 pc_alt=True')
+    area_count: int = Field(description='区域总数(等于 areas 的长度)')
+    areas: list[ScreenAreaDetailOut] = Field(
+        description='全部区域,按建档顺序;area_name 作 upsert_screen_area / delete_screen_area 的定位入参')
+    goto_neighbors: list[str] = Field(
+        description='路由图上从本画面可达的画面名(排序,含多跳);可直接作 goto_screen 的目标;'
+                    '一跳直达的目标看各区域的 goto_list')
+
+    @classmethod
+    def from_backend(cls, result: ScreenDetailResult) -> 'ScreenDetailOut':
+        """框架画面档全集 dataclass → MCP 输出模型。
+
+        dataclass 字段与 Out 模型同构同名，asdict 展开后由 pydantic 递归校验
+        完成嵌套转换；字段集漂移（增删未同步）由 ``extra='forbid'`` 在转换处报错拦截。
+        """
         return cls(**asdict(result))
 
 

@@ -61,6 +61,8 @@ from zzz_od.backend.schemas import (
     RunStatusOut,
     RunStopOut,
     ScreenCreateOut,
+    ScreenDeleteOut,
+    ScreenDetailOut,
     ScreenNamesOut,
     WindowStatusOut,
 )
@@ -186,7 +188,7 @@ def create_mcp_server(backend: ZzzBackendContext, name: str = "zzz_od") -> MCPSe
         pc_rect: Annotated[list[int], Field(description="area 矩形 [x1,y1,x2,y2],1080p 游戏坐标;模板 bbox 建议每边 +10px")],
         area_type: Annotated[
             Literal['none', 'text', 'template'] | None,
-            Field(description="区域类型；None 表示按旧字段安全推断"),
+            Field(description="区域类型；None 表示按本次传入的文本与模板推断(有文本 = text,有模板 = template,都没有 = none),不沿用该区域既有的类型;显式值优先于推断,与 text / template_id 矛盾时报错"),
         ] = None,
         text: str = '',
         lcs_percent: float = 0.5,
@@ -201,10 +203,15 @@ def create_mcp_server(backend: ZzzBackendContext, name: str = "zzz_od") -> MCPSe
         """按 area_name 在指定 screen 插入或更新一个 area(写 yml + reload,下次 analyze_screen 即生效)。
         操作类(改画面建档,不碰游戏运行时),无需游戏在线。
 
-        area_name 存在则整体更新,不存在则追加。area_type 支持 none、text、template；
+        area_name 已存在则整体更新,不存在则追加。整体更新不读旧区域的任何字段:本次没传的字段回到缺省值
+        (文本 / 模板 / goto_list 清空、id_mark 变 False、颜色过滤 / 手柄键变 None、区域类型重新推断等),
+        不会沿用旧值;改既有区域前先用 get_screen_detail 读回它的全部字段,不动的字段原样带回。
+        area_type 支持 none、text、template；
         text 可不填写固定目标，用作动态 OCR 范围，color_range 仅用于文本识别前的颜色过滤。
         pc_alt 是画面级属性(create_screen 设置),area 不单设。
-        校验:screen 存在、area_name 非空、pc_rect 合法、模板引用存在(template_id 非空时)、
+        校验:screen 存在、area_name 非空、pc_rect 合法、
+        area_type 与 text / template_id 矛盾时报错(如 none 带 text——字段按类型落盘,矛盾组合的字段会丢)、
+        模板引用存在(template_id 非空时)、
         id_mark 只能用于可自行匹配的文本或模板区域、goto_list 目标画面存在。
         """
         return AreaMutationOut.from_backend(backend.upsert_screen_area(
@@ -232,16 +239,33 @@ def create_mcp_server(backend: ZzzBackendContext, name: str = "zzz_od") -> MCPSe
         """
         return AreaMutationOut.from_backend(backend.delete_screen_area(screen_name, area_name))
 
+    @mcp.tool(annotations=ToolAnnotations(destructive_hint=True, title="删除画面"))  # 操作类+不可逆:删整个 screen_info
+    def delete_screen(
+        screen_name: Annotated[str, Field(description="要删除的画面名,与画面建档的 screen_name 完全一致(中文);全量名单用 list_screen_names 查")],
+    ) -> ScreenDeleteOut:
+        """删除整个画面(含全部 area;删分档 yml + 重写合并缓存 + reload)。操作类(改画面建档),不可逆,无需游戏在线。
+
+        被其他画面的跳转边(goto_list)指向时会拒绝并列出引用方(画面名.区域名):留着坏边,那些画面往后做
+        画面识别会直接报错。处置:先用 get_screen_detail 读回这些 area 的全部字段,再用 upsert_screen_area
+        整体改写它们的 goto_list,改完再来删除;
+        删之前可用 get_screen_detail 看清将删除的全部区域。
+        只删画面档本身:不动区域引用的模板图片,也不检查代码里对该画面名的引用,需要时自行清理。
+        拿不准 server 内存里的画面表与磁盘是否一致时(例如刚在 GUI 画面管理页改过档),先重启 server 再删
+        (本工具按 server 内存里的画面表判断引用方、重写合并缓存)。
+        只想删画面里的一个区域用 ``delete_screen_area``。
+        """
+        return ScreenDeleteOut.from_backend(backend.delete_screen(screen_name))
+
     @mcp.tool(annotations=ToolAnnotations(title="新建画面"))  # 操作类:建新 screen_info(写 yml + reload)
     def create_screen(
         screen_id: Annotated[str, Field(description="画面 ID,英文 snake_case(只允许英文、数字、下划线,且以英文或数字开头),作 yml 文件名")],
         screen_name: Annotated[str, Field(description="画面名(中文),作 analyze_screen / goto_screen 的匹配键,须唯一")],
-        app_id: Annotated[str | None, Field(description="所属应用 id(与画面所属应用的 APP_ID 一致,如 lost_void);留空 = 全局画面,任何运行期都参与画面匹配,导航骨架类画面留空;填应用 id = 局部画面,在自带局部画面的应用运行时只在该应用下参与匹配(没有应用运行 / 运行中的应用自己没有局部画面 / 没有任何全局画面时照常参与),只属于单一玩法的画面填;建后不可改")] = None,
+        app_id: Annotated[str | None, Field(description="所属应用 id(与画面所属应用的 APP_ID 一致,如 lost_void);留空 = 全局画面,任何运行期都参与画面匹配,导航骨架类画面留空;填应用 id = 局部画面,在自带局部画面的应用运行时只在该应用下参与匹配(没有应用运行 / 运行中的应用自己没有局部画面 / 没有任何全局画面时照常参与),只属于单一玩法的画面填;建后不可改,填错只能用 delete_screen 删除后重建")] = None,
         pc_alt: Annotated[bool, Field(description="本画面 PC 端点击是否需按住 Alt 解锁光标；锁光标的画面(如大世界类画面)填 True，其余填 False")] = False,
     ) -> ScreenCreateOut:
         """创建一个新画面(空 area_list;写 yml + reload)。操作类(改画面建档),无需游戏在线。
 
-        创建后用 ``upsert_screen_area`` 加 area。MCP 侧没有修改画面级属性或删除画面的工具。
+        创建后用 ``upsert_screen_area`` 加 area。MCP 侧没有修改画面级属性的工具。
         """
         return ScreenCreateOut.from_backend(backend.create_screen(screen_id, screen_name, app_id, pc_alt))
 
@@ -252,6 +276,17 @@ def create_mcp_server(backend: ZzzBackendContext, name: str = "zzz_od") -> MCPSe
         供 ``goto_screen`` 选导航目标与填 goto_list 时查全量。
         """
         return ScreenNamesOut(screen_names=backend.list_screen_names())
+
+    @mcp.tool(annotations=ToolAnnotations(read_only_hint=True, title="读取画面档全集"))
+    def get_screen_detail(
+        screen_name: Annotated[str, Field(description="画面名,与画面建档的 screen_name 完全一致(中文);全量名单用 list_screen_names 查")],
+    ) -> ScreenDetailOut:
+        """读取单个画面档全集:画面级属性 + 全部 area(含 goto_list)+ 路由图可达画面。观察类(只读,不改任何状态),无需游戏在线。
+
+        analyze_screen 只回当前帧命中的区域;本工具回建档全集——核对画面建档、查「从这里能 goto 到哪」、
+        看候选画面的 id_mark 配置用。
+        """
+        return ScreenDetailOut.from_backend(backend.get_screen_detail(screen_name))
 
     @mcp.tool(annotations=ToolAnnotations(title="按路由导航画面"))  # 操作类:实际点击游戏
     def goto_screen(
@@ -266,7 +301,7 @@ def create_mcp_server(backend: ZzzBackendContext, name: str = "zzz_od") -> MCPSe
         跳转边如实记录(含不可逆 / 消耗类出口),本工具不做安全过滤,路径安全由调用方负责。
         一条龙 / 应用运行中勿调用:本工具不走运行槽、连点可达 max_steps 次,会与运行互相
         抢点击 / 截图(与 ``click_game`` 手动族同口径)。导航进行中不要调用写档工具
-        (``create_screen`` / ``upsert_screen_area`` / ``delete_screen_area``):写档后的画面
+        (``create_screen`` / ``upsert_screen_area`` / ``delete_screen_area`` / ``delete_screen``):写档后的画面
         重载会重建路由表,导航循环可能读到重载中的数据、误报「无路径」。
 
         多跳导航用本 tool;单步点击用 ``click_game``。
