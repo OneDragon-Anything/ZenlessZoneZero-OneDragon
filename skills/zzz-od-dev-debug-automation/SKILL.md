@@ -11,7 +11,7 @@ description: 排查运行中的自动化 bug(用户反馈某玩法跑失败/卡�
 
 排查"用户反馈某次跑失败"前,先确认日志是哪个进程的(两者文件不同,看错就什么都找不到):
 - **GUI / 一条龙调度器**(用户日常自动跑):项目根 `.log/log.txt`(TimedRotating,按天轮转成 `log.txt.YYYY-MM-DD`)。
-- **MCP server**(daemon 拉起,给 `mcp__zzz_od__*` 用):`.debug/zzz_od_mcp/main_server.log`。
+- **MCP server**(脚本 `tools/mcp/start_mcp_server.ps1` 或开机自启拉起,给 `mcp__zzz_od__*` 用):`.debug/zzz_od_mcp/main_server.log`。
 
 用户反馈的运行失败几乎都在前者;MCP 工具调用本身的问题才看后者。
 

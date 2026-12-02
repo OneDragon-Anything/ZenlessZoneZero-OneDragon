@@ -1,6 +1,6 @@
 # 服务入口
 
-> `ZzzBackendContext` 的进程入口：装配 backend + MCP / HTTP 适配器，uvicorn 运行。本地 headless 入口见下；远程 SSH daemon（管本入口启停）见 [remote-ssh.md](remote-ssh.md)。
+> `ZzzBackendContext` 的进程入口：装配 backend + MCP / HTTP 适配器，uvicorn 运行。本地 headless 入口见下；远程 SSH 场景的历史方案（daemon，已退役）见 [remote-ssh.md](remote-ssh.md)。
 
 ## 命令行运行
 
@@ -22,6 +22,17 @@ uv run python -m zzz_od.backend.entry.server --host 127.0.0.1 --port 23001
 4. 注册 MCP `/mcp` 和 HTTP 路由（`/health`、`/game/*`，含应用运行与自定义 op 端点，详见路由总览）。
 5. `uvicorn.serve` 监听本机端口。
 6. 关闭时调用 `backend.shutdown()`。
+
+## 脚本启动 / 重启
+
+`.\tools\mcp\start_mcp_server.ps1` 是本地启动 / 重启的首选入口，行为：
+
+1. **并发单飞锁**：同一时刻只允许一个脚本实例走「清理 + 启动」全流程，防止两会话同时启动造成双实例。
+2. **预检清理**：发现旧 server 进程（命令行含 `zzz_od.backend.entry.server`，只匹配本项目、不影响 SR 侧）→ 全部停止，等端口释放；15 秒未释放中止启动。
+3. **分离启动**：server 挂独立进程树（隐藏窗口），stdout/stderr 重定向 `.debug/zzz_od_mcp/main_server.log`，脚本发出即退出。
+4. **就绪等待**：轮询日志出「Uvicorn running」即就绪（冷启动 30~60 秒，上限 90 秒）；`-NoWait` 跳过等待。退出码：0 就绪 / 1 清理失败 / 2 就绪等待超时。
+
+⚠️ 重启会杀死运行中的 op——重启前先经 MCP `get_run_status` 确认无运行中 run。
 
 ## 路由总览
 
@@ -63,9 +74,9 @@ GUI 的「开发工具 -> MCP 服务」页面提供本机 server 管理：
 
 ## 开机自启
 
-`.\tools\mcp\create_mcp_server_startup_shortcut.ps1` —— 在 Startup 文件夹建主 server 快捷方式，登录后自动起主 server（23001），在登录态（Session 1）直接起、不经 daemon。卸载即删该 `.lnk`。与[远程 SSH daemon 自启](remote-ssh.md#开机自启)互相独立、可共存：daemon 仍能按进程命令行发现并管理这样启动的主 server（`status` / `stop` / `restart`）。
+`.\tools\mcp\create_mcp_server_startup_shortcut.ps1` —— 在 Startup 文件夹建主 server 快捷方式（`ZZZ OD MCP Server.lnk`），登录后在登录态（Session 1）自动调 `tools\mcp\start_mcp_server.ps1` 起主 server（23001）。卸载即删该 `.lnk`。
 
-自启调用的 `tools\mcp\start_mcp_server.ps1` 把日志重定向到同一个 `.debug/zzz_od_mcp/main_server.log`（与 GUI / daemon `start` 一致）。
+自启与手动跑的是同一个脚本，日志重定向到同一个 `.debug/zzz_od_mcp/main_server.log`（与 GUI 一致）。
 
 ## `.env`
 
@@ -84,7 +95,7 @@ GUI 的「开发工具 -> MCP 服务」页面提供本机 server 管理：
 
 ## 远程 SSH
 
-远程 SSH 场景由 daemon 管 server 启停，详见 [remote-ssh.md](remote-ssh.md)。
+历史上的远程 SSH daemon 方案已退役（daemon 不再管 server 启停），远程场景改为 SSH 登录游戏本机后直接跑 `tools\mcp\start_mcp_server.ps1`；退役说明与原设计见 [remote-ssh.md](remote-ssh.md)。
 
 ## 相关文档
 

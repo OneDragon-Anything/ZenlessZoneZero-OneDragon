@@ -90,13 +90,13 @@ def render_dev_validate_op_guide() -> str:
     """生成开发者 op 实操验证指南(dev 模式;走 tool,不做 prompt)。"""
     return """验证一个 operation(如战斗 op)的实操流程:
 
-1. 经 daemon 启动 MCP server(必须在交互桌面会话,否则输入注入失败)→ 客户端 /mcp 重连。
+1. 经 tools/mcp/start_mcp_server.ps1 启动 MCP server(必须在交互桌面会话,否则输入注入失败)→ 客户端 /mcp 重连。
 2. 导航到目标画面(大世界 → 对应入口),用 analyze_screen 确认到达。
 3. list_operations / describe_operation 确认 op_id 与参数。
 4. run_operation(op_id=..., args=..., block=True) 跑;跑完看返回 status。
 5. 战斗 op 边界:op 只到「判断战斗结束返回 status」,结束后操作(领奖/撤退/进下一层)交外层 —— op 返回后看 status 决定下一步,别以为跑完就全完事。
 6. 验证:op 返回后 analyze_screen / 视觉看画面是否符合预期;失败查 log(.debug/zzz_od_mcp/main_server.log)看节点流转卡哪。
-7. 改了 op 代码 → 经 daemon 重启 server(清 Python import 缓存)+ 重连,否则跑的是旧代码。"""
+7. 改了 op 代码 → 经 tools/mcp/start_mcp_server.ps1 重启 server(脚本自带旧进程清理;清 Python import 缓存)+ 重连,否则跑的是旧代码。"""
 
 
 def list_prompt_guides() -> list[dict[str, str]]:

@@ -96,7 +96,7 @@ def click_game(
 - [ ] **同步 `mcp.md` 工具表**(签名 / 参数 / 返回 / tool 总数)—— 文档与实现脱节是最高频坑;
 - [ ] HTTP 对称能力是否也要补(两个适配器消费者都用 → 放 backend 共享,见 design P11);
 - [ ] 测试(`zzz-od-test/test/zzz_od/backend/`)断言对齐新返回;
-- [ ] `ruff check` 改动文件 + 经 daemon 重启 server 验证 tool 注册。
+- [ ] `ruff check` 改动文件 + 经 `tools/mcp/start_mcp_server.ps1` 重启 server 验证 tool 注册。
 
 ## 相关
 

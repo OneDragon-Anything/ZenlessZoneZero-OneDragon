@@ -12,9 +12,10 @@ deploy/dist/
 recording.jsonl
 QWEN.md
 GEMINI.md
-CLAUDE.local.md
+AGENTS.local.md
 .lingma/
 .qwen/
+.zcode/
 .claude/*
 .pai/
 !.claude/CLAUDE.md
@@ -68,6 +69,7 @@ config/temp/
 *.exe
 
 # 用户运行时产生的文件
+.dsh/
 .log/
 .install/
 .temp_clone/

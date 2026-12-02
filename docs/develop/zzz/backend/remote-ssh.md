@@ -1,4 +1,6 @@
-# 远程 SSH daemon
+# 远程 SSH daemon（已退役）
+
+> ⚠️ **daemon 已退役（2026-11-26）**：`mcp__zzz_od_daemon__*` 工具面、Startup 自启快捷方式均已移除，`tools/mcp/daemon/` 代码保留仅作历史参考。当前远程场景：SSH 登录游戏本机后，在**游戏本机的交互式桌面会话（Session 1）**里跑 `tools\mcp\start_mcp_server.ps1` 启停主 server（脚本自带预检清理 + 单飞锁 + 就绪等待，见 [entry.md](entry.md)「脚本启动 / 重启」），MCP 客户端直接挂主 server `http://127.0.0.1:23001/mcp`。以下为原设计，仅作历史参考。
 
 > 让远程 SSH 会话也能用上 backend 主 server(23001)。daemon 常驻游戏本机 Session 1、**只管主 server 启停**;**操作游戏的是主 server**(game tool 在主 server)。远程 MCP 客户端挂 daemon 启停主 server、再连主 server 调 game tool。本地场景直接挂主 server([mcp.md](mcp.md)),不需要 daemon。
 

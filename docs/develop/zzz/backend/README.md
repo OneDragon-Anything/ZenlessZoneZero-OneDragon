@@ -68,7 +68,7 @@ GUI 启动：打开「开发工具 -> MCP 服务」，使用同一条入口命�
 | [mcp.md](mcp.md) | MCP 适配器（tool、传输、注册） |
 | [http.md](http.md) | HTTP `/game/*` 适配器 |
 | [entry.md](entry.md) | 服务入口、运行方式 |
-| [remote-ssh.md](remote-ssh.md) | 远程 SSH daemon（Session 1 常驻，管主 server 启停） |
+| [remote-ssh.md](remote-ssh.md) | 远程 SSH daemon（**已退役**，历史方案存档） |
 
 > 各文档末尾有「路线图（尚未实现）」段落，列 run-as-service / 事件桥 / 多实例 / GUI 收敛等待办。
 

@@ -13,7 +13,7 @@
 3. **主动建模图标按钮(用户点 2)**:文字按钮 OCR 覆盖;图形 / 图标按钮 OCR 看不见(实测「打开游戏」右下 4 圆圈按钮,OCR 只零碎识出一个 `C`)。判据:图形按钮 → 传统 CV(HoughCircles / 轮廓圆度)定位 → `TemplateInfo` 裁模板 → `upsert_screen_area` 入 screen_info → analyze 回验。把「OCR 盲区」也建上模型。
 4. **MCP 直调、CRUD > 手编(踩坑固化)**:
    - 早期写过 `streamablehttp` 客户端脚本调 server,其实 `mcp__zzz_od__*` 工具一开始就在工具列表里 → 固化「先直调」。
-   - 改名模板时手编了 `enter_game.yml` + 重命名目录,漏了 `_od_merged.yml` 合并缓存 → daemon 按旧缓存加载报「未找到模板」。根因:只有 `save_screen` 同步合并缓存。→ 固化「area 改动走 CRUD 工具」。
+   - 改名模板时手编了 `enter_game.yml` + 重命名目录,漏了 `_od_merged.yml` 合并缓存 → server 按旧缓存加载报「未找到模板」。根因:只有 `save_screen` 同步合并缓存。→ 固化「area 改动走 CRUD 工具」。
 5. **识别快照三段式(匹配画面 + 匹配 area + 全量 OCR)**:匹配 area 看识别器认出啥(含 template_id);全量 OCR 是权威文本源(area 维护的文字可能不全 —— 实测「同意隐私政策」area 文字残缺)→ 两边都留,重叠正常,不去重。
 
 ## 落点
