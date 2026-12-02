@@ -54,13 +54,7 @@ async def handle_game_run_one_dragon(backend: ZzzBackendContext, request: Reques
     except BackendNotReadyError as e:
         return _err(str(e))
     if not ok:
-        st = backend.query_status()
-        return JSONResponse({
-            'started': False,
-            'error': '已有运行在进行中',
-            'source': st.source,
-            'hint': '先 /game/status 查状态,或 /game/stop 停止',
-        })
+        return JSONResponse(backend.run_refusal_response('先 /game/status 查状态,或 /game/stop 停止'))
     if not block:
         # 非阻塞模式只返回启动摘要；运行详情统一由 /game/status 查询。
         st = backend.query_status()
@@ -95,13 +89,7 @@ async def handle_game_run_standalone(backend: ZzzBackendContext, request: Reques
     except BackendNotReadyError as e:
         return _err(str(e))
     if not ok:
-        st = backend.query_status()
-        return JSONResponse({
-            'started': False,
-            'error': '已有运行在进行中',
-            'source': st.source,
-            'hint': '先 /game/status 查状态,或 /game/stop 停止',
-        })
+        return JSONResponse(backend.run_refusal_response('先 /game/status 查状态,或 /game/stop 停止'))
     if not block:
         # 非阻塞模式只返回启动摘要；运行详情统一由 /game/status 查询。
         st = backend.query_status()
@@ -180,20 +168,16 @@ async def handle_game_run_operation(
         err = operation_registry.validate_args(cls, args or {})
         if err:
             return JSONResponse({'started': False, 'error': err})
-        # 闭包 bake args(与 MCP 侧一致:槽只认 op_factory(ctx) → Operation)
+        # 闭包 bake args(槽只认 op_factory(ctx) → Operation)。与 MCP 侧差异:
+        # HTTP 不做 @dataclass+from_dict 反序列化,coercible 参数以 dict 原样进 op
+        # 构造(SR 同件同形)——需要反序列化走 MCP run_operation
         def op_factory(ctx):  # noqa: ANN202 闭包签名固定 Callable[[ZContext], Operation]
             return cls(ctx, **(args or {}))
         ok, future = backend.run_slot._start('http', op_factory=op_factory, display_name=op_id)
     except Exception as e:  # noqa: BLE001 resolve/validate/_start 异常兜底
         return JSONResponse({'started': False, 'error': str(e)})
     if not ok:
-        st = backend.query_status()
-        return JSONResponse({
-            'started': False,
-            'error': '已有运行在进行中',
-            'source': st.source,
-            'hint': '先 /game/status 查状态,或 /game/stop 停止',
-        })
+        return JSONResponse(backend.run_refusal_response('先 /game/status 查状态,或 /game/stop 停止'))
     if not block:
         st = backend.query_status()
         return JSONResponse({

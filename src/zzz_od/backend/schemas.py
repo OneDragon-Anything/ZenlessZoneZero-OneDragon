@@ -1,4 +1,7 @@
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field
 
 from one_dragon.base.screen.screen_match import ScreenMatch
 
@@ -24,24 +27,20 @@ class OcrText:
 
 @dataclass
 class AnalyzeScreenResult:
-    """分析游戏画面结果(截图 + OCR + 画面匹配)。
+    """分析游戏画面结果(纯识别数据;失败经异常通道上报,不占返回结构)。
 
     Attributes:
-        success: 是否成功截图并完成分析。
         ocr_texts: 全图原始 OCR 文本列表(含未归类到任何 area 的散落文本)。
-        error: 失败时的错误描述。
         screens: 画面匹配结果(精准命中=[1 个 is_precise=True];否则 top_n 个
             is_precise=False 候选)。决策优先看 screens;需看散落文本再看 ocr_texts。
         screenshot_path: 本次 analyze 新存的截图绝对路径;实时+save_image=True 时有值,
             其余 None。**有值 ⟺ 这次实时模式新存了张图**(离线模式不存)。
-        vision_hint: 能力边界提示(仅 ``success=True`` 时填):提醒本结果仅含 OCR 文字 +
+        vision_hint: 能力边界提示(成功返回恒带):提醒本结果仅含 OCR 文字 +
             模板匹配命中项,是画面的部分识别,不等同完整视觉理解;需要全面判断画面时配合
-            视觉工具 / 多模态再看。失败(截图 / 分析失败)时为 None。
+            视觉工具 / 多模态再看。
     """
 
-    success: bool
     ocr_texts: list[OcrText]
-    error: str | None = None
     screens: list[ScreenMatch] = field(default_factory=list)
     screenshot_path: str | None = None
     vision_hint: str | None = None
@@ -220,3 +219,435 @@ class OperationListResult:
 
     operations: list[OperationInfo] = field(default_factory=list)
     failures: list[str] = field(default_factory=list)
+
+
+# —— 传输无关 dataclass（backend 方法返回;MCP 层经对应 *Out.from_backend 转换）——
+
+
+@dataclass
+class AreaMutationResult:
+    """画面 area 变更结果(传输无关)。
+
+    Attributes:
+        screen_name: 目标画面名(中文,建档匹配键)。
+        area_name: 本次变更的 area 名(同画面内唯一)。
+        action: 实际发生的动作 inserted(新增)/updated(整体更新)/deleted(删除)。
+        area_count: 变更后该画面的 area 总数。
+    """
+
+    screen_name: str
+    area_name: str
+    action: str
+    area_count: int
+
+
+@dataclass
+class InputTextResult:
+    """文本输入结果(传输无关)。
+
+    Attributes:
+        method: 实际输入方式 'clipboard'(剪贴板粘贴)/'keyboard'(逐键);
+            use_clipboard=None 时由 game_config.type_input_way 决定。
+        masked_text: 实际输入文本的脱敏回显;密码类已打码。
+    """
+
+    method: str
+    masked_text: str
+
+
+@dataclass
+class RunStartResult:
+    """运行受理结果(block=False 立即返回,传输无关)。
+
+    Attributes:
+        app: 本次运行的展示名(应用/op 中文名)。
+        started_at: 受理时间 ISO 时间戳(可作 tail 日志锚点)。
+    """
+
+    app: str | None = None
+    started_at: str | None = None
+
+
+@dataclass
+class RunFinishResult:
+    """运行终态摘要(block=True 阻塞到结束返回,传输无关)。
+
+    Attributes:
+        success: 运行是否成功。
+        status: 终态描述(成功描述 / 失败原因 / 人工结束)。
+        data: op 结果数据(OperationResult.data 为 Any,节点编排内部传值
+            偶随顶层 op 透出;非读数接口);无数据为 None。
+    """
+
+    success: bool
+    status: str
+    data: Any = None
+
+
+@dataclass
+class RunStopResult:
+    """停止信号结果(传输无关)。
+
+    Attributes:
+        stopped: 是否发出了停止信号;False=当前无运行(幂等正常结果,目标态已成立)。
+        source: 被停运行的触发方;无运行时 None。
+    """
+
+    stopped: bool
+    source: str | None = None
+
+
+# —— MCP 输出模型（字段描述经 outputSchema 随工具列表对模型可见;字段名与框架
+#    dataclass 同构,转换用 from_backend 一步完成。字段集与 SR 同件已分叉的件
+#    （analyze 家族嵌套件、OperationListOut、PredefinedTeam 系）按本仓字段集自建;
+#    其余同件字段描述对照 SR 终态蓝本,SR 专属行为 / 独有工具名的句子按本仓实际改写）——
+
+
+class _OutBase(BaseModel):
+    """``*Out`` 输出模型公共基类：``extra='forbid'`` 锁 dataclass ↔ Out 字段集漂移。
+
+    from_backend / model_validate 的载荷键与 Out 字段集必须精确一致——pydantic
+    默认忽略多余入参，backend dataclass 增了字段而 Out 没跟时会**静默丢弃**
+    （冒烟测试锁不住这个方向）；forbid 让漂移在转换处立即报错。
+    """
+
+    model_config = ConfigDict(extra='forbid')
+
+
+class OcrTextOut(_OutBase):
+    """散落 OCR 文字（未确认的裸文字，不带建档语义）。"""
+
+    text: str = Field(description='识别出的文本内容')
+    x: int = Field(description='文本框左上角横坐标（像素）')
+    y: int = Field(description='文本框左上角纵坐标（像素）')
+    width: int = Field(description='文本框宽度（像素）')
+    height: int = Field(description='文本框高度（像素）')
+
+
+class AreaMatchOut(_OutBase):
+    """单个区域的命中详情（实测结果）。"""
+
+    area_name: str = Field(description='区域名，确认过的游戏语义，见名知义')
+    area_type: str = Field(description="区域类型：'text'(文本匹配)/'template'(模板匹配)")
+    x: int = Field(
+        description='命中框左上角横坐标，1080p 游戏空间'
+                    '（唯一例外：离线传入非 1080p 图片时是该图像素空间）')
+    y: int = Field(description='命中框左上角纵坐标（坐标系同 x）')
+    width: int = Field(description='命中框宽度（像素）')
+    height: int = Field(description='命中框高度（像素）')
+    text: str | None = Field(
+        default=None, description='文本区域实际识别到的文字；模板区域为 null')
+    confidence: float | None = Field(
+        default=None, description='匹配置信度（文本=OCR 得分，模板=匹配度）')
+
+
+class ScreenMatchOut(_OutBase):
+    """单个画面的匹配结果。"""
+
+    screen_name: str = Field(
+        description='画面名，可作为 upsert_screen_area 的定位入参')
+    is_precise: bool = Field(
+        description='画面身份是否已确认；False 表示仅候选，画面未确认，应读图确认所在画面')
+    areas: list[AreaMatchOut] = Field(
+        default_factory=list, description='本次命中的区域详情')
+
+
+class AnalyzeScreenOut(_OutBase):
+    """analyze_screen 的返回结构（纯识别数据；失败经错误通道上报，不占本结构）。"""
+
+    screens: list[ScreenMatchOut] = Field(
+        default_factory=list,
+        description='画面匹配结果；精准命中时为 1 个 is_precise=True，否则为若干候选')
+    ocr_texts: list[OcrTextOut] = Field(
+        default_factory=list, description='未确认的裸文字（未归类到任何 area 的 OCR 文本）')
+    screenshot_path: str | None = Field(
+        default=None, description='本次识别落盘的截图路径（save_image=True 时有值），供读图复用')
+    vision_hint: str | None = Field(
+        default=None,
+        description='能力边界提示：本结果仅含 OCR 文字与模板匹配命中项，是画面的部分识别，'
+                    '不等同于完整视觉理解；需要全面判断画面时配合视觉工具 / 多模态再看')
+
+    @classmethod
+    def from_backend(cls, result: AnalyzeScreenResult) -> 'AnalyzeScreenOut':
+        """框架识别结果 dataclass → MCP 输出模型。
+
+        dataclass 字段与 Out 模型同构同名，asdict 展开后由 pydantic 递归校验
+        完成嵌套转换；字段集漂移（增删未同步）由 ``extra='forbid'`` 在转换处报错拦截。
+        """
+        return cls(**asdict(result))
+
+
+class WindowStatusOut(_OutBase):
+    """游戏窗口状态。"""
+
+    win_title: str | None = Field(
+        default=None,
+        description='controller 缓存的预期窗口标题(来自配置)，游戏未启动时也可能非 None；'
+                    '勿据本字段判断窗口是否存在')
+    is_win_valid: bool = Field(
+        description='窗口句柄是否有效；判断游戏是否在跑/窗口是否存在看本字段')
+    is_win_active: bool = Field(description='窗口当前是否处于激活状态')
+    is_win_scale: bool = Field(
+        description='窗口是否处于非标准尺寸(客户区 ≠ 1920×1080)；截图仍会归一到标准分辨率')
+    x: int | None = Field(default=None, description='窗口左上角横坐标；不可用时为 null')
+    y: int | None = Field(default=None, description='窗口左上角纵坐标；不可用时为 null')
+    width: int | None = Field(default=None, description='窗口客户区宽度；不可用时为 null')
+    height: int | None = Field(default=None, description='窗口客户区高度；不可用时为 null')
+
+    @classmethod
+    def from_backend(cls, result: WindowStatus) -> 'WindowStatusOut':
+        """框架窗口状态 dataclass → MCP 输出模型(同构 asdict 转换)。"""
+        return cls(**asdict(result))
+
+
+class RunStatusOut(_OutBase):
+    """运行状态查询结果(get_run_status 返回)。"""
+
+    state: str = Field(
+        description='idle(无运行)/running(运行中,含 stop 后退出中的间隙)/'
+                    'success/failed/stopped(终态,固化)')
+    source: str | None = Field(
+        default=None, description='触发方 "mcp"/"http"；终态后保留,反映最近一次来源')
+    app: str | None = Field(
+        default=None, description='operation 类名；终态后保留(上次跑的什么)')
+    started_at: str | None = Field(
+        default=None, description='ISO 时间戳,可作 tail 日志锚点；不可用时为 null')
+    duration_seconds: float | None = Field(
+        default=None, description='截至查询时的耗时(秒)；不可用时为 null')
+    current_node: str | None = Field(
+        default=None, description='运行中当前节点名；终态为 null')
+    retry_count: int | None = Field(
+        default=None, description='运行中当前节点重试次数；终态为 null')
+    last_status: str | None = Field(
+        default=None, description='仅终态有值:成功描述 / 失败原因 / 人工结束（手动停止）；运行中为 null')
+    failed_node: str | None = Field(
+        default=None, description='仅 failed:失败停在哪一步(排障锚点)；否则为 null')
+
+    @classmethod
+    def from_backend(cls, result: RunStatusResult) -> 'RunStatusOut':
+        """框架运行状态 dataclass → MCP 输出模型(同构 asdict 转换)。"""
+        return cls(**asdict(result))
+
+
+class AreaMutationOut(_OutBase):
+    """画面区域变更结果(upsert/delete_screen_area 返回)。"""
+
+    screen_name: str = Field(description='目标画面名')
+    area_name: str = Field(description='本次变更的 area 名(同画面内唯一,作匹配键)')
+    action: str = Field(
+        description="实际发生的动作:'inserted'(新增)/'updated'(整体更新,已存在时全字段覆盖)/'deleted'(删除)")
+    area_count: int = Field(description='变更后该画面的 area 总数')
+
+    @classmethod
+    def from_backend(cls, result: AreaMutationResult) -> 'AreaMutationOut':
+        """框架 area 变更结果 dataclass → MCP 输出模型(同构 asdict 转换)。"""
+        return cls(**asdict(result))
+
+
+class InputTextOut(_OutBase):
+    """文本输入结果(input_text 返回)。"""
+
+    method: str = Field(
+        description="实际输入方式:'clipboard'(剪贴板粘贴,支持中文/特殊字符)/"
+                    "'keyboard'(逐键);use_clipboard=None 时跟随 game_config.type_input_way")
+    masked_text: str = Field(
+        description='实际输入文本的脱敏回显(密码类已打码)')
+
+    @classmethod
+    def from_backend(cls, result: InputTextResult) -> 'InputTextOut':
+        """框架输入结果 dataclass → MCP 输出模型(同构 asdict 转换)。"""
+        return cls(**asdict(result))
+
+
+class RunStartOut(_OutBase):
+    """运行受理结果(run_* 工具 block=False 立即返回;进度用 get_run_status 轮询)。"""
+
+    app: str | None = Field(
+        default=None, description='本次运行的展示名(应用/op 中文名);受理瞬间后台线程可能尚未回填,为 null')
+    started_at: str | None = Field(
+        default=None, description='受理时间 ISO 时间戳;可作 tail 日志锚点')
+
+    @classmethod
+    def from_backend(cls, result: RunStartResult) -> 'RunStartOut':
+        """框架受理结果 dataclass → MCP 输出模型(同构 asdict 转换)。"""
+        return cls(**asdict(result))
+
+
+class RunFinishOut(_OutBase):
+    """运行终态摘要(run_* 工具 block=True 阻塞返回)。"""
+
+    success: bool = Field(description='运行是否成功')
+    status: str = Field(
+        description='终态描述:成功描述 / 失败原因 / 人工结束（手动停止）')
+    data: Any = Field(
+        default=None,
+        description='op 结果数据(JSON 形态:dict/list/标量,随 op 而定;节点编排内部传值'
+                    '偶随顶层 op 透出,非读数接口;无数据为 null)')
+
+    @classmethod
+    def from_backend(cls, result: RunFinishResult) -> 'RunFinishOut':
+        """框架终态摘要 dataclass → MCP 输出模型(同构 asdict 转换)。"""
+        return cls(**asdict(result))
+
+
+class RunStopOut(_OutBase):
+    """停止信号结果(stop_run 返回)。"""
+
+    stopped: bool = Field(
+        description='是否发出了停止信号;False=当前无运行(幂等结果,目标态已成立)')
+    source: str | None = Field(
+        default=None, description='被停运行的触发方(mcp/http);无运行时 null')
+
+    @classmethod
+    def from_backend(cls, result: RunStopResult) -> 'RunStopOut':
+        """框架停止结果 dataclass → MCP 输出模型(同构 asdict 转换)。"""
+        return cls(**asdict(result))
+
+
+class ParamOut(_OutBase):
+    """operation 构造参数的反射描述。"""
+
+    name: str = Field(description='参数名(已剔除 self/ctx)')
+    annotation: str = Field(description='类型注解的可读字符串(如 str / ChargePlanItem / int)')
+    required: bool = Field(description='是否必填(无默认值)')
+    default: str | None = Field(default=None, description='默认值的字符串表示;必填参数为 null')
+    json_serializable: bool = Field(
+        description='能否直接传 JSON 值(str/int/float/bool/list/dict/Optional)')
+    coercible: bool = Field(
+        description='可传 dict 由 run_operation 自动 from_dict 反序列化(@dataclass+from_dict 参数)')
+
+
+class OperationInfoOut(_OutBase):
+    """单个可运行 operation 的反射信息(list_operations 返回项)。"""
+
+    op_id: str = Field(
+        description='定位标识 <module>.<ClassName>,describe_operation / run_operation 的入参')
+    class_name: str = Field(description='类名')
+    module: str = Field(description='定义模块的 dotted path')
+    params: list[ParamOut] = Field(
+        default_factory=list, description='构造参数 schema(已剔除 self/ctx)')
+
+
+class OperationListOut(_OutBase):
+    """可运行 operation 清单(list_operations 返回)。"""
+
+    operations: list[OperationInfoOut] = Field(
+        default_factory=list, description='通过三重过滤的可运行 operation 信息列表')
+    failures: list[str] = Field(
+        default_factory=list,
+        description='单模块 import 失败记录({module}: {error} 格式);不影响其余结果')
+
+    @classmethod
+    def from_backend(cls, result: OperationListResult) -> 'OperationListOut':
+        """框架 operation 扫描结果 dataclass → MCP 输出模型(嵌套 dict 由 pydantic 递归校验转换)。"""
+        return cls(**asdict(result))
+
+
+class OperationDescOut(_OutBase):
+    """单个 operation 的反射描述(describe_operation 返回)。"""
+
+    op_id: str = Field(description='定位标识 <module>.<ClassName>,run_operation 的入参')
+    class_name: str = Field(description='类名')
+    module: str = Field(description='定义模块的 dotted path')
+    description: str | None = Field(
+        default=None,
+        description='本类用途摘要(op 语义——做什么/起终点画面/副作用/参数含义——的唯一来源;'
+                    '优先 class docstring,回退 __init__ docstring,已去 Sphinx 标记);未写为 null')
+    params: list[ParamOut] = Field(
+        default_factory=list, description='构造参数 schema(已剔除 self/ctx)')
+    debuggable: bool = Field(
+        description='所有必填参数均可经 run_operation 直接构造(JSON 可序列化或可 from_dict)')
+
+
+class ApplicationInfoOut(_OutBase):
+    """单个可运行应用的信息。"""
+
+    app_id: str = Field(description='应用 ID,运行/配置类工具的定位入参')
+    app_name: str = Field(description='应用显示名')
+    description: str = Field(
+        description='应用描述(扫应用工厂所属模块的 Application 类 docstring 得出);'
+                    '未知 app_id、未扫到 App 类或扫到多个歧义时为空串')
+    enabled_in_one_dragon: bool = Field(description='是否已在一条龙组启用')
+    in_standalone_list: bool = Field(description='是否出现在独立应用列表')
+    is_active_standalone: bool = Field(
+        description='是否为 GUI「独立应用运行」当前选中项')
+
+
+class ApplicationListResultOut(_OutBase):
+    """应用运行配置概览(list_applications 返回)。"""
+
+    current_instance_idx: int = Field(
+        description='当前激活实例的下标(账号下标)：idx N → config/0N 目录'
+                    '(idx 1 → config/01 账号01)，不是 config/0<idx+1>；'
+                    '改某实例配置前先据此定位目录')
+    active_standalone_app_id: str | None = Field(
+        default=None, description='GUI「独立应用运行」当前选中的 app_id；无则 null')
+    applications: list[ApplicationInfoOut] = Field(
+        default_factory=list, description='可运行应用列表及各运行模式状态')
+
+    @classmethod
+    def from_backend(cls, result: ApplicationListResult) -> 'ApplicationListResultOut':
+        """框架应用列表 dataclass → MCP 输出模型(嵌套 dict 由 pydantic 递归校验转换)。"""
+        return cls(**asdict(result))
+
+
+class PredefinedTeamItemOut(_OutBase):
+    """预备编队单项。"""
+
+    idx: int = Field(
+        description='配队下标,可作 run_operation(ChoosePredefinedTeam) 的 target_team_idx_list 元素')
+    name: str = Field(description='配队名')
+    auto_battle: str = Field(description='该队对应的自动战斗脚本名')
+    agent_id_list: list[str] = Field(description='队伍角色的 agent_id 列表')
+    agent_name_list: list[str] = Field(
+        default_factory=list,
+        description='队伍角色中文名(与 agent_id_list 一一对应,便于和攻略/资料匹配)')
+    weakness_list: list[str] = Field(
+        default_factory=list, description='该队弱点(中文;防卫战配置优先,没配取角色伤害属性)')
+
+
+class PredefinedTeamListResultOut(_OutBase):
+    """预备编队列表(get_predefined_teams 返回)。"""
+
+    current_instance_idx: int = Field(
+        description='当前激活实例的下标(账号下标)：idx N → config/0N 目录'
+                    '(idx 1 → config/01 账号01)，不是 config/0<idx+1>；'
+                    '改某实例配置前先据此定位目录')
+    teams: list[PredefinedTeamItemOut] = Field(
+        default_factory=list, description='当前实例的真实配队(已过滤 TeamConfig 补的占位)')
+
+    @classmethod
+    def from_backend(cls, result: PredefinedTeamListResult) -> 'PredefinedTeamListResultOut':
+        """框架预备编队列表 dataclass → MCP 输出模型(嵌套 dict 由 pydantic 递归校验转换)。"""
+        return cls(**asdict(result))
+
+
+class ConfigReadOut(_OutBase):
+    """配置读取结果(get_config 返回)。"""
+
+    value: object = Field(
+        default=None, description='key 查询时为该字段的当前值(key 传 None 时为 null)')
+    data: dict | None = Field(
+        default=None, description='key=None 时为该 config 全量字段值 dict;key 查询时为 null')
+
+
+class ConfigSchemaOut(_OutBase):
+    """配置结构描述(describe_config 返回;set/add 调用的字段结构依据)。"""
+
+    description: str = Field(description='该 config 的一句话用途说明')
+    set_fields: list[dict] = Field(
+        description='可改字段清单:每项含 name/type/描述/约束;'
+                    'enum 类字段的 options 元素 value 是 set/add 时要传的字符串(非 label)')
+    ro_fields: list[str] = Field(
+        description='只读字段名(运行态/身份,set 会被拒);与 set_fields 互斥')
+    list_fields: list[dict] = Field(
+        description='列表字段结构(item 结构 + add 示例);add_config_item 的 '
+                    'item_dict 照此构造,其中 enum 展开的 options 同样传 value 非 label')
+
+
+class ConfigListOut(_OutBase):
+    """可改配置清单(list_app_configs 返回)。"""
+
+    configs: list[dict] = Field(
+        description='每项含 app_id/description/supported_ops/item_kind/id_kind;'
+                    'id_kind 说明 add/delete 的项标识字段名;字段级结构再进 describe_config')

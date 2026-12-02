@@ -9,9 +9,14 @@ from pydantic import Field
 from zzz_od.backend import operation_registry
 from zzz_od.backend.backend_context import ZzzBackendContext
 from zzz_od.backend.schemas import (
-    ApplicationListResult,
-    OperationListResult,
-    PredefinedTeamListResult,
+    ApplicationListResultOut,
+    OperationDescOut,
+    OperationListOut,
+    PredefinedTeamListResultOut,
+    RunFinishOut,
+    RunFinishResult,
+    RunStartOut,
+    RunStartResult,
 )
 
 if TYPE_CHECKING:
@@ -22,42 +27,28 @@ def make_run_one_dragon(backend: ZzzBackendContext) -> Callable:
     """构造 ``run_one_dragon`` tool。"""
     async def run_one_dragon(
         block: Annotated[bool, Field(description="False=立刻返回用 get_run_status 查进度(默认);True=阻塞到一条龙结束")] = False,
-    ) -> dict | str:
-        """按当前 GUI/配置的一条龙设置启动完整一条龙运行。
+    ) -> RunStartOut | RunFinishOut:
+        """按当前 GUI/配置的一条龙设置启动完整一条龙运行。长耗时(全套应用,可达小时级)。操作类(会控制游戏)。
 
-        跑全套已启用应用用本 tool;单个应用用 ``run_standalone_app``;单个 operation 用 ``run_operation``。
-
-        block=False(默认)立刻返回,用 get_run_status 查进度;block=True 阻塞到结束。
-        副作用:操作游戏并运行已启用的一条龙应用组;单跑道,已有运行时返回错误。
+        跑全套已启用应用用本 tool;单个应用用 run_standalone_app;单个 operation
+        用 run_operation。单跑道:已有运行时受理被拒(RunStartRefusedError,
+        可先 stop_run 再重试)。消耗周限资源的玩法(防卫战/恶名狩猎等)先向用户确认再跑。
         """
-        try:
-            ok, future = backend.run_one_dragon('mcp')
-        except Exception as e:  # noqa: BLE001 工具层兜底
-            return {'started': False, 'error': str(e)}
+        ok, future = backend.run_one_dragon('mcp')
         if not ok:
-            # 并发拒绝时返回当前占用者信息，方便 agent 决定轮询还是停止。
-            st = backend.query_status()
-            return {
-                'started': False,
-                'error': '已有运行在进行中',
-                'source': st.source,
-                'hint': '先 get_run_status 查状态,或 stop_run 停止',
-            }
+            raise backend.run_refusal_error('先 get_run_status 查状态,或 stop_run 停止')
         if not block:
             # 长耗时自动化默认不阻塞 MCP 调用，避免 agent 等待期间失去交互能力。
             st = backend.query_status()
-            return {
-                'started': True,
-                'source': 'mcp',
-                'app': st.app,
-                'started_at': st.started_at,
-                'hint': '用 get_run_status 查进度与结果',
-            }
+            return RunStartOut.from_backend(RunStartResult(app=st.app, started_at=st.started_at))
         # block=True 只返回最终摘要，不把运行日志塞进 tool 输出。
         result: OperationResult | None = await asyncio.wrap_future(future)
         if result is None:
-            return '一条龙运行结束,但未返回结果'
-        return '一条龙运行成功' if result.success else f'一条龙运行失败: {result.status}'
+            return RunFinishOut.from_backend(
+                RunFinishResult(success=False, status='一条龙运行结束,但未返回结果'))
+        return RunFinishOut.from_backend(RunFinishResult(
+            success=result.success,
+            status='一条龙运行成功' if result.success else f'一条龙运行失败: {result.status}'))
     return run_one_dragon
 
 
@@ -66,113 +57,80 @@ def make_run_standalone_app(backend: ZzzBackendContext) -> Callable:
     async def run_standalone_app(
         app_id: Annotated[str | None, Field(description="独立应用 ID;None=用 GUI「应用运行」当前选中项")] = None,
         block: Annotated[bool, Field(description="False=立刻返回用 get_run_status 查进度(默认);True=阻塞到结束")] = False,
-    ) -> dict | str:
-        """启动独立应用。
+    ) -> RunStartOut | RunFinishOut:
+        """启动单个独立应用。操作类(会控制游戏)。
 
-        单个应用用本 tool;全套用 ``run_one_dragon``;单个 operation 用 ``run_operation``。
-
-        app_id 为空时使用 GUI「应用运行」当前选中的应用。block=False(默认)立刻返回,
-        用 get_run_status 查进度;block=True 阻塞到结束。副作用:操作游戏并运行目标应用。
+        单个应用用本 tool;全套用 run_one_dragon;单个 operation 用 run_operation。
+        可运行应用清单用 list_applications 查。单跑道:已有运行时受理被拒
+        (RunStartRefusedError,可先 stop_run 再重试)。消耗周限资源的玩法
+        (防卫战/恶名狩猎等)先向用户确认再跑。
         """
-        try:
-            ok, future = backend.run_standalone_app('mcp', app_id=app_id)
-        except Exception as e:  # noqa: BLE001 工具层兜底
-            return {'started': False, 'error': str(e)}
+        ok, future = backend.run_standalone_app('mcp', app_id=app_id)
         if not ok:
-            # 并发拒绝时返回当前占用者信息，方便 agent 决定轮询还是停止。
-            st = backend.query_status()
-            return {
-                'started': False,
-                'error': '已有运行在进行中',
-                'source': st.source,
-                'hint': '先 get_run_status 查状态,或 stop_run 停止',
-            }
+            raise backend.run_refusal_error('先 get_run_status 查状态,或 stop_run 停止')
         if not block:
             # 独立应用也可能跑很久，默认立刻返回并交给 get_run_status 轮询。
             st = backend.query_status()
-            return {
-                'started': True,
-                'source': 'mcp',
-                'app': st.app,
-                'started_at': st.started_at,
-                'hint': '用 get_run_status 查进度与结果',
-            }
+            return RunStartOut.from_backend(RunStartResult(app=st.app, started_at=st.started_at))
         # block=True 只返回最终摘要，不把运行日志塞进 tool 输出。
         result: OperationResult | None = await asyncio.wrap_future(future)
         if result is None:
-            return '独立应用运行结束,但未返回结果'
-        return '独立应用运行成功' if result.success else f'独立应用运行失败: {result.status}'
+            return RunFinishOut.from_backend(
+                RunFinishResult(success=False, status='独立应用运行结束,但未返回结果'))
+        return RunFinishOut.from_backend(RunFinishResult(
+            success=result.success,
+            status='独立应用运行成功' if result.success else f'独立应用运行失败: {result.status}'))
     return run_standalone_app
 
 
-def make_list_applications(backend: ZzzBackendContext) -> Callable[[], ApplicationListResult | dict]:
+def make_list_applications(backend: ZzzBackendContext) -> Callable[[], ApplicationListResultOut]:
     """构造 ``list_applications`` tool。"""
-    def list_applications() -> ApplicationListResult | dict:
-        """列出当前实例可运行应用、独立应用列表和当前选中项(无副作用)。
+    def list_applications() -> ApplicationListResultOut:
+        """列出当前实例可运行应用、独立应用列表和当前选中项。观察类(只读,不刷新配置)。
 
         列应用用本 tool;列可运行 operation 用 ``list_operations``。
-
-        返回的 ``current_instance_idx`` 是激活实例的 idx(账号下标):**idx N → config/0N 目录**
-        (idx 1 → config/01 账号01,idx 2 → config/02 账号02),**不是** config/0<idx+1>。
-        激活实例看 ``config/one_dragon.yml`` 的 ``instance_list`` 里 ``active: true`` 项;
-        改某实例配置前据此定位目录,别把 idx 当目录号做偏移。
         """
-        try:
-            return backend.list_applications()
-        except Exception as e:  # noqa: BLE001 工具层兜底
-            return {'error': str(e)}
+        return ApplicationListResultOut.from_backend(backend.list_applications())
     return list_applications
 
 
-def make_get_predefined_teams(backend: ZzzBackendContext) -> Callable[[], PredefinedTeamListResult | dict]:
+def make_get_predefined_teams(backend: ZzzBackendContext) -> Callable[[], PredefinedTeamListResultOut]:
     """构造 ``get_predefined_teams`` tool。"""
-    def get_predefined_teams() -> PredefinedTeamListResult | dict:
-        """列出当前实例的预备编队(真实配队,过滤占位)。观察类。
+    def get_predefined_teams() -> PredefinedTeamListResultOut:
+        """列出当前实例的预备编队(只含真实配队,框架自动补的占位项已过滤)。观察类(只读,不改任何状态)。
 
-        返回每队的 idx/name/auto_battle/agent_id_list/agent_name_list(中文)/weakness_list
-        (中文,防卫战配置优先,没配取角色伤害属性);按 idx 选配队用
-        ``run_operation(zzz_od.operation.choose_predefined_team.ChoosePredefinedTeam,
-        {target_team_idx_list:[idx]})``。读当前实例缓存(只读不刷;GUI 改 yml 后需重载/跑 app)。
+        按下标选配队用 ``run_operation(zzz_od.operation.choose_predefined_team.ChoosePredefinedTeam,
+        {target_team_idx_list:[idx]})``。读当前进程缓存、不主动刷新;GUI 改了配队 yml 后需
+        重载实例(如跑一次一条龙 / 独立应用)才反映。
         """
-        try:
-            return backend.list_predefined_teams()
-        except Exception as e:  # noqa: BLE001 工具层兜底
-            return {'error': str(e)}
+        return PredefinedTeamListResultOut.from_backend(backend.list_predefined_teams())
     return get_predefined_teams
 
 
-def make_list_operations(backend: ZzzBackendContext) -> Callable[[], OperationListResult | dict]:
+def make_list_operations(backend: ZzzBackendContext) -> Callable[[], OperationListOut]:
     """构造 ``list_operations`` tool(自定义 operation 运行入口)。"""
-    def list_operations() -> OperationListResult | dict:
-        """列出可运行的自定义 operation(扫描 operation/+hollow_zero/ 承载包,纯反射不实例化)。
+    def list_operations() -> OperationListOut:
+        """列出可运行的自定义 operation(扫描 ``operation/`` 与 ``hollow_zero/`` 承载包)。观察类(纯反射,不实例化,不改任何状态)。
 
-        列 operation 用本 tool;列应用用 ``list_applications``。
-
-        返回每个 operation 的 op_id(<module>.<ClassName>)与 __init__ 参数 schema(已剔除
-        self/ctx)。用 describe_operation 看单个详情,用 run_operation 按 op_id 运行。无副作用。
+        列 operation 用本 tool;列应用用 ``list_applications``。返回每项的 op_id
+        (``<module>.<ClassName>``)与构造参数 schema:用 ``describe_operation`` 看单个
+        详情,用 ``run_operation`` 按 op_id 运行。
         """
-        try:
-            return operation_registry.scan_operations(backend.ctx)
-        except Exception as e:  # noqa: BLE001 工具层兜底
-            return {'error': str(e)}
+        return OperationListOut.from_backend(operation_registry.scan_operations(backend.ctx))
     return list_operations
 
 
-def make_describe_operation(backend: ZzzBackendContext) -> Callable[[str], dict]:
+def make_describe_operation(backend: ZzzBackendContext) -> Callable[[str], OperationDescOut]:
     """构造 ``describe_operation`` tool(自定义 operation 运行入口)。"""
     def describe_operation(
         op_id: Annotated[str, Field(description="operation 定位标识 <module>.<ClassName>,可从 list_operations 获取")],
-    ) -> dict:
-        """描述单个 operation 的参数 schema(纯反射,不实例化)。
+    ) -> OperationDescOut:
+        """描述单个 operation 的参数 schema。观察类(纯反射,不实例化,不改任何状态)。
 
-        op_id 格式 ``<dotted module path>.<ClassName>``,可从 list_operations 获取。
-        每个参数标 json_serializable(标量/list/dict=True、复杂数据类如 ChargePlanItem=False,
-        提示走 application);整体 debuggable 表示所有必填参数是否可经 JSON 传入。
+        返回的 description 是该 op 的语义唯一来源(做什么/起终点画面/副作用/参数语义),
+        先读它再决定怎么传参。
         """
-        try:
-            return operation_registry.describe_operation(backend.ctx, op_id)
-        except Exception as e:  # noqa: BLE001 工具层兜底
-            return {'error': str(e)}
+        return OperationDescOut.model_validate(operation_registry.describe_operation(backend.ctx, op_id))
     return describe_operation
 
 
@@ -186,52 +144,39 @@ def make_run_operation(backend: ZzzBackendContext) -> Callable:
         op_id: Annotated[str, Field(description="operation 定位标识 <module>.<ClassName>,可从 list_operations 获取")],
         args: Annotated[dict | None, Field(description="构造参数 dict;JSON 标量/列表/字典,@dataclass+from_dict 参数(如 ChargePlanItem)传 dict 自动反序列化;其余复杂数据类走 application")] = None,
         block: Annotated[bool, Field(description="False=立刻返回用 get_run_status 查进度(默认);True=阻塞到结束")] = False,
-    ) -> dict | str:
-        """按 op_id(package.path.ClassName)运行任意 operation;args 传构造参数。
+    ) -> RunStartOut | RunFinishOut:
+        """按 op_id(package.path.ClassName)运行任意 operation;args 传构造参数。操作类(会控制游戏)。
 
-        单个 operation 用本 tool;全套用 ``run_one_dragon``;单个应用用 ``run_standalone_app``。
-
-        args 传 JSON 标量/列表/字典;``@dataclass``+``from_dict`` 参数(如 ChargePlanItem)传 dict,实例化前自动反序列化;其余复杂数据类走 application。
-        用 list_operations / describe_operation 查 op_id 与参数。
-        block=False(默认)立刻返回,用 get_run_status 查进度;block=True 阻塞到结束。
-        副作用:操作游戏;单跑道,已有运行时返回错误(含 source + 提示)。
+        单个 operation 用本 tool;全套用 run_one_dragon;单个应用用
+        run_standalone_app。复杂参数先用 describe_operation 看参数与传法。
+        单跑道:已有运行时受理被拒(RunStartRefusedError)。读游戏状态用观察类工具
+        (如 analyze_screen),别为拿数据造读数 op——op 占单跑道,不是读数接口。
         """
-        try:
-            cls = operation_registry.resolve_op_class(op_id)
-            err = operation_registry.validate_args(cls, args or {})
-            if err:
-                return {'started': False, 'error': err}
-            # @dataclass+from_dict 参数的 dict 值反序列化为实例(如 ChargePlanItem)
-            coerced_args = operation_registry.coerce_dataclass_params(cls, args or {})
-            # 闭包把 cls + args bake 进 op_factory(槽只认统一签名 op_factory(ctx) → Operation)
-            def op_factory(ctx):  # noqa: ANN202 闭包签名固定 Callable[[ZContext], Operation]
-                return cls(ctx, **coerced_args)
-            ok, future = backend.run_slot._start(
-                'mcp', op_factory=op_factory, display_name=op_id,
-            )
-        except Exception as e:  # noqa: BLE001 工具层兜底(resolve/validate/_start 异常)
-            return {'started': False, 'error': str(e)}
+        cls = operation_registry.resolve_op_class(op_id)
+        err = operation_registry.validate_args(cls, args or {})
+        if err:
+            raise ValueError(err)
+        # @dataclass+from_dict 参数的 dict 值反序列化为实例(如 ChargePlanItem)
+        coerced_args = operation_registry.coerce_dataclass_params(cls, args or {})
+        # 闭包把 cls + args bake 进 op_factory(槽只认统一签名 op_factory(ctx) → Operation)
+        def op_factory(ctx):  # noqa: ANN202 闭包签名固定 Callable[[ZContext], Operation]
+            return cls(ctx, **coerced_args)
+        ok, future = backend.run_slot._start(
+            'mcp', op_factory=op_factory, display_name=op_id,
+        )
         if not ok:
-            # 并发拒绝:返回当前占用者信息,方便 agent 决定轮询还是停止。
-            st = backend.query_status()
-            return {
-                'started': False,
-                'error': '已有运行在进行中',
-                'source': st.source,
-                'hint': '先 get_run_status 查状态,或 stop_run 停止',
-            }
+            raise backend.run_refusal_error('先 get_run_status 查状态,或 stop_run 停止')
         if not block:
             st = backend.query_status()
-            return {
-                'started': True,
-                'op_id': op_id,
-                'source': 'mcp',
-                'started_at': st.started_at,
-                'hint': '用 get_run_status 查进度与结果',
-            }
+            return RunStartOut.from_backend(RunStartResult(app=st.app, started_at=st.started_at))
         # block=True 只返回最终摘要,不把运行日志塞进 tool 输出。
         result: OperationResult | None = await asyncio.wrap_future(future)
         if result is None:
-            return 'operation 运行结束,但未返回结果'
-        return 'operation 运行成功' if result.success else f'operation 运行失败: {result.status}'
+            return RunFinishOut.from_backend(
+                RunFinishResult(success=False, status='operation 运行结束,但未返回结果'))
+        # data 是节点编排内部传值通道,偶随顶层 op 透出;非读数接口,无数据为 None
+        return RunFinishOut.from_backend(RunFinishResult(
+            success=result.success,
+            status='operation 运行成功' if result.success else f'operation 运行失败: {result.status}',
+            data=result.data))
     return run_operation

@@ -449,10 +449,11 @@ def register_mys_tools(mcp: MCPServer, backend: ZzzBackendContext) -> None:
             统一信封 ``{"status","message","data"}``：
             - ``success``：``data`` 为角色明细数组，每项含轻口径字段
               （id/name/level/rarity/rank/element_cn/sub_element_cn/
-              profession_cn/camp_cn）加六组明细：weapon（音擎名/等级/星级/
+              profession_cn/camp_cn）加明细：weapon（音擎名/等级/星级/
               被动名/主副词条）、discs（驱动盘，每件含主/副词条 name_cn/value/
               强化次数、套装名与佩戴件数）、set_effects（已激活套装效果档）、
-              potentials（潜能六层含解锁状态）、mindscape_level（影画层数）、
+              potentials（潜能六层含解锁状态）、mindscape_level（影画层数）与
+              mindscape_titles（已开影画各层的展示名，老角色为空）、
               skills（技能类型与等级）、properties（属性面板 base/add/final）；
             - ``verification_required``：登录验证等待中，``data.url`` 为本机
               验证页地址（本次调用未发起数据请求）；

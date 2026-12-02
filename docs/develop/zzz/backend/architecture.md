@@ -22,12 +22,14 @@ flowchart TB
 
 ```text
 src/zzz_od/backend/
-  schemas.py             # WindowStatus / AnalyzeScreenResult / RunStatusResult / ApplicationListResult / OperationListResult
-  backend_context.py     # ZzzBackendContext + RunSlot（单槽，app/op 分派）
+  schemas.py             # 传输无关 dataclass（AnalyzeScreenResult / RunStopResult / AreaMutationResult 等）
+                         # + MCP 输出模型 *Out(BaseModel)（字段语义经 outputSchema 对模型可见）
+  backend_context.py     # ZzzBackendContext + RunSlot（单槽，app/op 分派）+ 异常件与拒绝 helper
   operation_registry.py  # 自定义 op 扫描 / op_id 解析 / args 校验（纯反射，不实例化）
   mcp/
     app.py               # create_mcp_server + 基础 game tools
     service_app.py       # list_applications / run_one_dragon / run_standalone_app / list_operations / describe_operation / run_operation
+    config_app.py        # 配置六件套（ConfigError 异常通道 + *Out / str 确认文案）
     prompts.py           # MCP prompt 案例与注册
   http/
     routes.py            # register_http_routes + 基础 /game/* handler
@@ -44,14 +46,28 @@ src/zzz_od/backend/
 |---|---|---|
 | `check_window()` | 查询游戏窗口状态 | `WindowStatus` |
 | `capture()` | 截取当前游戏画面 | RGB `MatLike` |
-| `analyze()` | 截图 + OCR + 画面匹配 | `AnalyzeScreenResult` |
-| `start_run(source, op_factory, display_name=None)` | 启动 operation（op 路径，供 `open_game` / `run_operation` 经适配器调用） | `(ok, future)` |
+| `analyze()` | 截图 + OCR + 画面匹配 | `AnalyzeScreenResult`；失败 raise `AnalyzeScreenError` |
+| `upsert_screen_area(...)` / `delete_screen_area(...)` | 画面 area 增删（写 yml + reload，无需游戏在线） | `AreaMutationResult`；校验失败 raise `ScreenInfoError` |
+| `click_game(...)` / `key_tap(...)` / `drag(...)` / `input_text(...)` | 鼠标点击 / 键盘按键 / 拖拽 / 文本输入（需游戏窗口就绪） | `bool`（False=不在窗口内）/ 确认文案 `str` / 确认文案 `str` / `InputTextResult` |
+| `start_run(source, op_factory, display_name=None)` | 启动 operation（op 路径，供 `open_game` / `run_operation` 经适配器调用） | `(ok, future)`；`ok=False` 时适配器 raise `RunStartRefusedError` |
 | `run_one_dragon(source)` | 按当前配置启动完整一条龙（app 路径） | `(ok, future)` |
 | `run_standalone_app(source, app_id=None)` | 启动独立应用（app 路径） | `(ok, future)` |
 | `list_applications()` | 列出当前实例可运行应用和独立应用选择状态（只读，不刷新配置） | `ApplicationListResult` |
 | `query_status()` | 查询当前或最近一次运行状态（单槽，直接委托） | `RunStatusResult` |
-| `stop()` | 发出停止信号（单槽） | `dict` |
+| `stop()` | 发出停止信号（单槽） | `RunStopResult`（`stopped=False` = 无运行的幂等正常结果） |
 | `close_game()` | 发关闭窗口信号，不走运行槽 | `str` |
+
+### 错误通道与异常件
+
+失败走异常通道（MCP 层转 tool error、HTTP 层转受控错误响应），成功返回体只含有效数据、不带 success/error 机制字段。异常件（定义在 `backend_context.py`，`ConfigError` 在 `mcp/config_app.py`）：
+
+| 异常 | 语义 | 消费方 |
+|---|---|---|
+| `BackendNotReadyError` | `ZContext` / 控制器 / 游戏窗口未就绪（既有件） | MCP 透传 + HTTP 503 |
+| `AnalyzeScreenError` | `analyze` 各失败分支统一归它（窗口未就绪 / 截图失败 / 读图失败 / 识别内部异常），异常文本带现场 | MCP 透传 + HTTP 503 |
+| `ScreenInfoError` | 画面建档校验失败（area 增删入参 / 引用校验），画面名未找到经 `_screen_not_found_error` 统一构造文案（带既有画面名示例） | 仅 MCP 通道（HTTP 无 area 端点） |
+| `RunStartRefusedError` | 运行受理被拒（单跑道已有运行）——backend 保 `(ok, future)` 契约不 raise，适配器 ok-check 后 raise `run_refusal_error(hint)` / HTTP 用 `run_refusal_response(hint)` 构造同文案拒绝响应 | MCP raise / HTTP 拒绝 JSON |
+| `ConfigError` | 配置读写校验失败（文案带可用值或提示） | 仅 MCP 通道（HTTP 无 config 端点） |
 
 > 自定义 operation 运行入口（`list_operations` / `describe_operation` / `run_operation`）不经过 `ZzzBackendContext` 方法，而是由 MCP / HTTP 适配器直接调用 `operation_registry`（扫描 / 解析 / 校验）+ `run_slot._start`（op 路径），详见 [http.md](http.md)。
 
