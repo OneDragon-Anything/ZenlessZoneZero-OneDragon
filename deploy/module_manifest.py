@@ -45,6 +45,7 @@ if not getattr(sys, 'frozen', False):
     import random
     import re
     import requests
+    import secrets
     import shutil
     import signal
     import smtplib
@@ -89,10 +90,12 @@ if not getattr(sys, 'frozen', False):
     from concurrent.futures import Future, ThreadPoolExecutor, TimeoutError
     from contextlib import suppress
     from copy import deepcopy
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import padding
     from ctypes import wintypes
     from ctypes.wintypes import DWORD, HANDLE, RECT, SHORT, UINT, WCHAR, WORD
     from cv2.typing import MatLike
-    from dataclasses import dataclass, field, fields
+    from dataclasses import asdict, dataclass, field, fields
     from datetime import datetime, timedelta
     from email.header import Header
     from email.mime.image import MIMEImage
@@ -101,6 +104,7 @@ if not getattr(sys, 'frozen', False):
     from email.utils import formataddr
     from enum import Enum, IntEnum, StrEnum
     from functools import cached_property, lru_cache, partial, wraps
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     from importlib import metadata
     from io import BytesIO
     from logging import DEBUG
@@ -138,6 +142,6 @@ if not getattr(sys, 'frozen', False):
     from threading import Event, Lock
     from types import ModuleType, TracebackType
     from typing import Any, Callable, ClassVar, Dict, IO, Iterable, List, Literal, NamedTuple, Optional, Protocol, TYPE_CHECKING, Tuple, Type, TypeVar, Union, cast
-    from urllib.parse import urlencode, urljoin, urlparse
+    from urllib.parse import urlencode, urljoin, urlparse, urlsplit
     from uuid import uuid4
     from yaml import CSafeLoader, SafeLoader
