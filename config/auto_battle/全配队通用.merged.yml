@@ -12066,7 +12066,8 @@
             "post_delay": 0.1
             "repeat": 22
           "states": ""
-      - "states": "[前台-卡芙卡]"
+      - "interrupt_states": "[前台-能量, 0, 0.1] & ![前台-卡芙卡]"
+        "states": "[前台-卡芙卡]"
         "sub_handlers":
         - "operations":
           - "op_name": "设置状态"
@@ -14335,6 +14336,8 @@
             "sub_handlers":
             - "debug_name": "橘福福有终结技"
               "operations":
+              - "agent_name": "橘福福"
+                "op_name": "按键-切换角色"
               - "op_name": "设置状态"
                 "seconds_add": -2.5
                 "state": "自定义-失衡时间"
@@ -23798,7 +23801,8 @@
           "post_delay": 0.1
           "repeat": 22
         "states": ""
-    - "states": "[前台-卡芙卡]"
+    - "interrupt_states": "[前台-能量, 0, 0.1] & ![前台-卡芙卡]"
+      "states": "[前台-卡芙卡]"
       "sub_handlers":
       - "operations":
         - "op_name": "设置状态"

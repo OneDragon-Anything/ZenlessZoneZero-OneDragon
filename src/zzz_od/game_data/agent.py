@@ -607,15 +607,15 @@ class AgentEnum(Enum):
                                                max_length=150)])
 
     SUNBRINGER = Agent('sunbringer', '挽昼', RareTypeEnum.S, AgentTypeEnum.ARMORER, DmgTypeEnum.LIAOYUAN,
-                       ['sunbringer_big', 'sunbringer_middle', 'sunbringer_small',
-                        'sunbringer_big_moonlit_promenade', 'sunbringer_middle_moonlit_promenade',
-                        'sunbringer_small_moonlit_promenade'],
+                       ['sunbringer_eldreda', 'sunbringer_lindverne', 'sunbringer_dracaene',
+                        'sunbringer_eldreda_moonlit_promenade', 'sunbringer_lindverne_moonlit_promenade',
+                        'sunbringer_dracaene_moonlit_promenade'],
                        state_list=[
                            AgentStateDef('挽昼-怨火', AgentStateCheckWay.FOREGROUND_COLOR_RANGE_LENGTH,
                                          template_id='sunbringer_rage',
                                          hsv_color=(100, 255, 255), hsv_color_diff=(30, 120, 120),
                                          max_length=100),
-                           AgentStateDef('挽昼-残痕', AgentStateCheckWay.COLOR_RANGE_EXIST,
+                           AgentStateDef('挽昼-残痕', AgentStateCheckWay.COLOR_RANGE_CONNECT,
                                          template_id='sunbringer_scar',
                                          hsv_color=(179, 255, 255), hsv_color_diff=(30, 120, 50),
                                          connect_cnt=5, min_value_trigger_state=0)

@@ -1,5 +1,6 @@
 handlers:
   - states: "[前台-卡芙卡]"
+    interrupt_states: "[前台-能量, 0, 0.1] & ![前台-卡芙卡]"
     sub_handlers:
       - states: "[自定义-黄光切人, 0, 1]"
         operations:
