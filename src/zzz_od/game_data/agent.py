@@ -608,7 +608,8 @@ class AgentEnum(Enum):
 
     SUNBRINGER = Agent('sunbringer', '挽昼', RareTypeEnum.S, AgentTypeEnum.ARMORER, DmgTypeEnum.LIAOYUAN,
                        ['sunbringer_big', 'sunbringer_middle', 'sunbringer_small',
-                        'sunbringer_big_skin', 'sunbringer_middle_skin', 'sunbringer_small_skin'],
+                        'sunbringer_big_moonlit_promenade', 'sunbringer_middle_moonlit_promenade',
+                        'sunbringer_small_moonlit_promenade'],
                        state_list=[
                            AgentStateDef('挽昼-怨火', AgentStateCheckWay.FOREGROUND_COLOR_RANGE_LENGTH,
                                          template_id='sunbringer_rage',
@@ -621,7 +622,7 @@ class AgentEnum(Enum):
                        ])
 
     ROBIN = Agent('robin', '知更鸟', RareTypeEnum.S, AgentTypeEnum.DEFENSE, DmgTypeEnum.ETHER,
-                  ['robin', 'robin_skin'],
+                  ['robin', 'robin_cosmic_beat'],
                   state_list=[
                       AgentStateDef('知更鸟-星耀值', AgentStateCheckWay.FOREGROUND_COLOR_RANGE_LENGTH,
                                     template_id='robin_star',
