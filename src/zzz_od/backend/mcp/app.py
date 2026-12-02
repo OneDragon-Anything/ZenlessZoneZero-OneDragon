@@ -33,6 +33,7 @@ from zzz_od.backend.mcp.config_app import (
     make_get_config,
     make_list_app_configs,
     make_set_config,
+    make_update_config_item,
 )
 from zzz_od.backend.mcp.mys_tools import register_mys_tools
 from zzz_od.backend.mcp.prompts import (
@@ -395,6 +396,7 @@ def create_mcp_server(backend: ZzzBackendContext, name: str = "zzz_od") -> MCPSe
     mcp.tool(annotations=ToolAnnotations(title="运行 operation"))(make_run_operation(backend))
     mcp.tool(annotations=ToolAnnotations(title="增改配置列表项"))(make_add_config_item(backend))
     mcp.tool(annotations=ToolAnnotations(destructive_hint=True, title="删除配置列表项"))(make_delete_config_item(backend))
+    mcp.tool(annotations=ToolAnnotations(title="原位更新配置列表项"))(make_update_config_item(backend))
     mcp.tool(annotations=ToolAnnotations(read_only_hint=True, title="读取配置"))(make_get_config(backend))
     mcp.tool(annotations=ToolAnnotations(title="修改配置字段"))(make_set_config(backend))
     mcp.tool(annotations=ToolAnnotations(read_only_hint=True, title="描述配置结构"))(make_describe_config(backend))

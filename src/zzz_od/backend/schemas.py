@@ -1045,7 +1045,7 @@ class ConfigSchemaOut(_OutBase):
     ro_fields: list[str] = Field(
         description='只读字段名(运行态/身份,set 会被拒);与 set_fields 互斥')
     list_fields: list[dict] = Field(
-        description='列表字段结构(item 结构 + add 示例);add_config_item 的 '
+        description='列表字段结构(item 结构 + add 示例);add_config_item/update_config_item 的 '
                     'item_dict 照此构造,其中 enum 展开的 options 同样传 value 非 label')
 
 
@@ -1054,4 +1054,4 @@ class ConfigListOut(_OutBase):
 
     configs: list[dict] = Field(
         description='每项含 app_id/description/supported_ops/item_kind/id_kind;'
-                    'id_kind 说明 add/delete 的项标识字段名;字段级结构再进 describe_config')
+                    'id_kind 说明 add/delete/update 的项标识字段名;字段级结构再进 describe_config')

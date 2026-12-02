@@ -31,7 +31,7 @@ src/zzz_od/backend/
   mcp/
     app.py               # create_mcp_server + 基础 game tools
     service_app.py       # list_applications / run_one_dragon / run_standalone_app / list_operations / describe_operation / describe_operation_flow / run_operation
-    config_app.py        # 配置六件套（ConfigError 异常通道 + *Out / str 确认文案）
+    config_app.py        # 配置七件套（ConfigError 异常通道 + *Out / str 确认文案）
     prompts.py           # MCP prompt 案例与注册
   http/
     routes.py            # register_http_routes + 基础 /game/* handler
