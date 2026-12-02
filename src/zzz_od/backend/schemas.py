@@ -222,6 +222,21 @@ class OperationListResult:
 
 
 @dataclass
+class OperationListQueryResult:
+    """operation 清单按关键字过滤后的结果(list_operations 与 ``GET /game/operations`` 的返回体)。
+
+    Attributes:
+        total: 过滤前的全量可运行 op 数;不带过滤关键字时等于 ``operations`` 条数。
+        operations: 命中条目,保持扫描结果的原序。
+        failures: 单模块 import 失败记录(``{module}: {error}`` 格式),不参与过滤。
+    """
+
+    total: int
+    operations: list[OperationInfo] = field(default_factory=list)
+    failures: list[str] = field(default_factory=list)
+
+
+@dataclass
 class FlowNode:
     """节点流转图里的单个节点条目(静态提取)。
 
@@ -849,22 +864,27 @@ class OperationInfoOut(_OutBase):
 class OperationListOut(_OutBase):
     """可运行 operation 清单(list_operations 返回)。"""
 
+    total: int = Field(
+        description='全量可运行 op 数(过滤前);不带 query 或 query 为空时等于 operations 条数')
     operations: list[OperationInfoOut] = Field(
-        default_factory=list, description='通过三重过滤的可运行 operation 信息列表')
+        default_factory=list,
+        description='通过三重过滤的可运行 operation 信息列表;带 query 时只含 op_id 命中子串的条目')
     failures: list[str] = Field(
         default_factory=list,
         description='单模块 import 失败记录({module}: {error} 格式);不影响其余结果')
 
     @classmethod
-    def from_backend(cls, result: OperationListResult) -> 'OperationListOut':
-        """框架 operation 扫描结果 dataclass → MCP 输出模型(嵌套 dict 由 pydantic 递归校验转换)。"""
+    def from_backend(cls, result: OperationListQueryResult) -> 'OperationListOut':
+        """operation 清单过滤结果 dataclass → MCP 输出模型(嵌套 dict 由 pydantic 递归校验转换)。"""
         return cls(**asdict(result))
 
 
 class OperationDescOut(_OutBase):
-    """单个 operation 的反射描述(describe_operation 返回)。"""
+    """单个 operation 的反射描述(describe_operation 单命中)。"""
 
-    op_id: str = Field(description='定位标识 <module>.<ClassName>,run_operation 的入参')
+    op_id: str = Field(
+        description='定位标识 <module>.<ClassName>(完整形态;传入类名短名时回填为完整 op_id),'
+                    'run_operation 的入参')
     class_name: str = Field(description='类名')
     module: str = Field(description='定义模块的 dotted path')
     description: str | None = Field(
@@ -875,6 +895,16 @@ class OperationDescOut(_OutBase):
         default_factory=list, description='构造参数 schema(已剔除 self/ctx)')
     debuggable: bool = Field(
         description='所有必填参数均可经 run_operation 直接构造(JSON 可序列化或可 from_dict)')
+
+
+class AmbiguousMatchesOut(_OutBase):
+    """类名短名多命中时的候选形态(describe_operation 返回)。"""
+
+    ambiguous: bool = Field(
+        description='恒 True:短名命中多个同名类,用完整 op_id 精确指定后重查')
+    count: int = Field(description='候选数量')
+    matches: list[OperationDescOut] = Field(
+        description='各候选的完整描述(op_id 为完整形态;逐条读 description 选目标)')
 
 
 class FlowNodeOut(_OutBase):

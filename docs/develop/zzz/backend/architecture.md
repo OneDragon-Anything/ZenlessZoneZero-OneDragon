@@ -101,19 +101,21 @@ src/zzz_od/backend/
 `operation_registry.py` 提供「按 operation 运行」的通用能力（不框死为调试；当前主用于开发者复现 bug 时逐个 op 精确定位，未来智能体可经此自由组合 op）：
 
 - `scan_operations(ctx, refresh=False)`：扫描 `zzz_od.operation` + `zzz_od.hollow_zero` + `zzz_od.application` 承载包，三重过滤（`__module__` 守卫 + 显式抽象基类集 + `*Base` 兜底 + 排除 `Application` 子类），纯反射 `__init__` 参数（**不实例化**），结果缓存。
+- `filter_operation_list(result, query='')`：按 `query` 子串过滤扫描结果（大小写不敏感、首尾空白忽略，匹配完整 `op_id`——类名是它的后缀，模块路径里的词也可作关键字；空 = 全量），返回 `OperationListQueryResult`（`total` 是过滤前的全量数，`failures` 不参与过滤）。MCP `list_operations` 与 HTTP `GET /game/operations` 共用，单源保证两侧契约一致。
 - `resolve_op_class(op_id)`：按 `<dotted module path>.<ClassName>` 解析出 Operation 子类（`importlib` + `__module__` 守卫 + `issubclass(cls, Operation)`）。
 - `match_short_name(name)`：类名短名匹配——只在扫描缓存里按类名精确匹配（大小写敏感），返回命中的扫描条目（0 条 / 1 条 / 多条）；入参含点（完整 op_id 形态）时返回 `None`，由调用方改走 `resolve_op_class`。短名的覆盖面就是 `scan_operations` 的清单，应用类与基类不在缓存里，只能用完整 op_id 查。
+- `resolve_unique_op(identifier)`：运行入口的唯一解析——入参含点按完整 op_id 走 `resolve_op_class`（不读扫描缓存）；不含点按类名短名查 `match_short_name`，唯一命中返回该类，多命中抛 `ValueError` 并列出全部候选 op_id（防误运行），未找到抛带相似类名建议的 `ValueError`。
 - `validate_args(cls, args)`：校验必填参数齐全 + 参数类型可传入(JSON 标量/列表/字典,或 `@dataclass`+`from_dict` 可从 dict 反序列化);其余复杂数据类拒绝(提示走 application)+ 值可 JSON 序列化。
 - `coerce_dataclass_params(cls, args)`：实例化前把 `@dataclass`+`from_dict` 参数的 dict 值用 `from_dict` 反序列化为实例(如 `ChargePlanItem`);`run_operation` 构造 op 前调用,使这类参数可经 JSON dict 传入。
-- `describe_operation(ctx, op_id)`：纯反射返回单个 op 的参数 schema(每个参数标 `json_serializable` + `coercible`——后者表示 `@dataclass`+`from_dict` 可从 dict 反序列化;整体 `debuggable` = 必填参数都可传入)。
+- `describe_operation(ctx, op_id)`：纯反射返回 op 的参数 schema(每个参数标 `json_serializable` + `coercible`——后者表示 `@dataclass`+`from_dict` 可从 dict 反序列化;整体 `debuggable` = 必填参数都可传入)。`op_id` 同样支持完整形态或类名短名：短名唯一命中返回单条描述且 `op_id` 回填完整形态；多命中返回 `{ambiguous, count, matches[]}` 全部候选——只读工具把候选全摆出来让调用方挑，不像运行入口那样拒绝；未找到同样抛带相似类名建议的 `ValueError`。
 
-`run_operation` 在适配器侧组合上述能力：`resolve_op_class` + `validate_args` 先校验，通过后把 `cls` + `args` 烤进闭包 `op_factory = lambda ctx: cls(ctx, **args)`，提交 `run_slot._start`（op 路径，`display_name=op_id`）。槽只认统一签名 `op_factory(ctx) → Operation`，对 `open_game` 与自定义 op 一视同仁。
+`run_operation` 在适配器侧组合上述能力：`resolve_unique_op` + `validate_args` 先校验，通过后把 `cls` + `args` 烤进闭包 `op_factory = lambda ctx: cls(ctx, **args)`，提交 `run_slot._start`（op 路径，`display_name` = 解析后的完整 op_id，短名传入时运行状态里也能定位到具体 op）。槽只认统一签名 `op_factory(ctx) → Operation`，对 `open_game` 与自定义 op 一视同仁。MCP 与 HTTP 两个适配器都按这条链走，`op_id` 契约相同。
 
 `operation_flow.py` 提供节点流转图的静态提取，是 `describe_operation_flow` 工具与 `GET /game/operations/flow` 端点的能力来源，同样不经过 `ZzzBackendContext` 方法：
 
 - `extract_operation_flow(cls, mermaid=False)`：对任意 `Operation` 子类（含 Application 子类与基类）做类级反射，读 `@operation_node` / `@node_from` 挂在函数属性上的注解，返回节点、边、诊断与文本图。不实例化：实例化路径的编排校验要等 `execute` 才执行，而且构造函数会造出有副作用的依赖。
 - `describe_operation_flow(op_id, mermaid=False)`：op_id 到图的入口，MCP 与 HTTP 两个适配器都调它。`op_id` 支持两种形态——完整 `<module>.<ClassName>` 走 `resolve_op_class` 实时解析；不含点的类名短名走 `match_short_name`，只在扫描缓存里匹配。
-- 短名的边界来自缓存：缓存只收可运行 op，应用类与基类只能用完整 op_id 查；缓存是进程级的、没有刷新入口，新写的 op 类用完整 op_id 随时可查，用短名要等 server 重启。
+- 短名的边界来自缓存（`describe_operation` / `run_operation` 的短名同样受此约束）：缓存只收可运行 op，应用类与基类只能用完整 op_id 查；缓存是进程级的、没有刷新入口，新写的 op 类用完整 op_id 随时可查，用短名要等 server 重启。
 - 多命中与失败：短名命中多个同名类时返回候选 op_id 列表（正常结果，调用方换完整 op_id 重查）；短名未找到、完整 op_id 解析失败都抛 `ValueError`，适配器把它转成 tool error 或 `200 + {error}`。
 - 诊断分两级：`error` 级与运行时建图必炸一一对应，回归测试锁「全部类零 error」；`warn` 级是运行时静默的结构问题，可以是有意写法，不进回归断言。
 - 返回值是传输无关 dataclass：单命中 `FlowResult`，多命中 `FlowAmbiguousResult`；MCP 面经 `FlowOut` / `AmbiguousCandidatesOut` 包装，HTTP 面直接 `asdict`，两边键名一致。

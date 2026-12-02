@@ -17,10 +17,10 @@
 | GET | `/game/predefined-teams` | `backend.list_predefined_teams()` | 当前实例的预备编队（真实配队，已过滤占位） |
 | POST | `/game/run/one-dragon?block=` | `backend.run_one_dragon('http')` | 默认返回启动状态；`block=true` 等待一条龙结束 |
 | POST | `/game/run/standalone?app_id=&block=` | `backend.run_standalone_app('http', app_id)` | `app_id` 为空时使用 GUI「应用运行」当前选中项 |
-| GET | `/game/operations` | `operation_registry.scan_operations(ctx)` | 可运行自定义 op 列表（`op_id` + 参数 schema，纯反射不实例化） |
-| GET | `/game/operations/describe?op_id=` | `operation_registry.describe_operation(ctx, op_id)` | 单个 op 参数 schema（每参数标 `json_serializable` + 整体 `debuggable`） |
+| GET | `/game/operations?query=` | `operation_registry.scan_operations(ctx)` + `filter_operation_list(result, query)` | 可运行自定义 op 列表（`op_id` + 参数 schema，纯反射不实例化）；`query` 按完整 `op_id` 子串过滤（大小写不敏感，空 = 全量），`total` 为过滤前的全量数 |
+| GET | `/game/operations/describe?op_id=` | `operation_registry.describe_operation(ctx, op_id)` | 单个 op 参数 schema（每参数标 `json_serializable` + 整体 `debuggable`）；`op_id` 可传类名短名，短名多命中返回 `{ambiguous, count, matches[]}` 全部候选 |
 | GET | `/game/operations/flow?op_id=&mermaid=` | `operation_flow.describe_operation_flow` | 单个 op 的节点流转图 JSON（节点 / 边 / 诊断 / 文本图，`mermaid=true` 时多带 flowchart 源码；短名多命中返回候选 op_id 列表）；与 MCP `describe_operation_flow` 同一份数据 |
-| POST | `/game/run/operation?op_id=&block=` | `operation_registry` 校验 + `run_slot._start`（op 路径） | 默认返回启动状态；`block=true` 等结束；`args` 走 JSON body |
+| POST | `/game/run/operation?op_id=&block=` | `operation_registry` 校验 + `run_slot._start`（op 路径） | 默认返回启动状态；`block=true` 等结束；`args` 走 JSON body；`op_id` 可传类名短名，短名多命中拒绝并列出候选 |
 | GET | `/game/status` | `backend.query_status()` | `RunStatusResult` JSON |
 | POST | `/game/stop` | `backend.stop()` | `{"stopped": bool, "source": str \| null}` JSON（无运行时 `stopped=false` + `source=null`，幂等正常结果非错误） |
 | POST | `/game/close` | `backend.close_game()` | `{"result": 文本}` JSON；窗口未就绪返回 503 |
@@ -33,7 +33,7 @@
 - `/game/capture` 直接回传 PNG 字节（区别于 MCP 的落盘返路径，同一能力、不同序列化）。
 - `/game/analyze?save_image=true`（实时模式）让 backend 顺手存盘 + 响应多带 `screenshot_path`；默认 `false` 不落盘，离线模式忽略。
 - 所有运行端点（`/game/enter`、`/game/run/one-dragon`、`/game/run/standalone`、`/game/run/operation`）经**同一个 `RunSlot`** 异步派发：op 路径（`enter` / `operation`）槽自管生命周期，app 路径（`one-dragon` / `standalone`）委托 `run_application`。
-- 自定义 op 端点：`op_id` 走 query 参数（`?op_id=...`），`args` 走 JSON body（整体 body 即 args 字典，空 body 时 `args={}`）；`block` 走 query。**业务失败一律 `200 + body 内 error/started 标志`**（`op_id` 不存在 / 非 Operation / 参数校验失败 / 并发拒绝），不引入 400/404/409——这是 HTTP 通道语义例外（与 MCP 侧拆兜底走异常通道不同），仅 `BackendNotReadyError`（及 analyze 的 `AnalyzeScreenError`）返 503。
+- 自定义 op 端点：`op_id` 走 query 参数（`?op_id=...`），`args` 走 JSON body（整体 body 即 args 字典，空 body 时 `args={}`）；`block` 走 query。三个端点的 `op_id` 都接受完整 `<module>.<ClassName>` 或类名短名（与 MCP 同一套解析；短名多命中时 describe 返回全部候选、run 拒绝并列候选），`/game/operations` 另收 `query` 按完整 `op_id` 子串过滤。**业务失败一律 `200 + body 内 error/started 标志`**（`op_id` 不存在 / 非 Operation / 短名未找到或歧义 / 参数校验失败 / 并发拒绝），不引入 400/404/409——这是 HTTP 通道语义例外（与 MCP 侧拆兜底走异常通道不同），仅 `BackendNotReadyError`（及 analyze 的 `AnalyzeScreenError`）返 503。
 - 自定义 op 节点流转图端点 `/game/operations/flow`：`op_id`（完整形态或类名短名）与 `mermaid` 都走 query，响应体与 MCP `describe_operation_flow` 的结构化返回是同一份数据（平铺，不包 `result`）。缺 `op_id`、短名未找到、解析失败一律 `200 + {error}`；核心函数不碰 backend，没有未就绪分支。
 - 配置刷新：app 路径在 `run_application` 前（槽线程内、`_start` 已赢锁后）刷新当前进程的 YAML 配置缓存，对齐 GUI 已保存设置；拒绝路径不刷新。`/game/applications` 与 `/game/operations` 是只读路径，不刷新。
 - `/game/status` 和 `/game/stop` 是统一运行态入口，覆盖 op 路径与 app 路径两类后台任务。

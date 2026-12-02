@@ -20,6 +20,7 @@ from one_dragon.utils import os_utils
 from zzz_od.backend._doc_utils import _doc_summary
 from zzz_od.backend.schemas import (
     OperationInfo,
+    OperationListQueryResult,
     OperationListResult,
     OperationParam,
 )
@@ -234,6 +235,33 @@ def scan_operations(ctx: 'ZContext', refresh: bool = False) -> OperationListResu
     return result
 
 
+def filter_operation_list(result: OperationListResult, query: str = '') -> OperationListQueryResult:
+    """按 ``query`` 子串过滤扫描结果,MCP ``list_operations`` 与 HTTP ``GET /game/operations`` 共用。
+
+    两个适配器共用此函数,单源保证两侧契约一致。条目保留完整信息(含参数 schema):
+    参数详情是否随清单带出由本函数一处决定,适配器不再加工。
+
+    Args:
+        result: ``scan_operations`` 的扫描结果。
+        query: 子串过滤(大小写不敏感,首尾空白忽略),按完整 op_id 匹配——类名
+            是其后缀,模块路径中的词也可作过滤关键字;空 = 全量。
+
+    Returns:
+        过滤结果:``total`` = 过滤前的全量 op 数,``operations`` = 命中条目
+        (原 op_id 序),``failures`` = 单模块 import 失败记录(不过滤,原样带出)。
+    """
+    needle = query.strip().lower()
+    operations = [
+        o for o in result.operations
+        if not needle or needle in o.op_id.lower()
+    ]
+    return OperationListQueryResult(
+        total=len(result.operations),
+        operations=operations,
+        failures=list(result.failures),
+    )
+
+
 def resolve_op_class(op_id: str) -> type:
     """按 ``<dotted module path>.<ClassName>`` 解析出 operation 类。
 
@@ -305,6 +333,33 @@ def _short_name_not_found_error(name: str) -> ValueError:
     return ValueError(f'未找到类名 {name} 对应的 operation{hint};完整清单用 list_operations 查')
 
 
+def resolve_unique_op(identifier: str) -> type:
+    """run 入口的唯一解析:完整 op_id 或类名短名,短名多命中拒绝。
+
+    Args:
+        identifier: 完整 op_id(``<module>.<ClassName>``,实时解析)或类名短名
+            (扫描缓存精确匹配;应用类与基类不在缓存里,短名查不到,只能用完整 op_id)。
+
+    Returns:
+        唯一命中的 operation 类。
+
+    Raises:
+        ValueError: 短名多命中(歧义,报错列候选 op_id)/ 短名未找到(附相似类名) /
+            op_id 形态解析失败(同 ``resolve_op_class``)。
+    """
+    shorts = match_short_name(identifier)
+    if shorts is None:
+        return resolve_op_class(identifier)
+    if not shorts:
+        raise _short_name_not_found_error(identifier)
+    if len(shorts) > 1:
+        ids = sorted(i.op_id for i in shorts)
+        raise ValueError(
+            f'类名 {identifier} 命中 {len(ids)} 个 operation,为避免误运行请用完整 op_id 指定: '
+            + '; '.join(ids))
+    return resolve_op_class(shorts[0].op_id)
+
+
 def validate_args(cls: type, args: dict) -> str | None:
     """校验 ``cls(ctx, **args)`` 的参数:必填齐全 + 无复杂数据类参数 + 值可 JSON 序列化。
 
@@ -349,26 +404,15 @@ def validate_args(cls: type, args: dict) -> str | None:
     return None
 
 
-def describe_operation(ctx: 'ZContext', op_id: str) -> dict:
-    """描述单个 operation 的反射参数 schema(纯反射,不实例化)。
-
-    Args:
-        ctx: ZContext(占位)。
-        op_id: 定位标识。
-
-    Returns:
-        含 op_id/class_name/module/description(用途摘要,优先 class docstring 回退 __init__
-        docstring,已去 ``:param``/``:return`` 等 Sphinx 标记)/
-        params(各 param 标 json_serializable)/debuggable 的字典。
-    """
-    cls = resolve_op_class(op_id)
+def _describe_single(cls: type) -> dict:
+    """单个 operation 类的参数 schema 反射描述(describe_operation 的单条主体)。"""
     params = _reflect_params(cls)
     # 所有必填参数 json_serializable 或 coercible(可从 dict 反序列化) → debuggable=True
     debuggable = all(
         p.json_serializable or p.coercible for p in params if p.required
     )
     return {
-        'op_id': op_id,
+        'op_id': f'{cls.__module__}.{cls.__name__}',
         'class_name': cls.__name__,
         'module': cls.__module__,
         'description': _doc_summary(cls),
@@ -385,3 +429,40 @@ def describe_operation(ctx: 'ZContext', op_id: str) -> dict:
         ],
         'debuggable': debuggable,
     }
+
+
+def describe_operation(ctx: 'ZContext', op_id: str) -> dict:
+    """描述单个 operation 的反射参数 schema(纯反射,不实例化)。
+
+    ``op_id`` 支持两种形态:完整 ``<module>.<ClassName>``(实时解析)或类名短名
+    (扫描缓存精确匹配;应用类与基类不在缓存里,短名查不到)。短名命中多个同名类时
+    返回 ``ambiguous`` 形态的全部候选(正常结果,不是错误);命中唯一时返回单条描述,
+    两种形态靠 ``ambiguous`` 键区分。
+
+    Args:
+        ctx: ZContext(占位)。
+        op_id: 完整 op_id 或类名短名。
+
+    Returns:
+        单命中: ``{op_id, class_name, module, description, params[], debuggable}``;
+        ``op_id`` 回填完整形态(短名传入时也是);``description`` = 用途摘要(优先 class
+        docstring 回退 ``__init__`` docstring,已去 ``:param``/``:return`` 等 Sphinx 标记);
+        ``params[]`` 元素含 name/annotation/required/default/json_serializable/coercible。
+        多命中: ``{ambiguous: True, count, matches[](每条同单命中结构)}``。
+
+    Raises:
+        ValueError: 短名未找到(附相似类名建议)/ 完整 op_id 形态解析失败
+            (格式非法 / 模块无该类 / 非 Operation 子类等)。
+    """
+    shorts = match_short_name(op_id)
+    if shorts is None:
+        return _describe_single(resolve_op_class(op_id))
+    if not shorts:
+        raise _short_name_not_found_error(op_id)
+    if len(shorts) > 1:
+        return {
+            'ambiguous': True,
+            'count': len(shorts),
+            'matches': [_describe_single(resolve_op_class(i.op_id)) for i in shorts],
+        }
+    return _describe_single(resolve_op_class(shorts[0].op_id))
