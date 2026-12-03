@@ -130,9 +130,9 @@
         - mission_type_name: "牲鬼·卫律使者"
         - mission_type_name: "空域戒戍者"
         - mission_type_name: "「征服者」"
-        - mission_type_name: "复写体·特里薇亚"
+        - mission_type_name: "复写体·僭越者"
           alias_list:
-            - "复写体·僭越者"
+            - "复写体·特里薇亚"
         - mission_type_name: "代理人方案培养"
           mission_type_name_display: "特训目标"
 
