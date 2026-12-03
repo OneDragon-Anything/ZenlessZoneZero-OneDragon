@@ -1,7 +1,6 @@
 import os
 
-from PySide6.QtCore import Qt, QUrl
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QWidget
 from qfluentwidgets import InfoBar, InfoBarPosition, PushButton
 
@@ -11,13 +10,10 @@ from one_dragon.base.web.common_downloader import (
     CommonDownloaderParam,
 )
 from one_dragon.utils import os_utils
-from one_dragon.utils.log_utils import log
 from one_dragon_qt.services.download_queue_service import (
     ResourceDownloadSpec,
     ResourceDownloadTaskState,
 )
-
-VIGEMBUS_RELEASES_URL = 'https://github.com/nefarius/ViGEmBus/releases/latest'
 
 
 def _after_installer_download(save_path: str, success: bool) -> None:
@@ -39,11 +35,10 @@ def enqueue_vigembus_installer(parent: QWidget) -> None:
         if ctx is not None else None
     )
     if queue is None or installer is None:
-        QDesktopServices.openUrl(QUrl(VIGEMBUS_RELEASES_URL))
         return
 
     title, tag, file_name, download_urls = installer
-    save_dir = os_utils.get_path_under_work_dir('.temp', 'vigembus')
+    save_dir = os_utils.get_path_under_work_dir('.install', 'vigembus')
     save_path = os.path.join(save_dir, file_name)
     spec = ResourceDownloadSpec(
         resource_id='vigembus',
@@ -61,7 +56,6 @@ def enqueue_vigembus_installer(parent: QWidget) -> None:
         ),
         after_download=lambda success: _after_installer_download(save_path, success),
     )
-    log.info('ViGEmBus 安装包加入下载队列')
     existing = queue.get_task(spec.task_key)
     if existing is None:
         queue.enqueue(spec)
@@ -72,12 +66,11 @@ def enqueue_vigembus_installer(parent: QWidget) -> None:
         queue.retry(spec.task_key)
     elif existing.state == ResourceDownloadTaskState.SUCCEEDED:
         if os.path.exists(save_path):
-            _after_installer_download(save_path, True)
+            os.startfile(save_path)
         else:
             # 安装包已被清理，成功任务没法再用，移除后重新下载
             queue.remove(spec.task_key)
             queue.enqueue(spec)
-    # 等待或进行中的任务继续去重，不重复添加
 
 
 def check_background_mode_available(parent: QWidget) -> bool:
