@@ -5921,17 +5921,6 @@
     - 960
     text: 回收
     lcs_percent: 0.5
-  - area_name: 左上角-街区
-    area_type: text
-    pc_rect:
-    - 238
-    - 26
-    - 388
-    - 78
-    text: 街区
-    lcs_percent: 0.5
-    goto_list:
-    - 大世界-普通
   - area_name: TAB-驱动盘
     area_type: none
     pc_rect:
