@@ -19,7 +19,11 @@ from mcp.server import MCPServer
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
-from zzz_od.backend.backend_context import BackendNotReadyError, ZzzBackendContext
+from zzz_od.backend.backend_context import (
+    AnalyzeScreenError,
+    BackendNotReadyError,
+    ZzzBackendContext,
+)
 from zzz_od.backend.http.service_routes import register_service_routes
 
 
@@ -113,22 +117,15 @@ async def handle_game_analyze(backend: ZzzBackendContext, request: Request | Non
         request: Starlette 请求对象(读 query 中的 save_image)。
 
     Returns:
-        200 + 分析结果 JSON(success / ocr_texts / screens / error / screenshot_path / vision_hint);
-        backend 未就绪时返回 503。决策优先看 ``screens``,散落文本看 ``ocr_texts``。
+        200 + 分析结果 JSON(ocr_texts / screens / screenshot_path / vision_hint);
+        backend 未就绪或分析失败时返回 503。决策优先看 ``screens``,散落文本看 ``ocr_texts``。
     """
     try:
         save_image = _query_bool(request, 'save_image', False)
         result = await asyncio.to_thread(backend.analyze, None, save_image)
-    except BackendNotReadyError as e:
+    except (BackendNotReadyError, AnalyzeScreenError) as e:
         return _err(str(e))
-    return JSONResponse({
-        "success": result.success,
-        "ocr_texts": [asdict(t) for t in result.ocr_texts],
-        "screens": [asdict(s) for s in result.screens],
-        "error": result.error,
-        "screenshot_path": result.screenshot_path,
-        "vision_hint": result.vision_hint,
-    })
+    return JSONResponse(asdict(result))
 
 
 async def handle_game_enter(backend: ZzzBackendContext, request: Request | None = None) -> Response:
@@ -152,9 +149,7 @@ async def handle_game_enter(backend: ZzzBackendContext, request: Request | None 
 
     ok, future = backend.start_run('http', lambda ctx: OpenAndEnterGame(ctx))
     if not ok:
-        st = backend.query_status()
-        return JSONResponse({'started': False, 'error': '已有运行在进行中',
-                             'source': st.source, 'hint': '先 /game/status 查状态,或 /game/stop 停止'})
+        return JSONResponse(backend.run_refusal_response('先 /game/status 查状态,或 /game/stop 停止'))
     if not block:
         st = backend.query_status()
         return JSONResponse({'started': True, 'source': 'http', 'started_at': st.started_at,
@@ -185,9 +180,10 @@ async def handle_game_stop(backend: ZzzBackendContext, _request: Request | None 
         _request: Starlette 请求对象（本处理器不使用）。
 
     Returns:
-        200 + ``backend.stop()`` 返回的 JSON。
+        200 + 停止结果 JSON（``stopped`` + ``source``；无运行时 ``stopped=False``、
+        ``source`` 为 null——幂等正常结果，非错误）。
     """
-    return JSONResponse(backend.stop())
+    return JSONResponse(asdict(backend.stop()))
 
 
 async def handle_game_close(backend: ZzzBackendContext, _request: Request | None = None) -> Response:

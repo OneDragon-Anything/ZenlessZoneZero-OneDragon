@@ -550,16 +550,16 @@ class AgentEnum(Enum):
                 '蕾米埃尔-浮晖',
                 AgentStateCheckWay.FOREGROUND_COLOR_RANGE_LENGTH,
                 template_id='remielle_floating_radiance',
-                hsv_color=(150, 255, 255),
-                hsv_color_diff=(30, 255, 200),
+                hsv_color=(143, 140, 174),
+                hsv_color_diff=(7, 37, 81),
                 max_length=100,
             ),
             AgentStateDef(
                 '蕾米埃尔-虚曜',
                 AgentStateCheckWay.COLOR_RANGE_CONNECT,
                 template_id='remielle_voidflare',
-                hsv_color=(150, 255, 255),
-                hsv_color_diff=(30, 255, 200),
+                hsv_color=(150, 73, 222),
+                hsv_color_diff=(1, 62, 34),
                 connect_cnt=1,
             ),
         ],
@@ -591,3 +591,10 @@ class AgentEnum(Enum):
                                               template_id='phoenix_pp',
                                               hsv_color=(10, 128, 255), hsv_color_diff=(10, 128, 20),
                                               connect_cnt=4)])
+
+    SEVERIAN = Agent('severian', '赛维里安', RareTypeEnum.S, AgentTypeEnum.ATTACK, DmgTypeEnum.WIND,
+                     ['severian', 'severianskin'],
+                     state_list=[AgentStateDef('赛维里安-流息', AgentStateCheckWay.FOREGROUND_COLOR_RANGE_LENGTH,
+                                               template_id='severian',
+                                               hsv_color=(19, 125, 220), hsv_color_diff=(6, 50, 30),
+                                               max_length=150)])

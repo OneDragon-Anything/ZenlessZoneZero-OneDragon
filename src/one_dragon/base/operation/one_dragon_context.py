@@ -24,12 +24,20 @@ from one_dragon.base.operation.application.application_group_manager import (
 )
 from one_dragon.base.operation.application.application_run_context import (
     ApplicationRunContext,
+    ApplicationRunContextStateEventEnum,
 )
 from one_dragon.base.operation.application.plugin_info import PluginSource
+from one_dragon.base.operation.context_app_setting_refresh_event import (
+    ContextAppSettingRefreshEvent,
+    ContextPluginRefreshEvent,
+)
 from one_dragon.base.operation.context_download_request_event import (
     ContextDownloadRequestEvent,
 )
-from one_dragon.base.operation.context_event_bus import ContextEventBus
+from one_dragon.base.operation.context_event_bus import (
+    ContextEventBus,
+    ContextEventItem,
+)
 from one_dragon.base.operation.context_lazy_signal import ContextLazySignal
 from one_dragon.base.operation.context_notify_event import ContextNotifyEvent
 from one_dragon.base.operation.one_dragon_env_context import (
@@ -39,8 +47,19 @@ from one_dragon.base.operation.one_dragon_env_context import (
 from one_dragon.base.push.push_service import PushService
 from one_dragon.base.screen.screen_loader import ScreenContext
 from one_dragon.base.screen.template_loader import TemplateLoader
-from one_dragon.utils import debug_utils, file_utils, i18_utils, log_utils, thread_utils
+from one_dragon.utils import (
+    debug_utils,
+    file_utils,
+    i18_utils,
+    log_utils,
+    os_utils,
+    thread_utils,
+)
 from one_dragon.utils.log_utils import log
+from one_dragon.utils.plugin_module_loader import (
+    DEV_PLUGIN_DIR_NAME,
+    list_repo_plugin_dirs,
+)
 
 
 class ContextKeyboardEventEnum(Enum):
@@ -96,12 +115,30 @@ class OneDragonContext(ContextEventBus, OneDragonEnvContext):
 
         # 初始化相关
         self._init_lock = threading.Lock()
+        self._registration_refresh_lock: threading.Lock = threading.Lock()
+        self._registration_refresh_pending: bool = False
+        """有任务运行时请求了刷新应用注册，等任务结束后再执行"""
+        self._registration_refresh_listening: bool = False
         self._application_registered: bool = False  # 应用是否注册完毕
         self.ready_for_application: bool = False  # 初始化完成 可以运行应用了
 
     #------------------- 需要懒加载的都使用 @cached_property -------------------#
 
     #------------------- 以下是 应用工厂相关 -------------------#
+
+    @cached_property
+    def plugins_dir(self) -> Path | None:
+        """项目根目录下的 plugins 目录，所有外部插件的代码都放在它下面。
+
+        Returns:
+            插件代码根目录；项目下没有 plugins 目录时返回 None
+        """
+        cls_file = inspect.getfile(self.__class__)
+        src_dir = file_utils.find_src_dir(cls_file)
+        if src_dir is None:
+            return None
+        plugins_dir = src_dir.parent / 'plugins'
+        return plugins_dir if plugins_dir.is_dir() else None
 
     @cached_property
     def application_plugin_dirs(self) -> list[tuple[Path, PluginSource]]:
@@ -131,14 +168,35 @@ class OneDragonContext(ContextEventBus, OneDragonEnvContext):
         if application_dir.is_dir():
             dirs.append((application_dir, PluginSource.BUILTIN))
 
-        # 计算项目根目录下的 plugins 目录（外部插件）
-        # 从 src 目录往上一级就是项目根目录
-        src_dir = file_utils.find_src_dir(cls_file)
-        if src_dir is not None:
-            project_root = src_dir.parent
-            plugins_dir = project_root / 'plugins'
-            if plugins_dir.is_dir():
-                dirs.append((plugins_dir, PluginSource.THIRD_PARTY))
+        # 插件仓库布局：plugins/<仓库>/<id>/，只认两层，不再往下深入。
+        # 插件商店要求插件代码放在仓库下的子目录里，仓库根因此不是插件根；
+        # 把仓库根也作为扫描根，它下面的插件目录才会被当成插件根加载。
+        plugins_dir = self.plugins_dir
+        if plugins_dir is not None:
+            dirs.append((plugins_dir, PluginSource.THIRD_PARTY))
+            # 开发版目录：plugins/.dev/<id>/，与商店版同一个 APP_ID，并存时只加载一份
+            dev_dir = plugins_dir / DEV_PLUGIN_DIR_NAME
+            if dev_dir.is_dir():
+                dirs.append((dev_dir, PluginSource.DEV))
+                # .dev 下同样支持仓库布局：.dev/<仓库>/<id>/，整个 git 仓库可以直接放进来
+                try:
+                    dev_children = sorted(dev_dir.iterdir())
+                except OSError:
+                    dev_children = []
+                for dev_child in dev_children:
+                    if not dev_child.is_dir() or dev_child.name.startswith('.'):
+                        continue
+                    if list_repo_plugin_dirs(dev_child):
+                        dirs.append((dev_child, PluginSource.DEV))
+            try:
+                repo_dirs = sorted(plugins_dir.iterdir())
+            except OSError:
+                repo_dirs = []
+            for repo_dir in repo_dirs:
+                if not repo_dir.is_dir() or repo_dir.name.startswith('.'):
+                    continue
+                if list_repo_plugin_dirs(repo_dir):
+                    dirs.append((repo_dir, PluginSource.THIRD_PARTY))
 
         return dirs
 
@@ -147,7 +205,49 @@ class OneDragonContext(ContextEventBus, OneDragonEnvContext):
         """应用工厂管理器"""
         return ApplicationFactoryManager(self, self.application_plugin_dirs)
 
+    def get_plugin_data_dir(self, app_id: str) -> Path:
+        """获取插件数据目录（不存在时自动创建）。
+
+        数据放在 plugin_data/<app_id>/，与插件代码装在哪里无关：APP_ID 在本机
+        是唯一的（重复的插件不会被加载），所以不同插件不会共用目录，
+        从扁平布局挪到仓库布局也不会丢数据。插件更新覆盖代码目录时不会碰到
+        这里的数据；plugin_data 已在 .gitignore 中忽略，不入库。
+
+        Args:
+            app_id: 应用标识，即插件常量模块里的 APP_ID
+
+        Returns:
+            插件数据目录路径
+
+        Raises:
+            ValueError: app_id 为空，或含路径分隔符、``..`` 等会逃出 plugin_data 的内容
+        """
+        if (
+            not isinstance(app_id, str)
+            or not app_id
+            or app_id in ('.', '..')
+            or any(c in app_id for c in '/\\:')
+        ):
+            raise ValueError(f'APP_ID 不能用作数据目录名: {app_id!r}')
+        return Path(os_utils.get_path_under_work_dir('plugin_data', app_id))
+
     #------------------- 以下是 游戏/脚本级别的 -------------------#
+
+    @cached_property
+    def plugin_market_service(self):
+        """插件市场服务。两个插件页共用，避免并发拉同一份 plugins.json、同时写同一个缓存文件。"""
+        from one_dragon.base.operation.application.plugin_market import (
+            PluginMarketService,
+        )
+        return PluginMarketService(self.env_config)
+
+    @cached_property
+    def plugin_subscription_config(self):
+        """插件订阅记录。保存时会把整份内存快照写回文件，必须只有一份实例，否则会互相覆盖。"""
+        from one_dragon.base.config.plugin_subscription_config import (
+            PluginSubscriptionConfig,
+        )
+        return PluginSubscriptionConfig()
 
     @cached_property
     def one_dragon_config(self):
@@ -198,14 +298,10 @@ class OneDragonContext(ContextEventBus, OneDragonEnvContext):
 
         使用工厂管理器自动扫描和注册应用工厂。
         """
-        # 发现并注册应用
-        non_default_factories, default_factories = self.factory_manager.discover_factories()
-
-        if non_default_factories:
-            self.run_context.registry_application(non_default_factories, default_group=False)
-
-        if default_factories:
-            self.run_context.registry_application(default_factories, default_group=True)
+        # 发现并注册应用，入口列表由 ApplicationRunContext 按工厂元数据派生
+        factories = self.factory_manager.discover_factories()
+        if factories:
+            self.run_context.registry_application(factories)
 
     def _load_plugin_screens(self) -> None:
         """加载插件的 screen_info
@@ -222,6 +318,51 @@ class OneDragonContext(ContextEventBus, OneDragonEnvContext):
                 str(screen_dir), default_app_id=plugin_info.app_id
             )
 
+    def request_application_registration_refresh(self) -> bool:
+        """安装或更新插件后请求刷新应用注册，不打断正在运行的任务。
+
+        有任务在运行时，不动当前的工厂、模块和运行依赖，只记下待刷新，
+        等应用线程真正收尾结束（FINISHED 事件）后再刷新，新版本此时才生效；
+        没有任务运行时立即刷新。
+
+        Returns:
+            是否已经立即刷新。
+        """
+        with self._registration_refresh_lock:
+            if self.run_context.is_context_stop:
+                refresh_now = True
+            else:
+                refresh_now = False
+                self._registration_refresh_pending = True
+                if not self._registration_refresh_listening:
+                    self._registration_refresh_listening = True
+                    # 监听 FINISHED 而不是 STOP：STOP 在 stop_running 里先于线程收尾发出，
+                    # 此时刷新会把运行中线程正在用的模块换掉
+                    self.run_context.event_bus.listen_event(
+                        ApplicationRunContextStateEventEnum.FINISHED,
+                        self._on_run_finished_refresh_registration,
+                    )
+        if refresh_now:
+            self.refresh_application_registration()
+            return True
+
+        log.info("有任务正在运行，应用注册刷新推迟到任务结束后")
+        # 加锁判断到设置待刷新之间任务可能刚好结束，这里补做一次，避免漏掉
+        self._run_pending_registration_refresh()
+        return False
+
+    def _on_run_finished_refresh_registration(self, event: ContextEventItem | None = None) -> None:
+        """应用执行结束事件：执行推迟的应用注册刷新。"""
+        self._run_pending_registration_refresh()
+
+    def _run_pending_registration_refresh(self) -> None:
+        """没有任务在运行且有待刷新时，执行一次刷新。"""
+        with self._registration_refresh_lock:
+            if not self._registration_refresh_pending or not self.run_context.is_context_stop:
+                return
+            self._registration_refresh_pending = False
+        self.refresh_application_registration()
+
     def refresh_application_registration(self) -> None:
         """刷新应用注册
 
@@ -233,14 +374,15 @@ class OneDragonContext(ContextEventBus, OneDragonEnvContext):
         # 清空现有注册
         self.run_context.clear_applications()
 
+        # 重新发现扫描根：启动后才 clone/创建的插件仓库目录，要在这里才会被扫到
+        for cached_name in ('plugins_dir', 'application_plugin_dirs'):
+            self.__dict__.pop(cached_name, None)
+        self.factory_manager.set_plugin_dirs(self.application_plugin_dirs)
+
         # 重新发现并注册
-        non_default_factories, default_factories = self.factory_manager.discover_factories(reload_modules=True)
-
-        if non_default_factories:
-            self.run_context.registry_application(non_default_factories, default_group=False)
-
-        if default_factories:
-            self.run_context.registry_application(default_factories, default_group=True)
+        factories = self.factory_manager.discover_factories(reload_modules=True)
+        if factories:
+            self.run_context.registry_application(factories)
 
         # 重新加载插件 screen
         self.screen_loader.reload()
@@ -257,6 +399,12 @@ class OneDragonContext(ContextEventBus, OneDragonEnvContext):
             del self.__dict__['notify_config']
 
         self._sync_current_application_after_refresh()
+
+        # 通知前端重扫应用设置入口 使新装/卸载插件的设置及时生效
+        self.dispatch_event(ContextAppSettingRefreshEvent.EVENT_ID, ContextAppSettingRefreshEvent())
+
+        # 通知插件页面重建卡片：推迟刷新结束时页面拿不到刷新完成的时机
+        self.dispatch_event(ContextPluginRefreshEvent.EVENT_ID, ContextPluginRefreshEvent())
 
         log.info("应用注册刷新完成")
 
@@ -311,9 +459,9 @@ class OneDragonContext(ContextEventBus, OneDragonEnvContext):
 
             self.init_for_application()
 
-            self.ready_for_application = True
-
             self.run_context.check_and_update_all_run_record(self.current_instance_idx)
+
+            self.ready_for_application = True
 
             self.push_service.init_push_channels()
 
@@ -407,70 +555,7 @@ class OneDragonContext(ContextEventBus, OneDragonEnvContext):
         if self.controller.game_win is not None:
             self.controller.game_win.active()
         _, img = self.controller.screenshot(independent=True)
-        base_file_name = debug_utils.save_debug_image(img, copy_screenshot=copy_screenshot)
-        self._save_overlay_patched_image(img, base_file_name)
-
-    def _save_overlay_patched_image(self, base_image, base_file_name: str) -> None:
-        try:
-            from one_dragon_qt.overlay.overlay_config import OverlayConfig
-        except Exception:
-            return
-
-        config = OverlayConfig()
-        if not config.patched_capture_enabled:
-            return
-
-        overlay_rgba = self._capture_overlay_rgba()
-        if overlay_rgba is None:
-            return
-
-        patched = self._compose_overlay_patched_image(base_image, overlay_rgba)
-        if patched is None:
-            return
-
-        debug_utils.save_debug_image(
-            patched,
-            file_name=f"{base_file_name}{config.patched_capture_suffix}",
-            copy_screenshot=False,
-        )
-
-    @staticmethod
-    def _compose_overlay_patched_image(base_image, overlay_rgba):
-        import cv2
-
-        if base_image is None or overlay_rgba is None:
-            return None
-        if len(overlay_rgba.shape) != 3 or overlay_rgba.shape[2] < 4:
-            return None
-
-        target_h, target_w = base_image.shape[:2]
-        if target_h <= 0 or target_w <= 0:
-            return None
-
-        if overlay_rgba.shape[0] != target_h or overlay_rgba.shape[1] != target_w:
-            overlay_rgba = cv2.resize(
-                overlay_rgba,
-                (target_w, target_h),
-                interpolation=cv2.INTER_LINEAR,
-            )
-
-        overlay_rgb = overlay_rgba[:, :, :3].astype("float32")
-        overlay_bgr = overlay_rgb[:, :, ::-1]  # RGBA -> BGR 通道顺序
-        alpha = (overlay_rgba[:, :, 3:4].astype("float32") / 255.0).clip(0.0, 1.0)
-        base_rgb = base_image.astype("float32")
-        patched = base_rgb * (1.0 - alpha) + overlay_bgr * alpha
-        return patched.astype("uint8")
-
-    @staticmethod
-    def _capture_overlay_rgba():
-        try:
-            from one_dragon_qt.overlay.overlay_manager import OverlayManager
-        except Exception:
-            return None
-        manager = OverlayManager.instance()
-        if manager is None:
-            return None
-        return manager.capture_overlay_rgba()
+        debug_utils.save_debug_image(img, copy_screenshot=copy_screenshot)
 
     def switch_instance(self, instance_idx: int) -> None:
         """

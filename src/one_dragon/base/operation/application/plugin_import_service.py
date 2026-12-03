@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import inspect
 import os
-import re
 import shutil
 import stat
 import zipfile
@@ -28,8 +27,22 @@ from types import TracebackType
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
+from one_dragon.base.operation.application.plugin_manifest import (
+    MANIFEST_FILE_NAME,
+    MAX_MANIFEST_BYTES,
+    PluginManifestInfo,
+    extract_manifest_info,
+    parse_manifest,
+    read_manifest_file,
+)
 from one_dragon.utils.file_utils import find_src_dir
 from one_dragon.utils.log_utils import log
+from one_dragon.utils.plugin_module_loader import (
+    FACTORY_FILE_NAME,
+    find_git_repo,
+    is_const_file,
+    is_factory_file,
+)
 
 if TYPE_CHECKING:
     from one_dragon.base.operation.one_dragon_context import OneDragonContext
@@ -119,13 +132,26 @@ class PluginImportService:
             results.append(self.import_plugin(zip_path, overwrite=overwrite))
         return results
 
-    def import_plugin(self, zip_path: str | Path, overwrite: bool = False) -> ImportResult:
-        """按旧单插件语义导入一个 ZIP 文件。"""
+    def import_plugin(
+        self,
+        zip_path: str | Path,
+        overwrite: bool = False,
+        target_dir: str | Path | None = None,
+    ) -> ImportResult:
+        """按旧单插件语义导入一个 ZIP 文件。
+
+        Args:
+            zip_path: 插件 ZIP。
+            overwrite: 目标目录已存在时是否覆盖。
+            target_dir: 原地更新用：指定写入 plugins/<仓库>/<插件> 这种仓库布局的已装目录，
+                不指定时写入 plugins/<插件名>。
+        """
         results = self._import_zip_source(
             Path(zip_path),
             overwrite=overwrite,
             selected_plugin_names=None,
             require_single=True,
+            target_override=Path(target_dir) if target_dir is not None else None,
         )
         return results[0]
 
@@ -149,6 +175,7 @@ class PluginImportService:
         overwrite: bool,
         selected_plugin_names: set[str] | None,
         require_single: bool,
+        target_override: Path | None = None,
     ) -> list[ImportResult]:
         """分析一个 ZIP 来源，并按插件根分别导入。"""
         source_name = zip_path.stem
@@ -219,7 +246,7 @@ class PluginImportService:
                     ]
 
                 return [
-                    self._import_zip_layout(zf, layout, overwrite)
+                    self._import_zip_layout(zf, layout, overwrite, target_override)
                     for layout in layouts
                 ]
         except ValueError as e:
@@ -253,12 +280,16 @@ class PluginImportService:
         zf: zipfile.ZipFile,
         layout: _ZipLayout,
         overwrite: bool,
+        target_override: Path | None = None,
     ) -> ImportResult:
         """独立导入 ZIP 中的一个插件根。"""
         plugin_name = layout.plugin_dir_name
         staging_dir: Path | None = None
         try:
-            target_dir = self._get_target_dir(plugin_name)
+            if target_override is not None:
+                target_dir = self._get_in_place_target_dir(plugin_name, target_override)
+            else:
+                target_dir = self._get_target_dir(plugin_name)
             if self._path_exists(target_dir) and not overwrite:
                 return ImportResult(
                     success=False,
@@ -317,18 +348,17 @@ class PluginImportService:
         layout: _ZipLayout,
     ) -> PluginPreviewInfo:
         """读取 ZIP 中一个插件根的预览信息。"""
-        content = zf.read(layout.preview_const_info).decode("utf-8")
+        manifest_info = PluginManifestInfo()
+        for info, relative_path in layout.members:
+            if relative_path == PurePosixPath(MANIFEST_FILE_NAME):
+                if not info.is_dir() and info.file_size <= MAX_MANIFEST_BYTES:
+                    manifest_info = extract_manifest_info(parse_manifest(zf.read(info)))
+                break
         return PluginPreviewInfo(
             plugin_name=layout.plugin_dir_name,
-            version=self._extract_const_value(content, "PLUGIN_VERSION"),
-            author=self._extract_const_value(content, "PLUGIN_AUTHOR"),
+            version=manifest_info.version or None,
+            author=manifest_info.author or None,
         )
-
-    def _extract_const_value(self, content: str, const_name: str) -> str | None:
-        """从代码内容中提取字符串常量值。"""
-        pattern = rf"{const_name}\s*=\s*['\"](.+?)['\"]"
-        match = re.search(pattern, content)
-        return match.group(1) if match else None
 
     def _analyze_zip(self, zf: zipfile.ZipFile) -> list[_ZipLayout]:
         """校验 ZIP 成员，并识别全部最外层合法插件根。"""
@@ -360,19 +390,20 @@ class PluginImportService:
             root_factory_path = next(
                 path
                 for path in file_paths
-                if path.parent == plugin_root and path.name.endswith("_factory.py")
+                if path.parent == plugin_root and is_factory_file(path.name)
             )
-            plugin_dir_name = (
-                plugin_root.name
-                if plugin_root.parts
-                else root_factory_path.name.removesuffix("_factory.py")
-            )
+            if plugin_root.parts:
+                plugin_dir_name = plugin_root.name
+            elif root_factory_path.name == FACTORY_FILE_NAME:
+                raise ValueError("无效的插件结构: factory.py 直接放在压缩包根目录时无法确定插件目录名，请放进子目录")
+            else:
+                plugin_dir_name = root_factory_path.name.removesuffix("_factory.py")
             self._validate_plugin_dir_name(plugin_dir_name)
 
             preview_const_path = next(
                 path
                 for path in file_paths
-                if path.parent == plugin_root and path.name.endswith("_const.py")
+                if path.parent == plugin_root and is_const_file(path.name)
             )
             preview_const_info = next(
                 info for info, path in archive_members if path == preview_const_path
@@ -407,18 +438,18 @@ class PluginImportService:
     ) -> list[PurePosixPath]:
         """从来源文件列表中找出互不隶属的最外层合法插件根。"""
         factory_paths = sorted(
-            (path for path in file_paths if path.name.endswith("_factory.py")),
+            (path for path in file_paths if is_factory_file(path.name)),
             key=lambda path: (len(path.parts), path.as_posix()),
         )
         if not factory_paths:
-            raise ValueError("无效的插件结构: 缺少 *_factory.py 文件")
+            raise ValueError("无效的插件结构: 缺少 factory.py（或旧写法 *_factory.py）文件")
 
         factory_paths_by_dir: dict[PurePosixPath, list[PurePosixPath]] = {}
         const_paths_by_dir: dict[PurePosixPath, list[PurePosixPath]] = {}
         for path in factory_paths:
             factory_paths_by_dir.setdefault(path.parent, []).append(path)
         for path in file_paths:
-            if path.name.endswith("_const.py"):
+            if is_const_file(path.name):
                 const_paths_by_dir.setdefault(path.parent, []).append(path)
 
         plugin_roots: list[PurePosixPath] = []
@@ -431,13 +462,13 @@ class PluginImportService:
 
             root_factory_paths = factory_paths_by_dir[factory_dir]
             if len(root_factory_paths) > 1:
-                raise ValueError("无效的插件结构: 插件根目录不能包含多个 *_factory.py 文件")
+                raise ValueError("无效的插件结构: 插件根目录不能包含多个工厂文件（factory.py / *_factory.py）")
 
             root_const_paths = const_paths_by_dir.get(factory_dir, [])
             if not root_const_paths:
-                raise ValueError("无效的插件结构: 插件根目录缺少 *_const.py 文件")
+                raise ValueError("无效的插件结构: 插件根目录缺少 const.py（或旧写法 *_const.py）文件")
             if len(root_const_paths) > 1:
-                raise ValueError("无效的插件结构: 插件根目录不能包含多个 *_const.py 文件")
+                raise ValueError("无效的插件结构: 插件根目录不能包含多个常量文件（const.py / *_const.py）")
 
             plugin_roots.append(factory_dir)
 
@@ -638,16 +669,16 @@ class PluginImportService:
             return None
 
         try:
-            const_file = self._find_primary_const_file(dir_path)
+            self._find_primary_const_file(dir_path)
             self._validate_directory_symlinks(dir_path)
-            content = const_file.read_text(encoding="utf-8")
         except Exception:
             return None
 
+        manifest_info = extract_manifest_info(read_manifest_file(dir_path / MANIFEST_FILE_NAME))
         return PluginPreviewInfo(
             plugin_name=dir_path.name,
-            version=self._extract_const_value(content, "PLUGIN_VERSION"),
-            author=self._extract_const_value(content, "PLUGIN_AUTHOR"),
+            version=manifest_info.version or None,
+            author=manifest_info.author or None,
         )
 
     def preview_plugins_from_directory(
@@ -670,11 +701,13 @@ class PluginImportService:
         layout: _DirectoryLayout,
     ) -> PluginPreviewInfo:
         """读取松散目录中一个插件根的预览信息。"""
-        content = layout.preview_const_path.read_text(encoding="utf-8")
+        manifest_info = extract_manifest_info(
+            read_manifest_file(layout.source_dir / MANIFEST_FILE_NAME)
+        )
         return PluginPreviewInfo(
             plugin_name=layout.plugin_dir_name,
-            version=self._extract_const_value(content, "PLUGIN_VERSION"),
-            author=self._extract_const_value(content, "PLUGIN_AUTHOR"),
+            version=manifest_info.version or None,
+            author=manifest_info.author or None,
         )
 
     def _analyze_directory(self, source_dir: Path) -> list[_DirectoryLayout]:
@@ -693,7 +726,7 @@ class PluginImportService:
             preview_const_path = next(
                 path
                 for path in file_paths
-                if path.parent == plugin_root and path.name.endswith("_const.py")
+                if path.parent == plugin_root and is_const_file(path.name)
             )
             layouts.append(
                 _DirectoryLayout(
@@ -780,17 +813,17 @@ class PluginImportService:
 
     def _find_primary_const_file(self, plugin_dir: Path) -> Path:
         """校验插件根第一层，并返回主 factory 对应的 const 文件。"""
-        root_factory_files = sorted(plugin_dir.glob("*_factory.py"))
+        root_factory_files = sorted(p for p in plugin_dir.glob("*.py") if is_factory_file(p.name))
         if not root_factory_files:
-            raise ValueError("无效的插件结构: 插件根目录缺少 *_factory.py 文件")
+            raise ValueError("无效的插件结构: 插件根目录缺少 factory.py（或旧写法 *_factory.py）文件")
         if len(root_factory_files) > 1:
-            raise ValueError("无效的插件结构: 插件根目录不能包含多个 *_factory.py 文件")
+            raise ValueError("无效的插件结构: 插件根目录不能包含多个工厂文件（factory.py / *_factory.py）")
 
-        root_const_files = sorted(plugin_dir.glob("*_const.py"))
+        root_const_files = sorted(p for p in plugin_dir.glob("*.py") if is_const_file(p.name))
         if not root_const_files:
-            raise ValueError("无效的插件结构: 插件根目录缺少 *_const.py 文件")
+            raise ValueError("无效的插件结构: 插件根目录缺少 const.py（或旧写法 *_const.py）文件")
         if len(root_const_files) > 1:
-            raise ValueError("无效的插件结构: 插件根目录不能包含多个 *_const.py 文件")
+            raise ValueError("无效的插件结构: 插件根目录不能包含多个常量文件（const.py / *_const.py）")
 
         return root_const_files[0]
 
@@ -821,6 +854,34 @@ class PluginImportService:
             raise ValueError("插件目标路径不是目录")
         return target_dir
 
+    def _get_in_place_target_dir(self, plugin_dir_name: str, target_dir: Path) -> Path:
+        """校验并返回原地更新的目标目录：只允许 plugins/<仓库>/<插件> 这一种位置。
+
+        仓库布局的插件装在 plugins/<仓库>/<插件>/，商店更新要写回这里，
+        不能在 plugins/ 下另建一份平铺副本。隐藏目录（如 plugins/.dev 开发版）不允许。
+
+        Args:
+            plugin_dir_name: ZIP 里的插件目录名，必须是合法目录名。
+            target_dir: 已装插件所在的目录。
+
+        Raises:
+            ValueError: 目标不在 plugins/<仓库>/<插件> 位置，或是符号链接。
+        """
+        self._validate_plugin_dir_name(plugin_dir_name)
+        plugins_root = self._plugins_root()
+        resolved = target_dir.resolve(strict=False)
+        if not resolved.is_relative_to(plugins_root):
+            raise ValueError("原地更新的目标不在 plugins 目录下")
+        parts = resolved.relative_to(plugins_root).parts
+        if len(parts) != 2 or parts[0].startswith('.'):
+            raise ValueError("原地更新只支持 plugins/<仓库>/<插件> 位置的目录")
+        repo_dir = plugins_root / parts[0]
+        if repo_dir.is_symlink() or target_dir.is_symlink():
+            raise ValueError("插件目标目录不能是符号链接")
+        if resolved.exists() and not resolved.is_dir():
+            raise ValueError("插件目标路径不是目录")
+        return resolved
+
     def _new_staging_dir(self, plugin_dir_name: str) -> Path:
         """创建同一文件系统中的临时目录路径。"""
         plugins_root = self._plugins_root()
@@ -828,8 +889,14 @@ class PluginImportService:
         return plugins_root / f".{plugin_dir_name}.tmp-{uuid4().hex}"
 
     def _replace_plugin_dir(self, staging_dir: Path, target_dir: Path, overwrite: bool) -> None:
-        """用已完成的临时目录替换目标目录，失败时恢复旧版本。"""
+        """用已完成的临时目录替换目标目录，失败时恢复旧版本。
+
+        目标目录里带 git 仓库时也照样替换：商店更新和订阅不允许被拦。
+        这种目录不删旧版本，改名为同级的隐藏备份目录留在原处，日志给出路径，
+        需要时手动恢复；普通目录替换成功后照常清理备份。
+        """
         backup_dir: Path | None = None
+        keep_backup: bool = False
         if self._path_exists(target_dir):
             if not overwrite:
                 raise FileExistsError(f"插件目录已存在: {target_dir.name}")
@@ -837,6 +904,13 @@ class PluginImportService:
                 raise ValueError("插件目标目录不能是符号链接")
             if not target_dir.is_dir():
                 raise ValueError("插件目标路径不是目录")
+            # 仓库布局原地更新时目标在 plugins/<仓库>/<插件>，.git 在仓库根上，要看上一级
+            git_top = (
+                target_dir
+                if target_dir.parent == self._plugins_root()
+                else target_dir.parent
+            )
+            keep_backup = find_git_repo(git_top) is not None
             backup_dir = target_dir.with_name(f".{target_dir.name}.backup-{uuid4().hex}")
             target_dir.replace(backup_dir)
 
@@ -848,13 +922,24 @@ class PluginImportService:
             raise
         else:
             if backup_dir is not None and self._path_exists(backup_dir):
+                if keep_backup:
+                    log.warning(
+                        f"插件目录含 git 仓库，旧版本未删除，已备份到 {backup_dir}，需要时手动恢复"
+                    )
+                    return
                 try:
                     self._remove_path(backup_dir)
                 except Exception as e:
                     log.warning(f"清理插件备份目录失败: {backup_dir}, {e}")
 
-    def delete_plugin(self, plugin_dir: str | Path) -> ImportResult:
-        """删除 plugins 根目录下的一个插件目录。"""
+    def delete_plugin(self, plugin_dir: str | Path, backup_git: bool = False) -> ImportResult:
+        """删除 plugins 根目录下的一个插件目录。
+
+        Args:
+            plugin_dir: 插件目录。
+            backup_git: 目录含 git 仓库时，是否改名为同级隐藏备份目录而不是拒绝。
+                备份目录以 . 开头，不会被扫描为插件，旧内容需要时可手动恢复。
+        """
         plugin_path = Path(plugin_dir)
         if isinstance(plugin_dir, str) and not plugin_path.is_absolute():
             plugin_path = self.plugins_dir / plugin_path
@@ -896,6 +981,32 @@ class PluginImportService:
                 success=False,
                 plugin_name=plugin_name,
                 message="只能删除插件目录",
+            )
+
+        git_dir = find_git_repo(plugin_dir_resolved)
+        if git_dir is not None:
+            if not backup_git:
+                return ImportResult(
+                    success=False,
+                    plugin_name=plugin_name,
+                    message=f"插件目录含 git 仓库（{git_dir.name}），不能在这里删除，请手动处理",
+                )
+            # 不销毁可能未提交的内容：改名成隐藏备份留在原处
+            backup_dir = plugin_dir_resolved.with_name(f".{plugin_name}.backup-{uuid4().hex}")
+            try:
+                plugin_dir_resolved.replace(backup_dir)
+            except Exception as e:
+                log.error(f"备份插件目录失败: {e}", exc_info=True)
+                return ImportResult(
+                    success=False,
+                    plugin_name=plugin_name,
+                    message=f"备份失败: {e}",
+                )
+            log.warning(f"插件目录含 git 仓库，未直接删除，已备份到 {backup_dir}，需要时手动恢复")
+            return ImportResult(
+                success=True,
+                plugin_name=plugin_name,
+                message=f"已移除，含 git 仓库的旧目录备份在 {backup_dir.name}",
             )
 
         try:

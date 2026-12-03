@@ -60,7 +60,7 @@ class WitheredDomainSettingInterface(VerticalScrollInterface, GroupIdMixin):
         left_layout.setContentsMargins(0, 0, 0, 0)
         left_widget.setLayout(left_layout)
 
-        self.help_opt = HelpCard(url='https://one-dragon.com/zzz/zh/feat/feat_one_dragon/hollow_zero.html')
+        self.help_opt = HelpCard(url='https://one-dragon.com/zzz/zh/feat/feat_one_dragon/withered_domain.html')
         left_layout.addWidget(self.help_opt)
 
         # 创建一个组合框设置卡片，标题为“挑战副本”
@@ -78,6 +78,13 @@ class WitheredDomainSettingInterface(VerticalScrollInterface, GroupIdMixin):
             content='完整通关，用于完成委托任务'
         )
         left_layout.addWidget(self.weekly_plan_times_opt)
+
+        self.daily_plan_times_opt = SpinBoxSettingCard(
+            icon=FluentIcon.CALENDAR,  # 选择与时间相关的图标
+            title='每天进入次数',
+            content='将空洞分摊到每天运行',
+        )
+        left_layout.addWidget(self.daily_plan_times_opt)
 
         self.extra_task_opt = ComboBoxSettingCard(
             icon=FluentIcon.CALENDAR,  # 选择与时间相关的图标
@@ -111,13 +118,6 @@ class WitheredDomainSettingInterface(VerticalScrollInterface, GroupIdMixin):
             title='挑战配置', content='选择角色、鸣徽和事件',
         )
         right_layout.addWidget(self.challenge_config_opt)
-
-        self.daily_plan_times_opt = SpinBoxSettingCard(
-            icon=FluentIcon.CALENDAR,  # 选择与时间相关的图标
-            title='每天进入次数',
-            content='将空洞分摊到每天运行',
-        )
-        right_layout.addWidget(self.daily_plan_times_opt)
 
         self.extra_exit_opt = ComboBoxSettingCard(
             icon=FluentIcon.CALENDAR,  # 选择与时间相关的图标
