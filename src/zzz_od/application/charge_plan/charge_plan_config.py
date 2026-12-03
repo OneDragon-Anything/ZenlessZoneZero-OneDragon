@@ -110,7 +110,6 @@ class ChargePlanConfig(ApplicationConfig):
     # 资源表改名后，已保存计划仍可能带着旧的合法名称。
     _LEGACY_MISSION_TYPE_NAMES: ClassVar[dict[str, str]] = {
         '迅雷与裂爪': '迅脊与裂爪',
-        '复写体·僭越者': '复写体·特里薇亚',
     }
 
     def _migrate_legacy_mission_type_names(self) -> None:
