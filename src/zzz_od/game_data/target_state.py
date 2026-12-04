@@ -190,6 +190,12 @@ DETECTION_TASKS: List[DetectionTask] = [
                 {"template_name": "target_state/boss_kusariku", "threshold": 0.85},
                 clear_on_miss=True,
             ),
+            TargetStateDef(
+                "首领-新生之结",
+                TargetCheckWay.TEMPLATE_MATCH_MULTI,
+                {"template_name": "target_state/boss_xinsheng", "threshold": 0.85},
+                clear_on_miss=True,
+            ),
         ],
     ),
 ]

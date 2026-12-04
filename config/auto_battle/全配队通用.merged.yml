@@ -16,55 +16,101 @@
     - "debug_name": "薇斯珀-首领交互-切人-第二套"
       "interrupt_states": "![按键禁用-普通攻击, 0, 999]"
       "operations":
-      - "op_name": "等待秒数"
-        "seconds": 1.2
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 6
+        "way": "按下"
       - "op_name": "按键-切换角色-下一个"
-      - "op_name": "等待秒数"
-        "seconds": 1.4
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 7
+        "way": "按下"
       - "op_name": "按键-切换角色-下一个"
-      - "op_name": "等待秒数"
-        "seconds": 1.8
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 9
+        "way": "按下"
       - "op_name": "按键-切换角色-下一个"
-      - "op_name": "等待秒数"
-        "seconds": 1.4
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 7
+        "way": "按下"
       - "op_name": "按键-切换角色-下一个"
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 11
+        "way": "按下"
       - "op_name": "等待秒数"
-        "seconds": 2.3
+        "seconds": 0.1
       - "op_name": "按键-切换角色-下一个"
-      - "op_name": "等待秒数"
-        "seconds": 10
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 50
+        "way": "按下"
       "states": "[按键禁用-普通攻击, 0, 999] & [自定义-薇斯珀-第一套已打完, 0, 180]"
     - "debug_name": "薇斯珀-首领交互-切人-第一套"
       "interrupt_states": "![按键禁用-普通攻击, 0, 999]"
       "operations":
-      - "op_name": "等待秒数"
-        "seconds": 0.6
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 3
+        "way": "按下"
       - "op_name": "按键-切换角色-下一个"
-      - "op_name": "等待秒数"
-        "seconds": 1.4
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 7
+        "way": "按下"
       - "op_name": "按键-切换角色-下一个"
-      - "op_name": "等待秒数"
-        "seconds": 1.6
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 8
+        "way": "按下"
       - "op_name": "按键-切换角色-下一个"
-      - "op_name": "等待秒数"
-        "seconds": 1.8
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 9
+        "way": "按下"
       - "op_name": "设置状态"
         "state": "自定义-薇斯珀-第一套已打完"
       - "op_name": "按键-切换角色-下一个"
-      - "op_name": "等待秒数"
-        "seconds": 10
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 50
+        "way": "按下"
       "states": "[按键禁用-普通攻击, 0, 999] & ![自定义-薇斯珀-第一套已打完, 0, 180]"
     - "debug_name": "薇斯珀-首领交互-闪避"
       "interrupt_states": "[按键禁用-普通攻击, 0, 999]"
       "operations":
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 17
+        "way": "按下"
       - "op_name": "等待秒数"
-        "seconds": 3.5
+        "seconds": 0.1
       - "op_name": "按键-闪避"
-      - "op_name": "等待秒数"
-        "seconds": 0.2
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 1
+        "way": "按下"
       - "op_name": "按键-闪避"
-      - "op_name": "等待秒数"
-        "seconds": 3
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 15
+        "way": "按下"
       "states": "[按键禁用-终结技, 0, 999]"
   - "debug_name": "基塔布鲁-首领交互"
     "states": "[首领-基塔布鲁, 0, 999]"
@@ -72,133 +118,284 @@
     - "debug_name": "基塔布鲁-首领交互-切人"
       "interrupt_states": "![按键禁用-普通攻击, 0, 999]"
       "operations":
-      - "op_name": "等待秒数"
-        "seconds": 0.8
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 4
+        "way": "按下"
       - "op_name": "按键-切换角色-下一个"
-      - "op_name": "等待秒数"
-        "seconds": 1.2
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 6
+        "way": "按下"
       - "op_name": "按键-切换角色-下一个"
-      - "op_name": "等待秒数"
-        "seconds": 1.4
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 7
+        "way": "按下"
       - "op_name": "按键-切换角色-下一个"
-      - "op_name": "等待秒数"
-        "seconds": 10
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 50
+        "way": "按下"
       "states": "[按键禁用-普通攻击, 0, 999]"
     - "debug_name": "基塔布鲁-首领交互-闪避"
       "interrupt_states": "[按键禁用-普通攻击, 0, 999]"
       "operations":
-      - "op_name": "等待秒数"
-        "seconds": 3
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 15
+        "way": "按下"
       - "op_name": "按键-闪避"
-      - "op_name": "等待秒数"
-        "seconds": 0.2
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 1
+        "way": "按下"
       - "op_name": "按键-闪避"
-      - "op_name": "等待秒数"
-        "seconds": 3
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 15
+        "way": "按下"
       "states": "[按键禁用-终结技, 0, 999]"
   - "debug_name": "猎血清道夫-首领交互"
     "states": "[首领-猎血清道夫, 0, 999]"
     "sub_handlers":
     - "debug_name": "猎血清道夫-首领交互-切人"
       "operations":
-      - "op_name": "等待秒数"
-        "seconds": 0.8
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 4
+        "way": "按下"
       - "op_name": "按键-切换角色-下一个"
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 7
+        "way": "按下"
       - "op_name": "等待秒数"
-        "seconds": 1.5
+        "seconds": 0.1
       - "op_name": "按键-切换角色-下一个"
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 6
+        "way": "按下"
       - "op_name": "等待秒数"
-        "seconds": 1.3
+        "seconds": 0.1
       - "op_name": "按键-切换角色-下一个"
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 7
+        "way": "按下"
       - "op_name": "等待秒数"
-        "seconds": 1.5
+        "seconds": 0.1
       - "op_name": "按键-切换角色-下一个"
-      - "op_name": "等待秒数"
-        "seconds": 2
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 10
+        "way": "按下"
       - "op_name": "按键-切换角色-下一个"
-      - "op_name": "等待秒数"
-        "seconds": 10
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 50
+        "way": "按下"
       "states": "[按键禁用-普通攻击, 0, 999]"
     - "debug_name": "猎血清道夫-首领交互-闪避"
       "interrupt_states": "[按键禁用-普通攻击, 0, 999]"
       "operations":
-      - "op_name": "等待秒数"
-        "seconds": 6
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 30
+        "way": "按下"
       "states": "[按键禁用-终结技, 0, 999]"
   - "debug_name": "熔狱行赭-首领交互"
     "states": "[首领-熔狱行赭, 0, 999]"
     "sub_handlers":
     - "debug_name": "熔狱行赭-首领交互-切人"
       "operations":
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 4
+        "way": "按下"
       - "op_name": "等待秒数"
-        "seconds": 0.9
+        "seconds": 0.1
       - "op_name": "按键-切换角色-下一个"
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 6
+        "way": "按下"
       - "op_name": "等待秒数"
-        "seconds": 1.3
+        "seconds": 0.1
       - "op_name": "按键-切换角色-下一个"
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 7
+        "way": "按下"
       - "op_name": "等待秒数"
-        "seconds": 1.5
+        "seconds": 0.1
       - "op_name": "按键-切换角色-下一个"
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 9
+        "way": "按下"
       - "op_name": "等待秒数"
-        "seconds": 1.9
+        "seconds": 0.1
       - "op_name": "按键-切换角色-下一个"
-      - "op_name": "等待秒数"
-        "seconds": 1
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 5
+        "way": "按下"
       "states": "[按键禁用-普通攻击, 0, 999]"
     - "debug_name": "熔狱行赭-首领交互-闪避"
       "interrupt_states": "[按键禁用-普通攻击, 0, 999]"
       "operations":
-      - "op_name": "等待秒数"
-        "seconds": 6
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 30
+        "way": "按下"
       "states": "[按键禁用-终结技, 0, 999]"
   - "debug_name": "焚昼余火·法厄同-首领交互"
     "states": "[首领-焚昼余火·法厄同, 0, 999]"
     "sub_handlers":
     - "debug_name": "焚昼余火·法厄同-首领交互-切人"
       "operations":
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 9
+        "way": "按下"
       - "op_name": "等待秒数"
-        "seconds": 1.95
+        "seconds": 0.15
       - "op_name": "按键-切换角色-下一个"
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 10
+        "way": "按下"
       - "op_name": "等待秒数"
-        "seconds": 2.05
+        "seconds": 0.05
       - "op_name": "按键-切换角色-下一个"
-      - "op_name": "等待秒数"
-        "seconds": 1.2
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 6
+        "way": "按下"
       - "op_name": "按键-切换角色-下一个"
-      - "op_name": "等待秒数"
-        "seconds": 10
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 50
+        "way": "按下"
       "states": "[按键禁用-普通攻击, 0, 999]"
     - "debug_name": "焚昼余火·法厄同-首领交互-闪避"
       "interrupt_states": "[按键禁用-普通攻击, 0, 999]"
       "operations":
-      - "op_name": "等待秒数"
-        "seconds": 6
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 30
+        "way": "按下"
       "states": "[按键禁用-终结技, 0, 999]"
   - "debug_name": "库萨里库-首领交互"
     "states": "[首领-库萨里库, 0, 999]"
     "sub_handlers":
     - "debug_name": "库萨里库-首领交互-切人"
       "operations":
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 11
+        "way": "按下"
       - "op_name": "等待秒数"
-        "seconds": 2.3
+        "seconds": 0.1
       - "op_name": "按键-切换角色-下一个"
-      - "op_name": "等待秒数"
-        "seconds": 1.0
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 5
+        "way": "按下"
       - "op_name": "按键-切换角色-下一个"
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 7
+        "way": "按下"
       - "op_name": "等待秒数"
-        "seconds": 1.55
+        "seconds": 0.15
       - "op_name": "按键-切换角色-下一个"
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 7
+        "way": "按下"
       - "op_name": "等待秒数"
-        "seconds": 1.45
+        "seconds": 0.05
       - "op_name": "按键-切换角色-下一个"
-      - "op_name": "等待秒数"
-        "seconds": 10
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 50
+        "way": "按下"
       "states": "[按键禁用-普通攻击, 0, 999]"
     - "debug_name": "库萨里库-首领交互-闪避"
       "interrupt_states": "[按键禁用-普通攻击, 0, 999]"
       "operations":
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 30
+        "way": "按下"
+      "states": "[按键禁用-终结技, 0, 999]"
+  - "debug_name": "新生之结-首领交互"
+    "states": "[首领-新生之结, 0, 999]"
+    "sub_handlers":
+    - "debug_name": "新生之结-首领交互-切人"
+      "operations":
       - "op_name": "等待秒数"
-        "seconds": 6
+        "seconds": 0.63
+      - "op_name": "按键-切换角色-下一个"
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 5
+        "way": "按下"
+      - "op_name": "等待秒数"
+        "seconds": 0.11
+      - "op_name": "按键-切换角色-下一个"
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 9
+        "way": "按下"
+      - "op_name": "等待秒数"
+        "seconds": 0.16
+      - "op_name": "按键-切换角色-下一个"
+      "states": "[按键禁用-普通攻击, 0, 999]"
+    - "debug_name": "新生之结-首领交互-闪避"
+      "interrupt_states": "[按键禁用-普通攻击, 0, 999]"
+      "operations":
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "press": 0.1
+        "repeat": 30
+        "way": "按下"
       "states": "[按键禁用-终结技, 0, 999]"
   "interval": 0.01
   "priority": 100
