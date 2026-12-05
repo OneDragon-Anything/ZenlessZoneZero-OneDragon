@@ -1,14 +1,24 @@
+import hashlib
 import os
+import shutil
 import time
 import urllib.request
 import zipfile
+from pathlib import Path
 
 import onnxruntime as ort
 
 from one_dragon.utils import gpu_executor
+from one_dragon.utils.gpu_executor import ProviderSpec
 from one_dragon.yolo.log_utils import log
 
 _GH_PROXY_URL = 'https://ghfast.top'
+_COREML_PROVIDER = 'CoreMLExecutionProvider'
+_DEFAULT_COREML_OPTIONS: dict[str, str] = {
+    'ModelFormat': 'MLProgram',
+    'MLComputeUnits': 'ALL',
+    'RequireStaticInputShapes': '1',
+}
 
 
 class OnnxModelLoader:
@@ -121,44 +131,82 @@ class OnnxModelLoader:
 
         log.info('解压完成 %s', zip_file_path)
 
+    @staticmethod
+    def _prepare_coreml_cache_dir(onnx_path: Path) -> Path | None:
+        """按模型文件内容哈希生成 CoreML 缓存目录，并清理同名模型的旧缓存。"""
+        if not onnx_path.is_file():
+            return None
+        try:
+            with onnx_path.open('rb') as f:
+                model_hash = hashlib.file_digest(f, 'sha256').hexdigest()[:16]
+            cache_root = onnx_path.parent / 'coreml_cache'
+            prefix = f'{onnx_path.stem}_'
+            cache_dir = cache_root / f'{prefix}{model_hash}'
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            for old_dir in cache_root.iterdir():
+                if old_dir != cache_dir and old_dir.is_dir() and old_dir.name.startswith(prefix):
+                    shutil.rmtree(old_dir, ignore_errors=True)
+            return cache_dir
+        except OSError:
+            log.warning('准备 CoreML 模型缓存目录失败，将不启用磁盘缓存: %s', onnx_path, exc_info=True)
+            return None
+
+    def _build_providers(self) -> list[ProviderSpec]:
+        """根据配置与当前环境构建 ONNX Runtime 执行提供程序列表。"""
+        if not self.gpu:
+            return ['CPUExecutionProvider']
+
+        availables = ort.get_available_providers()
+        if 'CUDAExecutionProvider' in availables:
+            return ['CUDAExecutionProvider']
+        if 'DmlExecutionProvider' in availables:
+            return ['DmlExecutionProvider']
+        if _COREML_PROVIDER in availables:
+            coreml_options = dict(_DEFAULT_COREML_OPTIONS)
+            cache_dir = self._prepare_coreml_cache_dir(Path(self.model_dir_path) / 'model.onnx')
+            if cache_dir is not None:
+                coreml_options['ModelCacheDirectory'] = str(cache_dir)
+            return [(_COREML_PROVIDER, coreml_options), 'CPUExecutionProvider']
+
+        log.warning('未找到GPU执行提供程序，回退到CPU')
+        return ['CPUExecutionProvider']
+
     def load_model(self) -> None:
         """
         加载模型
         :return:
         """
-        availables = ort.get_available_providers()
-
-        if self.gpu:
-            if 'CUDAExecutionProvider' in availables:
-                providers = ['CUDAExecutionProvider']
-            elif 'DmlExecutionProvider' in availables:
-                providers = ['DmlExecutionProvider']
-            else:
-                providers = ['CPUExecutionProvider']
-                log.warning('未找到GPU执行提供程序，回退到CPU')
-        else:
-            providers = ['CPUExecutionProvider']
+        providers = self._build_providers()
 
         onnx_path = os.path.join(self.model_dir_path, 'model.onnx')
         log.info('加载模型 %s', onnx_path)
 
         session_options = ort.SessionOptions()
-        if "DmlExecutionProvider" in providers:
+        if gpu_executor.has_provider(providers, 'DmlExecutionProvider'):
             session_options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
             session_options.enable_mem_pattern = False
         # 关闭线程池自旋：ORT 默认线程空闲时忙等不睡，会持续占用 CPU 并拖慢推理
         session_options.add_session_config_entry('session.intra_op.allow_spinning', '0')
         session_options.add_session_config_entry('session.inter_op.allow_spinning', '0')
 
+        def _create_session(target_providers: list[ProviderSpec]) -> ort.InferenceSession:
+            return gpu_executor.create_onnx_session(
+                lambda: ort.InferenceSession(
+                    onnx_path,
+                    sess_options=session_options,
+                    providers=target_providers,
+                ),
+                providers=target_providers,
+            )
+
         log.info('开始创建ONNX Runtime会话 %s providers=%s', onnx_path, providers)
-        self.session = gpu_executor.create_onnx_session(
-            lambda: ort.InferenceSession(
-                onnx_path,
-                sess_options=session_options,
-                providers=providers,
-            ),
-            providers=providers,
-        )
+        try:
+            self.session = _create_session(providers)
+        except Exception:
+            if not gpu_executor.has_provider(providers, _COREML_PROVIDER):
+                raise
+            log.warning('CoreML 会话创建失败，回退到 CPUExecutionProvider: %s', onnx_path, exc_info=True)
+            self.session = _create_session(['CPUExecutionProvider'])
         log.info('创建ONNX Runtime会话完成 providers=%s', self.session.get_providers())
         self.get_input_details()
         self.get_output_details()
