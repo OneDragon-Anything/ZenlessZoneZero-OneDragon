@@ -16,6 +16,7 @@ from one_dragon.base.web.common_downloader import (
     CommonDownloaderParam,
 )
 from one_dragon.utils import os_utils
+from one_dragon.utils.i18_utils import gt
 from one_dragon.utils.log_utils import log
 from one_dragon_qt.services.download_queue_service import (
     ResourceDownloadSpec,
@@ -97,8 +98,8 @@ def enqueue_vigembus_installer(parent: QWidget) -> str | None:
 def _update_infobar_content(bar: InfoBar, content: str) -> None:
     """更新已有 InfoBar 的正文内容，并按当前定位重新对齐。"""
     bar.content = content
-    bar.contentLabel.setText(content)
-    bar.adjustSize()
+    bar._adjustText()
+    bar.resize(bar.sizeHint())
     if bar.position != InfoBarPosition.NONE:
         manager = InfoBarManager.make(bar.position)
         parent = bar.parent()
@@ -116,28 +117,28 @@ def check_background_mode_available(parent: QWidget) -> bool:
     if not pc_button_utils.is_vigembus_driver_installed():
         bar = InfoBar(
             icon=InfoBarIcon.WARNING,
-            title='后台模式不可用',
-            content='未检测到 ViGEmBus 驱动',
+            title=gt('后台模式不可用'),
+            content=gt('未检测到 ViGEmBus 驱动'),
             orient=Qt.Orientation.Horizontal,
             isClosable=True,
             duration=10000,
             position=InfoBarPosition.TOP_RIGHT,
             parent=parent,
         )
-        btn = PushButton('下载并安装')
+        btn = PushButton(gt('下载并安装'))
 
         def _on_click() -> None:
             result = enqueue_vigembus_installer(parent)
             if result == 'queued':
-                btn.setText('已加入队列')
+                btn.setText(gt('已加入队列'))
                 btn.setEnabled(False)
-                _update_infobar_content(bar, '已加入下载队列，下载完成后会自动打开安装程序')
+                _update_infobar_content(bar, gt('已加入下载队列，下载完成后会自动打开安装程序'))
             elif result == 'opened':
-                _update_infobar_content(bar, '已打开安装程序')
+                _update_infobar_content(bar, gt('已打开安装程序'))
             elif result == 'open_failed':
-                _update_infobar_content(bar, '未启动安装程序，可再次点击重试')
+                _update_infobar_content(bar, gt('未启动安装程序，可再次点击重试'))
             else:
-                _update_infobar_content(bar, '当前无法加入下载队列')
+                _update_infobar_content(bar, gt('当前无法加入下载队列'))
 
         btn.clicked.connect(_on_click)
         bar.addWidget(btn)

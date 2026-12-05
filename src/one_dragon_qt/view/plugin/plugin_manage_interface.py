@@ -293,7 +293,7 @@ class PluginManageInterface(PluginOperationMixin, VerticalScrollInterface):
         preview_lines: list[str] = []
         for file_path, preview in previews:
             if preview is None:
-                preview_lines.append(f"• {Path(file_path).stem} (无法读取信息)")
+                preview_lines.append(f"• {Path(file_path).stem} ({gt('无法读取信息')})")
                 continue
 
             line = f"• {preview.plugin_name}"
@@ -395,7 +395,7 @@ class PluginManageInterface(PluginOperationMixin, VerticalScrollInterface):
 
             if downgrade_overwrite:
                 warnings = [
-                    f'{name}: {new_version or "未知"} ← {old_version or "未知"}'
+                    f'{name}: {new_version or gt("未知")} ← {old_version or gt("未知")}'
                     for _, name, new_version, old_version in downgrade_overwrite
                 ]
                 msg = MessageBox(
@@ -566,7 +566,7 @@ class PluginManageInterface(PluginOperationMixin, VerticalScrollInterface):
 
             if downgrade_overwrite:
                 warnings = [
-                    f'{name}: {new_version or "未知"} ← {old_version or "未知"}'
+                    f'{name}: {new_version or gt("未知")} ← {old_version or gt("未知")}'
                     for name, new_version, old_version in downgrade_overwrite
                 ]
                 msg = MessageBox(
