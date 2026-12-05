@@ -40,6 +40,7 @@ from qfluentwidgets import (
     themeColor,
 )
 
+from one_dragon.base.config.config_item import ConfigItem
 from one_dragon.base.geometry.point import Point
 from one_dragon.base.geometry.rectangle import Rect
 from one_dragon.base.screen.template_info import (
@@ -53,6 +54,7 @@ from one_dragon.utils.log_utils import log
 from one_dragon_qt.widgets.vertical_scroll_interface import VerticalScrollInterface
 from zzz_od.config.agent_template_generator_config import AgentTemplateGeneratorConfig
 from zzz_od.context.zzz_context import ZContext
+from zzz_od.game_data.agent import AgentEnum
 from zzz_od.gui.view.devtools.agent_template_float_window import (
     AgentTemplateFloatWindow,
 )
@@ -156,6 +158,7 @@ class AgentTemplateGeneratorInterface(VerticalScrollInterface):
         self.last_screen_dir: Path | None = None
         self._page_visible: bool = False
         self._template_ref_cache: dict[str, TemplateInfo] = {}
+        self._added_existing_ids: set[str] = set()  # 用户手动加入列表的已提交代理人
 
         self.hotkeys: dict[str, str] = {
             action.key: normalize_hotkey(self.config.get_hotkey(action.key, action.default_value))
@@ -244,6 +247,8 @@ class AgentTemplateGeneratorInterface(VerticalScrollInterface):
         self.agent_list.new_requested.connect(lambda: self._open_editor(None))
         self.agent_list.open_requested.connect(self._open_editor)
         self.agent_list.delete_requested.connect(self._on_delete_agent)
+        self.agent_list.remove_requested.connect(self._on_remove_existing_agent)
+        self.agent_list.add_existing_requested.connect(self._on_add_existing_agent)
 
         self.editor_card = SimpleCardWidget()
         layout = QVBoxLayout(self.editor_card)
@@ -312,7 +317,7 @@ class AgentTemplateGeneratorInterface(VerticalScrollInterface):
             self._refresh_step()
             self.hotkey_listener.start()
         else:
-            self._show_list(open_new_if_empty=True)
+            self._show_list()
 
     def on_interface_hidden(self) -> None:
         self._page_visible = False
@@ -391,24 +396,45 @@ class AgentTemplateGeneratorInterface(VerticalScrollInterface):
     def _saved_raw_paths(self, agent_id: str) -> list[Path]:
         return [Path(get_template_raw_path(step.sub_dir, step.template_id_of(agent_id))) for step in TEMPLATE_STEPS]
 
-    def _show_list(self, open_new_if_empty: bool = False) -> None:
-        """列表页只显示未提交的代理人，最近修改的排在前面。"""
+    @staticmethod
+    def _agent_display_name_map() -> dict[str, str]:
+        """构建 template_id -> 代理人名称 映射，便于按中英文搜索已有模板。"""
+        mapping: dict[str, str] = {}
+        for agent_enum in AgentEnum:
+            agent = agent_enum.value
+            for template_id in agent.template_id_list:
+                mapping[template_id] = agent.agent_name
+        return mapping
+
+    def _show_list(self) -> None:
+        """列表页显示未提交的代理人及用户手动加入的已有代理人，最近修改的排在前面。"""
         committed = self._committed_agent_ids()
         if committed is None:
             # 无法区分哪些已提交 不列出任何代理人 避免误改内置模板
             self._show_git_error()
+        local_ids = set(self._local_agent_ids())
         quick_idx = next(i for i, step in enumerate(TEMPLATE_STEPS) if step.key == 'quick')
-        rows: list[tuple[float, str, list[Path]]] = []
-        for agent_id in self._local_agent_ids():
-            if committed is None or agent_id in committed:
+        rows: list[tuple[float, str, list[Path], bool]] = []
+        shown_ids: set[str] = set()
+        for agent_id in sorted(local_ids):
+            if committed is None:
+                continue
+            is_committed = agent_id in committed
+            if is_committed and agent_id not in self._added_existing_ids:
                 continue
             paths = [p for p in self._saved_raw_paths(agent_id) if p.exists()]
-            rows.append((max((p.stat().st_mtime for p in paths), default=0), agent_id, paths))
+            rows.append((max((p.stat().st_mtime for p in paths), default=0), agent_id, paths, is_committed))
+            shown_ids.add(agent_id)
         rows.sort(key=lambda row: (-row[0], row[1]))
 
-        if not rows and open_new_if_empty:
-            self._open_editor(None)
-            return
+        name_map = self._agent_display_name_map()
+        existing_options: list[ConfigItem] = []
+        if committed is not None:
+            for agent_id in sorted(committed & local_ids - shown_ids):
+                agent_name = name_map.get(agent_id)
+                label = f'{gt(agent_name)} ({agent_id})' if agent_name else agent_id
+                existing_options.append(ConfigItem(label=label, value=agent_id))
+        self.agent_list.set_existing_options(existing_options)
 
         self.editing = False
         self._set_float_visible(False)
@@ -421,10 +447,19 @@ class AgentTemplateGeneratorInterface(VerticalScrollInterface):
                 avatar=self._read_rgb(self._saved_raw_paths(agent_id)[quick_idx]),
                 done_cnt=len(paths),
                 total_cnt=len(TEMPLATE_STEPS),
+                is_committed=is_committed,
             )
-            for _, agent_id, paths in rows
+            for _, agent_id, paths, is_committed in rows
         ])
         self.agent_list.show()
+
+    def _on_add_existing_agent(self, agent_id: str) -> None:
+        self._added_existing_ids.add(agent_id)
+        self._show_list()
+
+    def _on_remove_existing_agent(self, agent_id: str) -> None:
+        self._added_existing_ids.discard(agent_id)
+        self._show_list()
 
     def _on_delete_agent(self, agent_id: str) -> None:
         committed = self._committed_agent_ids()
