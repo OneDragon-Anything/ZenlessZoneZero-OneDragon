@@ -30,10 +30,12 @@ flowchart LR
 
 当前已实现：
 
-- 游戏感知与操作：窗口状态、截图、画面分析、进游戏、关闭游戏。
+- 游戏感知与操作：窗口状态、截图、画面分析、进游戏、关闭游戏、读取画面档（`get_screen_detail`）、删除画面（`delete_screen`）、画面导航（`goto_screen`）、列出画面名（`list_screen_names`）、新建画面（`create_screen`）。
 - 应用运行：列出应用、一条龙运行、独立应用运行。
-- 自定义 operation 运行：`list_operations` / `describe_operation` / `run_operation`，按 `op_id` 定位运行任意 operation（调试定位 + 未来 agent 自由组合 op）。
+- 自定义 operation 运行：`list_operations` / `describe_operation` / `run_operation`，按 `op_id`（完整 `<module>.<ClassName>` 或类名短名）定位运行任意 operation（调试定位 + 未来 agent 自由组合 op）；`list_operations` 可带 `query` 按子串过滤清单（全量清单每项带参数 schema，较长）；`describe_operation_flow` 查看单个 operation 的节点流转图。
 - 统一状态：`query_status` / `stop` 覆盖 app 路径与 op 路径两类后台运行（单槽 `RunSlot`）。
+- 配置读写：`list_app_configs` / `describe_config` / `get_config` / `set_config` / `add_config_item` / `delete_config_item` / `update_config_item` 七个工具，按 `app_id`（如体力计划 `charge_plan`）路由到各配置自己的领域方法，写入前校验（副本合法性、计划项次数范围）、不合法拒绝；其中 `update_config_item` 按 `plan_id` 原位替换计划项、保持列表顺序（计划列表的顺序就是执行顺序，删了再加默认挪到队尾），`add_config_item` 可用 `idx` 参数指定插入位置（不传追加到队尾），`set_config` 对布尔字段会把字符串 `'true'` / `'false'` 矫正成真布尔落盘。仅 MCP 通道（HTTP 无 config 端点）。
+- 米游社账号接入：登录/登出、角色名册与角色养成全量明细（`mys_*` 工具组，见 [mys.md](mys.md)）。
 - 对外协议：MCP streamable-http、MCP prompts 与 HTTP `/game/*` / `/health`。
 - GUI 辅助：开发工具中的「MCP 服务」页可探测、启动、停止、重启本机 server，显示当前运行状态、滚动展示 server 日志并复制 MCP 地址。
 
@@ -62,13 +64,10 @@ GUI 启动：打开「开发工具 -> MCP 服务」，使用同一条入口命�
 
 | 文档 | 内容 |
 |---|---|
-| [design-principles.md](design-principles.md) | **设计纲领**：MCP tool 的能力边界与设计原则（agent 能力视角） |
-| [mcp-implementation.md](mcp-implementation.md) | **实现规范**：MCP tool 代码层落地（annotations / Field / 返回 / docstring / 同步 checklist，与 design-principles 配对） |
+| `od-dev-write-backend` skill | **开发方法论**：tool 设计原则 / 实现规范 / 工具集实践推荐 / 日志（公共仓 OneDragon-Skills，经 `.agents/skills/` junction 挂载） |
 | [architecture.md](architecture.md) | `ZzzBackendContext` 架构、生命周期、方法、资源约束、进程模型 |
-| [mcp.md](mcp.md) | MCP 适配器（tool、传输、注册） |
 | [http.md](http.md) | HTTP `/game/*` 适配器 |
-| [entry.md](entry.md) | 服务入口、运行方式 |
-| [remote-ssh.md](remote-ssh.md) | 远程 SSH daemon（Session 1 常驻，管主 server 启停） |
+| [entry.md](entry.md) | 服务入口、运行方式、接入 MCP 客户端 |
 
 > 各文档末尾有「路线图（尚未实现）」段落，列 run-as-service / 事件桥 / 多实例 / GUI 收敛等待办。
 

@@ -35,7 +35,7 @@ harness 的根本目标是**人机知识对齐**：凡开发者（人）做本�
 
 ## 两条方向
 
-- **方向 A｜武装 harness（当前重心）**：把项目知识、规范、工具固化进 harness，让 AI（和贡献者）开箱即用、少踩坑。流程方法论采用 [superpowers](https://github.com/anthropics/superpowers)（brainstorming → 计划 → TDD → review → 合并，本项目 dev skill 叠加其上）；已落地：`AGENTS.md` 单源、`.claude/CLAUDE.md`、`skills/`、`setup/ai_coding.md`。
+- **方向 A｜武装 harness（当前重心）**：把项目知识、规范、工具固化进 harness，让 AI（和贡献者）开箱即用、少踩坑。流程方法论以公共仓 `od-dev-*` skills 为准（跨工具；Claude Code 侧 [superpowers](https://github.com/anthropics/superpowers) 为可选补充）；已落地：`AGENTS.md` 单源、`.claude/CLAUDE.md`、`skills/`、`setup/ai_coding.md`。
 - **方向 B｜MCP 驱动的游戏自动化（已落地）**：把游戏操作（截图 / OCR / 进游戏 / 跑流程）通过常驻 MCP 暴露给 Agent，用于辅助开发调试，乃至让 Agent 直接驱动游戏。其地基是**运行层后端化**（`ZzzBackendContext`）；4 个感知/操作 tool 已实现并端到端验证，设计见 [../zzz/backend/](../zzz/backend/)。
 
 ## 当前状态（方向 A）
@@ -45,7 +45,7 @@ harness 的根本目标是**人机知识对齐**：凡开发者（人）做本�
 | `AGENTS.md` | 仓库根 | 统一 AI 编码入口（架构 / 硬约束 / 流程），所有工具的信息源 |
 | `.claude/CLAUDE.md` | 仓库根 | Claude Code 入口，`@../AGENTS.md` 引入 |
 | `.github/copilot-instructions.md` | 仓库根 | Copilot 入口 |
-| [`skills/`](../../../skills/) | 仓库根 | 开发类 `zzz-od-dev-*`(superpowers 风格,经 junction 加载)+ 历史遗留 skill;清单见目录,不在此罗列以免随增减过时 |
+| [`skills/`](../../../skills/) | 仓库根 | 开发类 `zzz-od-dev-*`(经 junction 加载)+ 历史遗留 skill;清单见目录,不在此罗列以免随增减过时 |
 | [../setup/ai_coding.md](../setup/ai_coding.md) | docs/develop/setup | 各 AI 工具的接入指引（用户向："怎么用"） |
 
 > "怎么用"见 `setup/ai_coding.md`；本目录（harness/）记录"怎么建、为什么这么建"。

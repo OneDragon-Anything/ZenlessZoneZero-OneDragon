@@ -57,7 +57,7 @@ uv sync --group dev
 ```
 
 - uv 会按 `requires-python = ">=3.11.9,<3.12"` **自动准备 Python 3.11.x**，无需手动装 Python。
-- `--group dev` 必须带：本项目 `default-groups = []`，不带只会装运行依赖、漏掉 dev 组（`ruff` / `pytest` / `mcp` / `uvicorn` 等）。
+- `--group dev` 必须带：本项目 `default-groups = []`，不带只会装运行依赖、漏掉 dev 组（`ruff` / `pytest` / `pre-commit` 等开发工具）。
 - 成功判据：生成 `.venv/`、命令无报错退出。
 
 ### 4. 让 `src/` 进入模块搜索路径（src-layout 前提）
@@ -104,7 +104,7 @@ IDE 里把 `zzz-od-test/` 设为 `Test Sources Root`；运行方式（含所需�
 
 ### MCP（项目自有，已实现）
 
-项目把游戏感知 / 操作（窗口状态 / 截图 / OCR / 进游戏）经 MCP 暴露给 agent，辅助开发与调试。两步（需 ① 的 `uv sync --group dev` 已装好 `mcp`）：
+项目把游戏感知 / 操作（窗口状态 / 截图 / OCR / 进游戏）经 MCP 暴露给 agent，辅助开发与调试。两步：
 
 ```powershell
 # 1) 起后端 server（:23001；项目根目录，另起一个常驻终端）
@@ -113,15 +113,14 @@ uv run python -m zzz_od.backend.entry.server
 claude mcp add --transport http zzz_od http://127.0.0.1:23001/mcp
 ```
 
-- **工具清单见 [zzz/backend/mcp.md](../zzz/backend/mcp.md)**（不在此列举，避免随实现演进过时）。
-- **远程 SSH**（在别的机器 SSH 到游戏本机操作）场景下，游戏在 Session 1、SSH 在 Session 0，需用常驻 daemon 跨会话拉起 server —— 详见 [AI 编码助手接入 §MCP](ai_coding.md#mcp) 与 [zzz/backend/](../zzz/backend/)。
+- 工具清单在 MCP 客户端连上后实时可见（各 tool 自带描述与参数 schema），不单独维护清单文档。
 
 ### LSP（代码导航，pyright）
 项目用 uv 方式 pyright 做 LSP（定义 / 引用 / 符号）；Claude Code 的插件安装见 [claude-code/pyright-lsp.md](claude-code/pyright-lsp.md)。
 
 ### Skills
 
-项目有开发类 skill（`zzz-od-dev-*`），Claude Code 经 `.claude/skills/` junction 自动加载；叠加在团队采用的 [superpowers](https://github.com/anthropics/superpowers) 开发流程方法论之上（brainstorming → 计划 → TDD → review → 合并）。建议一并安装：`/plugin install superpowers`。
+项目有开发类 skill（`zzz-od-dev-*`），Claude Code 经 `.claude/skills/` junction 自动加载；开发流程方法论以 `od-dev-*` skills 为准（Claude Code 侧 [superpowers](https://github.com/anthropics/superpowers) 为可选补充）。
 
 - **现有 skill 见 [`skills/` 目录](../../../skills/)**（每个 SKILL.md 的 frontmatter 有触发描述）；分类与命名规范见 [AI 编码助手接入 §Skills](ai_coding.md#skills)。
 
