@@ -2,11 +2,6 @@ from functools import lru_cache
 
 from pynput import keyboard, mouse
 
-try:
-    _VGAMEPAD_INSTALLED = True
-except Exception:
-    _VGAMEPAD_INSTALLED = False
-
 
 @lru_cache
 def is_mouse_button(key: str) -> bool:
@@ -67,13 +62,12 @@ def get_keyboard_button(key: str) -> keyboard.KeyCode | keyboard.Key | str:
         return key
 
 
-@lru_cache
 def is_vgamepad_installed() -> bool:
     """
-    是否安装了虚拟手柄库
+    虚拟手柄是否可用（vgamepad 依赖已随主环境内置，此处返回 ViGEmBus 驱动是否已安装）
     :return:
     """
-    return _VGAMEPAD_INSTALLED
+    return is_vigembus_driver_installed()
 
 
 def is_vigembus_driver_installed() -> bool:
