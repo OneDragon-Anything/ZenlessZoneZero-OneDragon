@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from dataclasses import dataclass
 from threading import Lock
@@ -35,9 +35,13 @@ class ContextEventBus:
         with _od_event_bus_lock:
             if _od_event_bus_executor is None:
                 return
-            for callback in callbacks:
-                future: Future = _od_event_bus_executor.submit(callback, ContextEventItem(event_id, event_obj))
-                future.add_done_callback(thread_utils.handle_future_result)
+            futures = [
+                _od_event_bus_executor.submit(callback, ContextEventItem(event_id, event_obj))
+                for callback in callbacks
+            ]
+        # 已完成的 Future 会同步调用回调，错误日志可能再次派发事件。
+        for future in futures:
+            future.add_done_callback(thread_utils.handle_future_result)
 
     def has_event_listener(self, event_id: str) -> bool:
         """
