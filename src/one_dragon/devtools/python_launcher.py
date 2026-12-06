@@ -147,16 +147,17 @@ def _has_visible_pyside_window(pids: set[int]) -> bool:
         return False
 
     import win32gui
-    import win32process
 
+    user32 = ctypes.windll.user32
     found = False
 
     def _enum_cb(hwnd: int, _extra: object) -> bool:
         nonlocal found
         if found or not win32gui.IsWindowVisible(hwnd):
             return True
-        _, pid = win32process.GetWindowThreadProcessId(hwnd)
-        if pid not in pids:
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(wintypes.HWND(hwnd), ctypes.byref(pid))
+        if pid.value not in pids:
             return True
         class_name = win32gui.GetClassName(hwnd)
         if class_name.startswith('Qt') and 'QWindow' in class_name:
