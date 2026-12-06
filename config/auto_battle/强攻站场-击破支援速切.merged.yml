@@ -9429,6 +9429,223 @@
           "post_delay": 0.1
           "repeat": 50
         "states": ""
+  - "interrupt_states": "[前台-能量, 0, 0.1] & ![前台-知更鸟]"
+    "states": "[前台-知更鸟]"
+    "sub_handlers":
+    - "operations":
+      - "op_name": "设置状态"
+        "seconds_add": -1
+        "state": "自定义-失衡时间"
+      - "op_name": "设置状态"
+        "seconds": 3
+        "state": "自定义-动作不打断"
+      - "op_name": "按键-终结技"
+        "post_delay": 0.1
+        "repeat": 12
+      - "op_name": "等待秒数"
+        "seconds": 1
+      "states": "[自定义-终结技被强制释放, 0, 1]"
+    - "debug_name": "有终结技就放"
+      "operations":
+      - "op_name": "设置状态"
+        "seconds_add": -1
+        "state": "自定义-失衡时间"
+      - "op_name": "设置状态"
+        "seconds": 3
+        "state": "自定义-动作不打断"
+      - "op_name": "按键-终结技"
+        "post_delay": 0.1
+        "repeat": 12
+      - "op_name": "等待秒数"
+        "seconds": 1
+      "states": "[前台-终结技可用]"
+    - "debug_name": "戳E进幕后"
+      "operations":
+      - "op_name": "设置状态"
+        "seconds": 1.2
+        "state": "自定义-动作不打断"
+      - "op_name": "按键-特殊攻击"
+        "post_delay": 0.1
+        "repeat": 3
+      - "op_name": "等待秒数"
+        "seconds": 0.4
+      "states": "![按键可用-快速支援, 0, 1]"
+  - "interrupt_states": "[前台-能量, 0, 0.1] & ![前台-挽昼]"
+    "states": "[前台-挽昼]"
+    "sub_handlers":
+    - "operations":
+      - "op_name": "设置状态"
+        "seconds_add": -1
+        "state": "自定义-失衡时间"
+      - "op_name": "设置状态"
+        "seconds": 3
+        "state": "自定义-动作不打断"
+      - "op_name": "按键-终结技"
+        "post_delay": 0.1
+        "repeat": 12
+      - "op_name": "等待秒数"
+        "seconds": 1
+      "states": "[自定义-终结技被强制释放, 0, 1]"
+    - "operations":
+      - "op_name": "设置状态"
+        "seconds": 2.2
+        "state": "自定义-动作不打断"
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "repeat": 22
+      "states": "[自定义-黄光切人, 0, 1]"
+    - "operations":
+      - "op_name": "设置状态"
+        "seconds": 2.7
+        "state": "自定义-动作不打断"
+      - "op_name": "按键-移动-左-按下"
+      - "op_name": "按键-闪避"
+        "post_delay": 0.2
+      - "op_name": "按键-移动-左-松开"
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "repeat": 22
+      - "op_name": "等待秒数"
+        "seconds": 0.5
+      "states": "[自定义-红光闪避, 0, 1]"
+    - "operations":
+      - "op_name": "设置状态"
+        "seconds_add": -1
+        "state": "自定义-失衡时间"
+      - "op_name": "设置状态"
+        "seconds": 2
+        "state": "自定义-动作不打断"
+      - "op_name": "等待秒数"
+        "seconds": 2
+      "states": "[自定义-连携换人, 0, 0.5]"
+    - "debug_name": "切人后等待"
+      "operations":
+      - "op_name": "等待秒数"
+        "seconds": 0.3
+      "states": "([按键-切换角色-下一个, 0, 0.3]|[按键-切换角色-上一个, 0, 0.3])"
+    - "debug_name": "有终结技就放"
+      "operations":
+      - "op_name": "设置状态"
+        "seconds_add": -1
+        "state": "自定义-失衡时间"
+      - "op_name": "设置状态"
+        "seconds": 3
+        "state": "自定义-动作不打断"
+      - "op_name": "按键-终结技"
+        "post_delay": 0.1
+        "repeat": 12
+      - "op_name": "等待秒数"
+        "seconds": 1
+      "states": "[按键可用-终结技]"
+    - "debug_name": "长按中合轴"
+      "operations":
+      - "op_name": "设置状态"
+        "state": "自定义-合轴时间"
+      "states": "[自定义-挽昼-长按中, -5, 0]"
+    - "debug_name": "怨火满长按普攻"
+      "interrupt_states": "[挽昼-怨火]{0, 69}"
+      "operations":
+      - "op_name": "设置状态"
+        "seconds": 3
+        "state": "自定义-动作不打断"
+      - "op_name": "设置状态"
+        "seconds": 3
+        "state": "自定义-挽昼-长按中"
+      - "op_name": "按键-普通攻击-按下"
+      - "op_name": "等待秒数"
+        "seconds": 2
+      - "op_name": "按键-普通攻击-松开"
+      - "op_name": "等待秒数"
+        "seconds": 0.5
+      "states": "[挽昼-怨火]{70, 100}"
+    - "debug_name": "有强化特殊技或有残痕就放"
+      "operations":
+      - "op_name": "设置状态"
+        "seconds": 3
+        "state": "自定义-动作不打断"
+      - "op_name": "按键-特殊攻击"
+        "post_delay": 0.1
+        "repeat": 5
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "repeat": 25
+      "states": "[按键可用-特殊攻击] | [挽昼-残痕]{1,2}"
+    - "debug_name": "无脑普攻"
+      "operations":
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "repeat": 22
+      "states": ""
+  - "interrupt_states": "[前台-能量, 0, 0.1] & ![前台-卡芙卡]"
+    "states": "[前台-卡芙卡]"
+    "sub_handlers":
+    - "operations":
+      - "op_name": "设置状态"
+        "seconds": 2.2
+        "state": "自定义-动作不打断"
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "repeat": 22
+      "states": "[自定义-黄光切人, 0, 1]"
+    - "operations":
+      - "op_name": "设置状态"
+        "seconds": 2.7
+        "state": "自定义-动作不打断"
+      - "op_name": "按键-移动-左-按下"
+      - "op_name": "按键-闪避"
+        "post_delay": 0.2
+      - "op_name": "按键-移动-左-松开"
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "repeat": 22
+      - "op_name": "等待秒数"
+        "seconds": 0.5
+      "states": "[自定义-红光闪避, 0, 1]"
+    - "operations":
+      - "op_name": "设置状态"
+        "seconds_add": -1
+        "state": "自定义-失衡时间"
+      - "op_name": "设置状态"
+        "seconds": 2
+        "state": "自定义-动作不打断"
+      - "op_name": "等待秒数"
+        "seconds": 2
+      "states": "[自定义-连携换人, 0, 0.5]"
+    - "operations":
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "repeat": 8
+      "states": "[按键-切换角色-下一个, 0, 0.8]"
+    - "debug_name": "有终结技就放"
+      "operations":
+      - "op_name": "设置状态"
+        "seconds_add": -1
+        "state": "自定义-失衡时间"
+      - "op_name": "设置状态"
+        "seconds": 3
+        "state": "自定义-动作不打断"
+      - "op_name": "按键-终结技"
+        "post_delay": 0.1
+        "repeat": 12
+      - "op_name": "等待秒数"
+        "seconds": 1
+      "states": "[按键可用-终结技]"
+    - "debug_name": "强化特殊技攒即兴宣奏"
+      "operations":
+      - "op_name": "设置状态"
+        "seconds": 1
+        "state": "自定义-动作不打断"
+      - "op_name": "按键-特殊攻击"
+        "post_delay": 0.1
+        "repeat": 6
+      - "op_name": "等待秒数"
+        "seconds": 0.7
+      "states": "[按键可用-特殊攻击]"
+    - "operations":
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "repeat": 22
+      "states": ""
   - "interrupt_states": "[前台-能量, 0, 0.1] & ![前台-希希芙]"
     "states": "[前台-希希芙]"
     "sub_handlers":
@@ -19867,6 +20084,223 @@
           "post_delay": 0.1
           "repeat": 50
         "states": ""
+  - "interrupt_states": "[前台-能量, 0, 0.1] & ![前台-知更鸟]"
+    "states": "[前台-知更鸟]"
+    "sub_handlers":
+    - "operations":
+      - "op_name": "设置状态"
+        "seconds_add": -1
+        "state": "自定义-失衡时间"
+      - "op_name": "设置状态"
+        "seconds": 3
+        "state": "自定义-动作不打断"
+      - "op_name": "按键-终结技"
+        "post_delay": 0.1
+        "repeat": 12
+      - "op_name": "等待秒数"
+        "seconds": 1
+      "states": "[自定义-终结技被强制释放, 0, 1]"
+    - "debug_name": "有终结技就放"
+      "operations":
+      - "op_name": "设置状态"
+        "seconds_add": -1
+        "state": "自定义-失衡时间"
+      - "op_name": "设置状态"
+        "seconds": 3
+        "state": "自定义-动作不打断"
+      - "op_name": "按键-终结技"
+        "post_delay": 0.1
+        "repeat": 12
+      - "op_name": "等待秒数"
+        "seconds": 1
+      "states": "[前台-终结技可用]"
+    - "debug_name": "戳E进幕后"
+      "operations":
+      - "op_name": "设置状态"
+        "seconds": 1.2
+        "state": "自定义-动作不打断"
+      - "op_name": "按键-特殊攻击"
+        "post_delay": 0.1
+        "repeat": 3
+      - "op_name": "等待秒数"
+        "seconds": 0.4
+      "states": "![按键可用-快速支援, 0, 1]"
+  - "interrupt_states": "[前台-能量, 0, 0.1] & ![前台-挽昼]"
+    "states": "[前台-挽昼]"
+    "sub_handlers":
+    - "operations":
+      - "op_name": "设置状态"
+        "seconds_add": -1
+        "state": "自定义-失衡时间"
+      - "op_name": "设置状态"
+        "seconds": 3
+        "state": "自定义-动作不打断"
+      - "op_name": "按键-终结技"
+        "post_delay": 0.1
+        "repeat": 12
+      - "op_name": "等待秒数"
+        "seconds": 1
+      "states": "[自定义-终结技被强制释放, 0, 1]"
+    - "operations":
+      - "op_name": "设置状态"
+        "seconds": 2.2
+        "state": "自定义-动作不打断"
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "repeat": 22
+      "states": "[自定义-黄光切人, 0, 1]"
+    - "operations":
+      - "op_name": "设置状态"
+        "seconds": 2.7
+        "state": "自定义-动作不打断"
+      - "op_name": "按键-移动-左-按下"
+      - "op_name": "按键-闪避"
+        "post_delay": 0.2
+      - "op_name": "按键-移动-左-松开"
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "repeat": 22
+      - "op_name": "等待秒数"
+        "seconds": 0.5
+      "states": "[自定义-红光闪避, 0, 1]"
+    - "operations":
+      - "op_name": "设置状态"
+        "seconds_add": -1
+        "state": "自定义-失衡时间"
+      - "op_name": "设置状态"
+        "seconds": 2
+        "state": "自定义-动作不打断"
+      - "op_name": "等待秒数"
+        "seconds": 2
+      "states": "[自定义-连携换人, 0, 0.5]"
+    - "debug_name": "切人后等待"
+      "operations":
+      - "op_name": "等待秒数"
+        "seconds": 0.3
+      "states": "([按键-切换角色-下一个, 0, 0.3]|[按键-切换角色-上一个, 0, 0.3])"
+    - "debug_name": "有终结技就放"
+      "operations":
+      - "op_name": "设置状态"
+        "seconds_add": -1
+        "state": "自定义-失衡时间"
+      - "op_name": "设置状态"
+        "seconds": 3
+        "state": "自定义-动作不打断"
+      - "op_name": "按键-终结技"
+        "post_delay": 0.1
+        "repeat": 12
+      - "op_name": "等待秒数"
+        "seconds": 1
+      "states": "[按键可用-终结技]"
+    - "debug_name": "长按中合轴"
+      "operations":
+      - "op_name": "设置状态"
+        "state": "自定义-合轴时间"
+      "states": "[自定义-挽昼-长按中, -5, 0]"
+    - "debug_name": "怨火满长按普攻"
+      "interrupt_states": "[挽昼-怨火]{0, 69}"
+      "operations":
+      - "op_name": "设置状态"
+        "seconds": 3
+        "state": "自定义-动作不打断"
+      - "op_name": "设置状态"
+        "seconds": 3
+        "state": "自定义-挽昼-长按中"
+      - "op_name": "按键-普通攻击-按下"
+      - "op_name": "等待秒数"
+        "seconds": 2
+      - "op_name": "按键-普通攻击-松开"
+      - "op_name": "等待秒数"
+        "seconds": 0.5
+      "states": "[挽昼-怨火]{70, 100}"
+    - "debug_name": "有强化特殊技或有残痕就放"
+      "operations":
+      - "op_name": "设置状态"
+        "seconds": 3
+        "state": "自定义-动作不打断"
+      - "op_name": "按键-特殊攻击"
+        "post_delay": 0.1
+        "repeat": 5
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "repeat": 25
+      "states": "[按键可用-特殊攻击] | [挽昼-残痕]{1,2}"
+    - "debug_name": "无脑普攻"
+      "operations":
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "repeat": 22
+      "states": ""
+  - "interrupt_states": "[前台-能量, 0, 0.1] & ![前台-卡芙卡]"
+    "states": "[前台-卡芙卡]"
+    "sub_handlers":
+    - "operations":
+      - "op_name": "设置状态"
+        "seconds": 2.2
+        "state": "自定义-动作不打断"
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "repeat": 22
+      "states": "[自定义-黄光切人, 0, 1]"
+    - "operations":
+      - "op_name": "设置状态"
+        "seconds": 2.7
+        "state": "自定义-动作不打断"
+      - "op_name": "按键-移动-左-按下"
+      - "op_name": "按键-闪避"
+        "post_delay": 0.2
+      - "op_name": "按键-移动-左-松开"
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "repeat": 22
+      - "op_name": "等待秒数"
+        "seconds": 0.5
+      "states": "[自定义-红光闪避, 0, 1]"
+    - "operations":
+      - "op_name": "设置状态"
+        "seconds_add": -1
+        "state": "自定义-失衡时间"
+      - "op_name": "设置状态"
+        "seconds": 2
+        "state": "自定义-动作不打断"
+      - "op_name": "等待秒数"
+        "seconds": 2
+      "states": "[自定义-连携换人, 0, 0.5]"
+    - "operations":
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "repeat": 8
+      "states": "[按键-切换角色-下一个, 0, 0.8]"
+    - "debug_name": "有终结技就放"
+      "operations":
+      - "op_name": "设置状态"
+        "seconds_add": -1
+        "state": "自定义-失衡时间"
+      - "op_name": "设置状态"
+        "seconds": 3
+        "state": "自定义-动作不打断"
+      - "op_name": "按键-终结技"
+        "post_delay": 0.1
+        "repeat": 12
+      - "op_name": "等待秒数"
+        "seconds": 1
+      "states": "[按键可用-终结技]"
+    - "debug_name": "强化特殊技攒即兴宣奏"
+      "operations":
+      - "op_name": "设置状态"
+        "seconds": 1
+        "state": "自定义-动作不打断"
+      - "op_name": "按键-特殊攻击"
+        "post_delay": 0.1
+        "repeat": 6
+      - "op_name": "等待秒数"
+        "seconds": 0.7
+      "states": "[按键可用-特殊攻击]"
+    - "operations":
+      - "op_name": "按键-普通攻击"
+        "post_delay": 0.1
+        "repeat": 22
+      "states": ""
   - "interrupt_states": "[前台-能量, 0, 0.1] & ![前台-希希芙]"
     "states": "[前台-希希芙]"
     "sub_handlers":
