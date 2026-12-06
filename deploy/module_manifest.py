@@ -69,6 +69,7 @@ if not getattr(sys, 'frozen', False):
     import win32clipboard
     import win32con
     import win32gui
+    import win32process
     import win32ui
     import winreg
     import yaml
