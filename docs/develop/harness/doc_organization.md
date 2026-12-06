@@ -12,7 +12,7 @@
 | `docs/game/gameplay/<名>.md` | **玩法机制**(目标性玩法) | 游戏里这玩法是什么、规则、资源、循环、目标(经营/战斗/登录) | 理解玩法的智能体(决策 / 判断状态) |
 | `docs/game/mechanics/<名>.md` | **通用机制**(非玩法的游戏机制) | 跨 screen 的通用操作/机制(传送/对话/商店),无玩法目标循环 | 理解通用机制的智能体 |
 | `docs/game/screens/<名>.md` | **画面识别** | 各画面长啥样、id_mark / area、怎么识别 / 操作 | 做画面识别 / 操作的智能体 |
-| `docs/develop/zzz/application/<名>.md` | **自动化方案**(app 设计 / 使用) | 怎么自动化这玩法(脚本流程 / 配置 / 前置 / 设计决策) | 开发 / 使用这个 app 的人 |
+| `docs/develop/zzz/application/<app_id>/` | **自动化方案**(app 设计 / 使用) | 怎么自动化这玩法(脚本流程 / 配置 / 前置 / 设计决策) | 开发 / 使用这个 app 的人 |
 
 同名跨目录(如三处都叫 `随便观.md`),靠**目录**区分维度,不靠文件名。
 
@@ -32,15 +32,15 @@
 
 ## 判据:何时建哪个
 
-- 跨 ≥2 画面的**玩法**(目标循环 / 资源) → `gameplay/<名>.md`(参考型,写现状);方法论见 skill `zzz-od-dev-gameplay-onboarding`。
+- 跨 ≥2 画面的**玩法**(目标循环 / 资源) → `gameplay/<名>.md`(参考型,写现状)。
 - **通用机制**(非玩法,跨 screen,如传送 / 对话 / 商店) → `mechanics/<名>.md`。
-- **单画面**建档 → `screens/<名>.md`;方法论见 skill `zzz-od-dev-screen-onboarding`。
-- app 实现(脚本 / 配置 / 前置) → `develop/zzz/application/<名>.md`。
+- **单画面**建档 → `screens/<名>.md`;方法论见 skill `od-dev-screen-onboarding`。
+- app 实现(脚本 / 配置 / 前置) → `develop/zzz/application/<app_id>/`。
 - 一个功能按需建(玩法 + 机制 + 画面 + 自动化),互引;轻功能可只建需要的。
 
 ## 教训
 
-随便观第一版 `gameplay/随便观.md` 写成「app 节点链 + config 开关」说明书(代码视角),用户指出「只是描述 app/op 编排,没写玩法本身」→ 翻转:gameplay 改玩法视角,代码编排归 develop application。**根因**:没分清"玩法机制"和"自动化实现"是两个维度。详见 skill `zzz-od-dev-gameplay-onboarding` 的 design.md。
+随便观第一版 `gameplay/随便观.md` 写成「app 节点链 + config 开关」说明书(代码视角),用户指出「只是描述 app/op 编排,没写玩法本身」→ 翻转:gameplay 改玩法视角,代码编排归 develop application。**根因**:没分清"玩法机制"和"自动化实现"是两个维度。
 
 ## skill vs doc 分界
 

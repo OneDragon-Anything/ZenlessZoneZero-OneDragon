@@ -6,7 +6,7 @@
 
 ## 主干
 
-流程主干采用团队共识的 [superpowers](https://github.com/anthropics/superpowers)(brainstorming → writing-plans → TDD → review → finishing-a-branch);本页只讲**本项目在各阶段要插入的项目特定动作**。
+流程主干采用公共仓的 `od-dev-run-iteration` skill(探索 → 立项与设计 → 对抗与定稿 → 实施 → 正本更新 → 收口);本页只讲**本项目在各阶段要插入的项目特定动作**。
 
 ## 游戏自动化功能
 
@@ -14,7 +14,7 @@
 
 ### 1. 画面建档(涉及新画面 / 交互时)
 
-**触发**:新增或改变游戏画面、可交互元素时(纯逻辑 / 算法 / 配置改动不用)。按 `zzz-od-dev-screen-onboarding` skill:
+**触发**:新增或改变游戏画面、可交互元素时(纯逻辑 / 算法 / 配置改动不用)。按 `od-dev-screen-onboarding` skill:
 
 - 截图 → `analyze_screen` 客观识别(匹配画面 / area / 全量 OCR)。
 - 主观理解 → 建画面文档 `docs/game/screens/<screen>.md`(子态 / 特征 / 可交互元素 / 识别快照)。
@@ -43,7 +43,7 @@
 
 1. 测试仓改动先提交、推送、开 PR(`git -C zzz-od-test`),拿到测试仓 PR 链接。
 2. 主仓开 PR,**描述里带上测试仓 PR 链接**(reviewer 可跳转看测试改动);主仓与测试仓用**同分支名**(CI 按分支名 clone 测试仓)。
-3. assign **DoctorReid / ShadowLemoon**,按 `zzz-od-dev-pr-finishing` skill 走 review(逐条回复 / 修正、清 unresolved thread、处理 CodeRabbit);**关联 PR 一起收尾、合并顺序(测试仓先)见该 skill §6**。
+3. assign **DoctorReid / ShadowLemoon**,按 `od-dev-pr-finishing` skill 走 review(逐条回复 / 修正、清 unresolved thread、处理 CodeRabbit);**关联 PR 一起收尾、合并顺序(测试仓先)见该 skill §6**。
 
 > **想让 PR 合并前进入测试分支给人试用**：为 PR 添加 `test-branch` 标签，或手动触发 [Build Test Branch](../../.github/workflows/build-test-branch.yml) 并填写 PR 列表。工作流会把全部待测 PR 合入源码启动器使用的 `test`；同时排除最新正式版 RuntimeLauncher 无法加载其新增导入的 PR，生成集成启动器使用的 `test-integrated`。
 
@@ -60,7 +60,7 @@
 
 尚无足够实例,流程待补;不提前臆造。已知方向:
 
-- **bug 修复**:`systematic-debugging`(定位)→ `zzz-od-dev-deciding-a-fix`(定修法)→ 改 → 回归测试 → PR。
+- **bug 修复**:定位 → 改 → 回归测试 → PR。
 - **性能优化**:定位瓶颈 → 改 → benchmark 验证 → PR。(待实例)
 - **UI / GUI**:复用 Fluent widgets / setting card → 视觉 / 交互验证 → PR。(待实例)
 - **模型 / 识别**:跨 yolo / dataset 仓训练 → release → 主仓消费。(待实例)
