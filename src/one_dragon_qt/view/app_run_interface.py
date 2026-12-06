@@ -1,3 +1,5 @@
+from threading import Event
+
 from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
@@ -35,6 +37,15 @@ class AppRunner(QThread):
         self.ctx: OneDragonContext = ctx
         self.app_id: str = ''
         self.run_result: ApplicationRunResult | None = None
+        self._cancel_start = Event()
+
+    def start(self, priority: QThread.Priority = QThread.Priority.InheritPriority) -> None:
+        if not self.isRunning():
+            self._cancel_start.clear()
+            super().start(priority)
+
+    def cancel_pending_start(self) -> None:
+        self._cancel_start.set()
 
     def run(self):
         """
@@ -50,6 +61,7 @@ class AppRunner(QThread):
             app_id=self.app_id,
             instance_idx=self.ctx.current_instance_idx,
             group_id=application_const.DEFAULT_GROUP_ID,
+            cancel_event=self._cancel_start,
         )
 
         self.ctx.run_context.event_bus.unlisten_all_event(self)
