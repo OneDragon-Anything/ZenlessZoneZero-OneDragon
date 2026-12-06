@@ -2,11 +2,13 @@ from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import suppress
 from dataclasses import dataclass
+from threading import Lock
 from typing import Any
 
 from one_dragon.utils import thread_utils
 
-_od_event_bus_executor = ThreadPoolExecutor(thread_name_prefix='od_event_bus', max_workers=32)
+_od_event_bus_lock = Lock()
+_od_event_bus_executor: ThreadPoolExecutor | None = ThreadPoolExecutor(thread_name_prefix='od_event_bus', max_workers=32)
 
 
 @dataclass
@@ -27,11 +29,15 @@ class ContextEventBus:
         :param event_obj: 事件体
         :return:
         """
-        if event_id not in self.callbacks:
+        callbacks = tuple(self.callbacks.get(event_id, ()))
+        if not callbacks:
             return
-        for callback in self.callbacks[event_id]:
-            future: Future = _od_event_bus_executor.submit(callback, ContextEventItem(event_id, event_obj))
-            future.add_done_callback(thread_utils.handle_future_result)
+        with _od_event_bus_lock:
+            if _od_event_bus_executor is None:
+                return
+            for callback in callbacks:
+                future: Future = _od_event_bus_executor.submit(callback, ContextEventItem(event_id, event_obj))
+                future.add_done_callback(thread_utils.handle_future_result)
 
     def has_event_listener(self, event_id: str) -> bool:
         """
@@ -89,4 +95,10 @@ class ContextEventBus:
         App关闭后进行的操作 关闭一切可能资源操作
         @return:
         """
-        _od_event_bus_executor.shutdown(wait=False, cancel_futures=True)
+        global _od_event_bus_executor
+        # 多个事件总线共享线程池；关闭后，仍在收尾的任务可能继续派发事件。
+        with _od_event_bus_lock:
+            executor = _od_event_bus_executor
+            _od_event_bus_executor = None
+        if executor is not None:
+            executor.shutdown(wait=False, cancel_futures=True)

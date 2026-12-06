@@ -706,10 +706,10 @@ class OneDragonContext(ContextEventBus, OneDragonEnvContext):
         @return:
         """
         self._stop_btn_listener()
+        self.run_context.after_app_shutdown()
         if self.controller is not None:
             self.controller.cleanup_after_app_shutdown()
         self.one_dragon_config.clear_temp_instance_indices()
-        ContextEventBus.after_app_shutdown(self)
         OneDragonEnvContext.after_app_shutdown(self)
         from one_dragon.base.conditional_operation.operator import ConditionalOperator
         ConditionalOperator.after_app_shutdown()
@@ -725,6 +725,6 @@ class OneDragonContext(ContextEventBus, OneDragonEnvContext):
         gpu_executor.shutdown(wait=False)
         from one_dragon.base.operation.application_base import Application
         Application.after_app_shutdown()
-        self.run_context.after_app_shutdown()
         self.push_service.after_app_shutdown()
         self.debug_trace_bus.clear()
+        ContextEventBus.after_app_shutdown(self)
