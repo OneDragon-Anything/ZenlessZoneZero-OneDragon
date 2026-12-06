@@ -255,6 +255,9 @@ class MainAppWindowBase(AppWindowBase):
 
     def closeEvent(self, event: QCloseEvent) -> None:
         """等下载和界面启动的应用线程收尾后，再销毁窗口。"""
+        # 确认框有自己的事件循环，先撤回上一次关窗请求的延迟回调。
+        self._retry_task_close.stop()
+        self._closing_after_cancel = False
         if self.download_queue.has_active_tasks():
             answer = QMessageBox.question(
                 self,
@@ -272,9 +275,11 @@ class MainAppWindowBase(AppWindowBase):
                 self.show_download_queue()
                 event.ignore()
                 return
-            self._closing_after_cancel = False
 
-        if any(runner.isRunning() for runner in self.findChildren(AppRunner)):
+        runners = [runner for runner in self.findChildren(AppRunner) if runner.isRunning()]
+        if runners:
+            for runner in runners:
+                runner.cancel_pending_start()
             if not self.ctx.run_context.is_context_stop:
                 self.ctx.run_context.stop_running()
             # STOP 状态可能先于线程退出；保持 Qt 事件循环可用，直到线程真正结束。
