@@ -30,8 +30,8 @@ class AppRunner(QThread):
 
     state_changed = Signal()
 
-    def __init__(self, ctx: OneDragonContext):
-        QThread.__init__(self)
+    def __init__(self, ctx: OneDragonContext, parent: QWidget | None = None):
+        QThread.__init__(self, parent)
         self.ctx: OneDragonContext = ctx
         self.app_id: str = ''
         self.run_result: ApplicationRunResult | None = None
@@ -122,7 +122,7 @@ class AppRunInterface(VerticalScrollInterface):
         self.log_card = LogDisplayCard()
         content_layout.addWidget(self.log_card)
 
-        self.app_runner = AppRunner(self.ctx)
+        self.app_runner = AppRunner(self.ctx, self)
         self.app_runner.state_changed.connect(self.on_context_state_changed)
 
         widget_at_bottom = self.get_widget_at_bottom()
