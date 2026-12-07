@@ -29,7 +29,7 @@
             "author": "maintainer"
         },
         {
-            "content": "测试代码与截图存档位于独立的 zzz-od-test 仓库，主仓的 tests/ 已废弃且主仓 .gitignore 会忽略该目录。修改 Python 后只对变更文件运行 uv 驱动的 ruff check；没有 .env 或测试仓时必须明确说明。",
+            "content": "测试代码与截图存档位于独立的 zzz-od-test 仓库，主仓的 tests/ 已废弃且主仓 .gitignore 会忽略该目录。修改 Python 后只对变更文件运行 uv 驱动的 ruff check；没有测试仓时必须明确说明。",
             "author": "maintainer"
         },
         {

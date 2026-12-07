@@ -7,7 +7,7 @@
 - **运行环境**: 使用 `Python 3.11` 和 `uv` 进行依赖管理。
 - **测试**: 使用`pytest`进行测试，涉及异步函数时，使用和`pytest-asyncio`进行测试。
 - **项目布局**: 本项目使用`src-layout`结构，源代码位于`src/`目录下。
-- **环境变量**: 开发环境所需的环境变量都在 `.env` 文件中。
+- **环境变量**: 只有真实推送测试需要环境变量，见 `docs/develop/testing/README.md` 第 1 节。
 
 ## 常用指令
 
@@ -19,14 +19,14 @@ uv sync --group dev
 
 ### 运行代码
 
-无论是运行源码还是运行测试，都应该使用 `uv run` 指令，并使用 `--env-file .env` 参数加载开发环境变量。
+无论是运行源码还是运行测试，都应该使用 `uv run` 指令。项目由 uv 以可编辑安装管理，`uv run` 下可以直接导入 `src/` 下的各个包，不需要 `--env-file .env`。
 
 ```
-uv run --env-file .env src/zzz_od/gui/app.py  # 运行可视化窗口
-uv run --env-file .env pytest zzz-od-test/ # 运行所有测试
+uv run src/zzz_od/gui/app.py  # 运行可视化窗口
+uv run pytest zzz-od-test/ # 运行所有测试
 
-uv run --env-file .env ruff check src/你修改的文件.py  # 仅检查自己改的文件
-uv run --env-file .env ruff format src/你修改的文件.py # 仅格式化自己改的文件
+uv run ruff check src/你修改的文件.py  # 仅检查自己改的文件
+uv run ruff format src/你修改的文件.py # 仅格式化自己改的文件
 
 # 安装并启用提交前检查（只检查本次提交涉及的文件）
 uv run --group dev pre-commit install

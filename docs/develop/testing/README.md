@@ -6,19 +6,19 @@
 
 - 测试代码在独立仓 [zzz-od-test](https://github.com/OneDragon-Anything/zzz-od-test);clone 到主仓根目录,IDE 里把 `zzz-od-test/` 设为 `Test Sources Root`。
 - 主仓不保留测试(`tests/` 已废弃);新测试加到 `zzz-od-test/test/` 对应被测包路径下。
-- 环境变量:把 `zzz-od-test/.env.sample` 复制到主仓根 → `.env`(部分测试需要;本地若只跑自己改的部分,可不配全)。
+- 环境变量:只有真实推送测试需要密钥。要跑它们时,把 `zzz-od-test/.env.sample` 复制到主仓根目录并改名为 `.env`,再用带 `--env-file .env` 的命令(见下)。其余测试不需要 `.env`。
 - 跑测试:
   - 全量,不带 `-m`:
     ```shell
-    uv run --env-file .env pytest zzz-od-test/
+    uv run pytest zzz-od-test/
     ```
   - 快速集,跳过 `zzz-od-test/slow_marks.txt` 里登记的用例:
     ```shell
-    uv run --env-file .env pytest zzz-od-test/ -m "not slow"
+    uv run pytest zzz-od-test/ -m "not slow"
     ```
   - 巡检耗时,列出 1 秒以上的用例,用来维护慢速名单:
     ```shell
-    uv run --env-file .env pytest zzz-od-test/ -q --durations=300 --durations-min=1.0
+    uv run pytest zzz-od-test/ -q --durations=300 --durations-min=1.0
     ```
   - 跑真实推送测试。这组测试需要真实密钥,会往真实渠道发消息,默认不跑。要跑就用 `-m requires_secrets` 点名这一组,或者直接指定测试文件:
     ```shell
