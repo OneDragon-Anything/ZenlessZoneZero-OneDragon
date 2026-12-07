@@ -9,11 +9,11 @@ from one_dragon.base.push.push_channel_config import (
     PushChannelConfigField,
 )
 
-_SCX_KEY_PATTERN = re.compile(r'^scx-([1-9][0-9]{0,19})-(.+)$')
-_SCTP_KEY_PATTERN = re.compile(r'^sctp(\d+)t', re.ASCII)
-
 
 class ServerChan(PushChannel):
+
+    _SCX_KEY_PATTERN = re.compile(r'^scx-([1-9][0-9]{0,19})-(.+)$')
+    _SCTP_KEY_PATTERN = re.compile(r'^sctp(\d+)t', re.ASCII)
 
     def __init__(self) -> None:
         config_schema = [
@@ -34,8 +34,8 @@ class ServerChan(PushChannel):
             config_schema=config_schema
         )
 
-    @staticmethod
-    def _build_url(sendkey: str) -> str:
+    @classmethod
+    def _build_url(cls, sendkey: str) -> str:
         """
         根据 sendkey 构造 Server酱 推送接口 URL
 
@@ -54,7 +54,7 @@ class ServerChan(PushChannel):
 
         # Server酱 Max（区分大小写，格式无效时直接报错，不回退到 Turbo）
         if key.startswith('scx-'):
-            match = _SCX_KEY_PATTERN.fullmatch(key)
+            match = cls._SCX_KEY_PATTERN.fullmatch(key)
             if match is None:
                 raise ValueError('无效的 Server酱 Max sendkey 格式')
             uid = match.group(1)
@@ -62,7 +62,7 @@ class ServerChan(PushChannel):
 
         # Server酱³
         if key.startswith('sctp'):
-            match = _SCTP_KEY_PATTERN.match(key)
+            match = cls._SCTP_KEY_PATTERN.match(key)
             if match is None:
                 raise ValueError('无效的 Server酱³ sendkey 格式')
             uid = match.group(1)
