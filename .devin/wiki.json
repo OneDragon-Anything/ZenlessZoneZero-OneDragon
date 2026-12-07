@@ -253,7 +253,7 @@
         },
         {
             "title": "开发环境与快速开始",
-            "purpose": "说明 Windows、Python 3.11、uv、src-layout、.env、依赖同步、源码启动、测试仓准备和 AI 工具接入。引用 docs/develop/setup/quickstart.md、docs/develop/spec/agent_guidelines.md、AGENTS.md。",
+            "purpose": "说明 Windows、Python 3.11、uv、src-layout、依赖同步、源码启动、测试仓准备和 AI 工具接入。引用 docs/develop/setup/quickstart.md、docs/develop/spec/agent_guidelines.md、AGENTS.md。",
             "parent": "开发、测试与发布"
         },
         {
