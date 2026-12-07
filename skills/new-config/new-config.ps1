@@ -1,6 +1,6 @@
 # new-config.ps1
 # ZenlessZoneZero-OneDragon 新建配置构建脚本
-# 设置 PYTHONPATH 到 src 目录，运行 build_utils.py 构建合并 YAML
+# 运行 build_utils.py 构建合并 YAML
 
 param(
     [switch]$DryRun
@@ -20,10 +20,7 @@ if (-not (Test-Path $BuildScript)) {
     exit 1
 }
 
-$Env:PYTHONPATH = $SrcPath
-
 Write-Host "项目根目录: $ProjectRoot"
-Write-Host "PYTHONPATH:   $Env:PYTHONPATH"
 Write-Host "构建脚本:     $BuildScript"
 
 if ($DryRun) {

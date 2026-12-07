@@ -18,10 +18,7 @@ if (-not (Test-Path $ScriptPath)) {
     exit 1
 }
 
-$Env:PYTHONPATH = $SrcPath
-
 Write-Host "项目根目录: $ProjectRoot"
-Write-Host "PYTHONPATH:  $Env:PYTHONPATH"
 Write-Host "脚本:        $ScriptPath"
 
 if ($DryRun) {
