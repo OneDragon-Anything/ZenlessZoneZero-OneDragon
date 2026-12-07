@@ -17,6 +17,15 @@ class MapTransport(ZOperation):
     AREA_SEARCH_MAX_TIMES: ClassVar[int] = 2
     """区域选择最多允许的次数，第二次仍选不中传送点时直接失败，避免无休止回退。"""
 
+    MISSING_AREA_MAX_TIMES: ClassVar[int] = 8
+    """连续未识别到任何地图区域的最大等待次数，避免被弹窗遮挡时无限空转。"""
+
+    AREA_SEARCH_MAX_DRAGS: ClassVar[int] = 16
+    """单次区域查找允许的最大翻页拖动次数，防止 OCR 集合交替变化时无限等待。"""
+
+    TP_CONFIRM_MAX_RETRIES: ClassVar[int] = 2
+    """未出现传送确认弹窗时，允许回退重选传送点的最大次数。"""
+
     def __init__(self, ctx: ZContext, area_name: str, tp_name: str) -> None:
         ZOperation.__init__(self, ctx,
                             op_name=f"{gt('地图传送')} {gt(area_name, 'game')} {gt(tp_name, 'game')}")
@@ -31,12 +40,19 @@ class MapTransport(ZOperation):
         # 保存上一轮识别到的主区域集合，用于判断滑动后列表是否仍在变化。
         self._last_area_idx_set: set[int] | None = None
         self._same_area_times: int = 0
+        # 连续未识别到任何主区域的次数，用于防止被弹窗遮挡时无限等待。
+        self._missing_area_times: int = 0
+        # 当前单次区域查找已执行的翻页拖动次数。
+        self._area_search_drags: int = 0
         # 当前方向连续三轮没有变化后只反向一次，反向后仍无变化才结束查找。
         self._area_search_reversed: bool = False
         # 已经开始的区域选择次数，用于限制传送点失败后回到区域选择的次数。
         self._area_search_count: int = 0
         # 当前是否已经在某次区域选择内，避免同一次搜索过程被重复计数。
         self._area_search_started: bool = False
+        # 传送确认弹窗未出现时回退重选传送点的计数。
+        self._tp_confirm_retries: int = 0
+        self._tp_retry_counted: bool = False
 
     @node_from(from_name='选择传送点', success=False)
     @operation_node(name='选择区域', is_start_node=True)
@@ -51,6 +67,8 @@ class MapTransport(ZOperation):
             self._area_search_drag_x = None
             self._last_area_idx_set = None
             self._same_area_times = 0
+            self._missing_area_times = 0
+            self._area_search_drags = 0
             self._area_search_reversed = False
 
         area_name_list: list[str] = []
@@ -78,19 +96,26 @@ class MapTransport(ZOperation):
                 self.ctx.controller.click(ocr_result.center)
                 # 本次区域选择结束，若后续选传送点失败，需要重新走一次区域选择。
                 self._area_search_started = False
-                return self.round_success(wait=1)
+                self._missing_area_times = 0
+                self._tp_confirm_retries = 0
+                self._tp_retry_counted = False
+                return self.round_success(wait=1.5)
             last_current_area_idx = current_idx
             current_area_idx_set.add(current_idx)
 
         if last_current_area_idx < 0:
-            # 地图转场期间只等待，不改变翻页判断状态。
-            return self.round_wait('未识别到地图区域', wait=0.5)
+            self._missing_area_times += 1
+            if self._missing_area_times >= MapTransport.MISSING_AREA_MAX_TIMES:
+                return self.round_fail('未识别到地图区域')
+            # 地图转场期间短暂等待，不改变翻页判断状态。
+            return self.round_wait('未识别到地图区域', wait=0.8)
+        self._missing_area_times = 0
 
         if self._area_search_drag_x is None:
             if last_current_area_idx > target_area_idx:
-                self._area_search_drag_x = 500
+                self._area_search_drag_x = 750
             else:
-                self._area_search_drag_x = -500
+                self._area_search_drag_x = -750
 
         # 连续三轮识别到相同的主区域集合，视为当前方向没有再翻出新区域。
         if current_area_idx_set == self._last_area_idx_set:
@@ -108,6 +133,10 @@ class MapTransport(ZOperation):
             self._same_area_times = 0
             search_reversed = True
 
+        if self._area_search_drags >= MapTransport.AREA_SEARCH_MAX_DRAGS:
+            return self.round_fail('未找到目标地图区域')
+        self._area_search_drags += 1
+
         start_point = Point(self.ctx.controller.standard_width // 2, self.ctx.controller.standard_height // 2)
         end_point = start_point + Point(self._area_search_drag_x, 0)
         self.ctx.controller.drag_to(start=start_point, end=end_point)
@@ -116,8 +145,14 @@ class MapTransport(ZOperation):
         return self.round_wait(wait=0.5)
 
     @node_from(from_name='选择区域')
+    @node_from(from_name='点击传送', success=False)
     @operation_node(name='选择传送点', node_max_retry_times=10)
     def choose_tp(self) -> OperationRoundResult:
+        if self.previous_node is not None and self.previous_node.name == '点击传送' and not self._tp_retry_counted:
+            self._tp_retry_counted = True
+            self._tp_confirm_retries += 1
+            if self._tp_confirm_retries > MapTransport.TP_CONFIRM_MAX_RETRIES:
+                return self.round_fail('未找到 确认')
         area = self.ctx.screen_loader.get_area('地图', '传送点名称')
         ocr_map = self.ctx.ocr_service.get_ocr_result_map(
             self.last_screenshot,
@@ -138,7 +173,7 @@ class MapTransport(ZOperation):
         if target_ocr_str is not None:
             mrl = ocr_map[target_ocr_str]
             self.ctx.controller.click(mrl.max.center)
-            return self.round_success(wait=1)
+            return self.round_success(wait=1.5)
 
         area_tp_list: list[str] = self.ctx.map_service.area_name_map[self.area_name].tp_list
         left_cnt: int = 0
@@ -159,6 +194,7 @@ class MapTransport(ZOperation):
         return self.round_retry(wait=1, data=left_cnt)
 
     @node_from(from_name='选择传送点')
-    @operation_node(name='点击传送')
+    @operation_node(name='点击传送', node_max_retry_times=5)
     def click_tp(self) -> OperationRoundResult:
-        return self.round_by_find_and_click_area(self.last_screenshot, '地图', '确认', success_wait=1, retry_wait=1)
+        self._tp_retry_counted = False
+        return self.round_by_find_and_click_area(self.last_screenshot, '地图', '确认', success_wait=1.5, retry_wait=1.2)
