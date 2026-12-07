@@ -6,7 +6,7 @@ applyTo: "**"
 - **Language**: 请始终使用 **简体中文** 回复。
 - **Thinking**: 遇到复杂问题时，优先使用 `sequential-thinking` 工具制定计划。
 - **Documentation**: 使用 `context7` 工具查找文档。
-- **Environment**: 项目启动前要 `activate uv`，把源根加入 `PYTHONPATH`。
+- **Environment**: 项目启动前要 `activate uv`。
 - **项目上下文**: 完整的项目结构、架构概念、编码规范、文档索引请阅读根目录 `AGENTS.md`。
 
 # Coding Standards (Best Practices)
