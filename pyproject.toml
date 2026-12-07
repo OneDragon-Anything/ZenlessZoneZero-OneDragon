@@ -1,3 +1,7 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "ZenlessZoneZero-OneDragon"
 version = "2.0.0"
@@ -46,7 +50,7 @@ dev = [
 ]
 
 [tool.uv]
-package = false
+package = true
 cache-dir = "./.install/uv_cache"
 environments = ["sys_platform == 'win32'"]
 default-groups = []
@@ -107,13 +111,12 @@ exclude = [
     ".install",
     "zzz-od-test",
 ]
-extraPaths = ["src"]  # src-layout + package=false：让 pyright 去 src/ 解析 one_dragon/zzz_od 等导入（同 PYTHONPATH=src 的根因）
+extraPaths = ["src"]  # 兜底：不经 uv 运行时（例如换了没有安装本项目的解释器）仍能到 src/ 解析 one_dragon、zzz_od 等导入
 # TODO(type-check): typeCheckingMode 暂 off——只用导航（定义/引用/符号），不刷类型诊断。
 #   现有代码尚未 type-clean，后续随改造逐步提升 → basic → standard。
 typeCheckingMode = "off"
 
-# Pytest 配置：src-layout + package=false，让 pytest 自动把 src/ 加入 sys.path
-# (取代 CI 的 PYTHONPATH=src env 和测试文件里手动的 sys.path.insert)
+# Pytest 配置：兜底。项目已由 uv 以可编辑安装装进虚拟环境；这里的 pythonpath 只在不经 uv 运行 pytest 时起作用
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 # 缓存目录放 .temp/：pytest 自己的记录和测试基建的识别结果缓存都落在这里，不落在仓库根目录。

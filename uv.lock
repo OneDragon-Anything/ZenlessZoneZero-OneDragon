@@ -1241,7 +1241,7 @@ wheels = [
 [[package]]
 name = "zenlesszonezero-onedragon"
 version = "2.0.0"
-source = { virtual = "." }
+source = { editable = "." }
 default-groups = []
 dependencies = [
     { name = "cryptography" },
