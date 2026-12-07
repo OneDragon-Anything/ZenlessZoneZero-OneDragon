@@ -35,6 +35,12 @@ jobs:
           .\.venv\Scripts\Activate.ps1
           uv sync --group dev
 
+      - name: Verify project importable without PYTHONPATH
+        shell: pwsh
+        run: |
+          .\.venv\Scripts\Activate.ps1
+          uv run python -c "import zzz_od, one_dragon, one_dragon_qt, onnxocr"
+
       - name: Checkout test repo (fork, same branch)
         id: checkout-test-repo
         uses: actions/checkout@v5
