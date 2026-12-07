@@ -31,7 +31,8 @@ if ($DryRun) {
 
 Write-Host ""
 Write-Host "开始构建 merged.yml..."
-uv run python $BuildScript
+# --project：用本脚本所属项目的虚拟环境。不带它时 uv 按当前目录找项目，从别的目录运行会用错环境或直接报错
+uv run --project "$ProjectRoot" python $BuildScript
 
 if ($LASTEXITCODE -ne 0) {
     Write-Error "构建失败，退出码: $LASTEXITCODE"

@@ -25,7 +25,8 @@ if ($DryRun) {
     exit 0
 }
 
-uv run python $ScriptPath
+# --project：用本脚本所属项目的虚拟环境。不带它时 uv 按当前目录找项目，从别的目录运行会用错环境或直接报错
+uv run --project "$ProjectRoot" python $ScriptPath
 
 if ($LASTEXITCODE -ne 0) {
     Write-Error "编译失败，退出码: $LASTEXITCODE"
