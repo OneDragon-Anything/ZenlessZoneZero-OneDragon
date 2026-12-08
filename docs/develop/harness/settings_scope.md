@@ -61,7 +61,7 @@
 | `lspServers` | ✅ 团队统一,合理 |
 | `additionalDirectories: []` | 空数组,无所谓 |
 
-**整体归口正确**:没有把个人 / secret / 被忽略的 key 放错位置。zzz_od / zzz_od_daemon 的 server **定义**应落在 `.mcp.json`(commit)或 `~/.claude.json`(若含本机端口),当前 settings.json 里只有它们的权限规则,没塞定义——对的。
+**整体归口正确**:没有把个人 / secret / 被忽略的 key 放错位置。zzz_od 的 server **定义**应落在 `.mcp.json`(commit)或 `~/.claude.json`(若含本机端口),当前 settings.json 里只有它们的权限规则,没塞定义——对的。
 
 ## 来源
 
