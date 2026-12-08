@@ -60,6 +60,18 @@ from zzz_od.operation.challenge_mission.restart_in_battle import RestartInBattle
 from zzz_od.operation.zzz_operation import ZOperation
 
 
+def _has_word_char(text: str) -> bool:
+    """文本是否包含字母或汉字
+
+    OCR 文本纯数字(允许符号)时说明是画面上的数值,不是名称。挑战结果的奖励卡数值(如 500)
+    落在「迷失之地-大世界/区域-对话角色名称」范围内,不区分出来会被当成对话角色名。
+
+    Args:
+        text: OCR 识别文本
+    """
+    return any(ch.isalpha() for ch in text)
+
+
 class LostVoidRunLevel(ZOperation):
     STATUS_NEXT_LEVEL: ClassVar[str] = '进入下层'
     STATUS_COMPLETE: ClassVar[str] = '通关'
@@ -766,6 +778,12 @@ class LostVoidRunLevel(ZOperation):
         mask = cv2_utils.dilate(mask, 2)
         to_ocr = cv2.bitwise_and(part, part, mask=mask)
         ocr_result_map = self.ctx.ocr.run_ocr(to_ocr)
+        # 纯数字说明是画面上的数值(如挑战结果奖励卡的 500) 不是角色名
+        # 当成对话去点会一直点在没有按钮的位置 画面不推进 直到数值消失才继续
+        ocr_result_map = {
+            word: result_list for word, result_list in ocr_result_map.items()
+            if _has_word_char(word)
+        }
 
         if len(ocr_result_map) > 0:  # 有可能在交互
             # 判断是否有选项
@@ -913,6 +931,12 @@ class LostVoidRunLevel(ZOperation):
             return self.round_success(
                 LostVoidRunLevel.STATUS_NEXT_LEVEL, data=self.interact_target.icon
             )
+
+        if is_challenge_result and self.ctx.env_config.is_debug \
+                and self.node_retry_times >= self.node_max_retry_times:
+            # 标题已出现但按钮一直没识别到 节点即将失败 存一张现场图
+            # 用于区分按钮当时确实没渲染出来 还是截图取到的是旧帧
+            self.save_screenshot(prefix='lost_void_battle_result_no_button')
 
         return self.round_retry('等待画面返回', wait=1)
 

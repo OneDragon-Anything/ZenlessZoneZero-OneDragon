@@ -100,6 +100,34 @@ class BackToNormalWorld(ZOperation):
         if result.is_success:
             return self.round_success('脱离卡死', wait=1)
 
+        # 挑战结果结算页（迷失之地等）：页面没有通用返回按钮 只能点画面内的按钮
+        # 该页按钮分阶段出现 ①奖励展示态无按钮 ②确定态出现「暂离」「确定」 ③完成态出现「完成」
+        # 返回大世界要点「暂离」 点「确定」只会进入下一层 所以这里不点确定
+        # 不处理会落到下面的兜底 反复点左上角空白区域 页面一直退不出去
+        result = self.round_by_find_area(self.last_screenshot, '迷失之地-挑战结果', '标题-挑战结果')
+        if result.is_success:
+            click_result = self.round_by_find_and_click_area(
+                self.last_screenshot, '迷失之地-挑战结果', '按钮-暂离',
+                until_not_find_all=[('迷失之地-挑战结果', '标题-挑战结果')],
+                success_wait=1, retry_wait=0.5,
+            )
+            if click_result.is_success:
+                return self.round_retry(click_result.status, wait=1)
+
+            # 按钮还没渲染出来时识别不到 按「暂离」的位置点一下 让页面能推进
+            click_result = self.round_by_click_area('迷失之地-挑战结果', '按钮-暂离', success_wait=1)
+            if click_result.is_success:
+                return self.round_retry(click_result.status, wait=1)
+
+            # 周期奖励已领完时只有「完成」
+            click_result = self.round_by_find_and_click_area(
+                self.last_screenshot, '迷失之地-挑战结果', '按钮-完成',
+                until_not_find_all=[('迷失之地-挑战结果', '标题-挑战结果')],
+                success_wait=1, retry_wait=0.5,
+            )
+            if click_result.is_success:
+                return self.round_retry(click_result.status, wait=1)
+
         # 通用返回按钮（识别点击型）
         # 需要在"完成"前面，否则在丽都城募app（若购买了大月卡）会误点击“已完成购买” issue #2005
         result = self.round_by_find_and_click_area(self.last_screenshot, '画面-通用', '返回')
