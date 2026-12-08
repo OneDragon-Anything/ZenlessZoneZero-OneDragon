@@ -120,11 +120,12 @@ class TeamInfo:
                     self.preset_pending = False
                     log.debug("停止识别新角色")
             elif self.preset_pending:
-                recognized_count = sum(1 for agent, _ in current_agent_list if agent is not None)
-                if recognized_count == 0:
+                recognized_ids = {agent.agent_id for agent, _ in current_agent_list if agent is not None}
+                if not recognized_ids:
                     return False
-                if recognized_count >= len(self.preset_agents):
-                    # 预置候选已在画面完整匹配，退出预置待确认阶段并允许本次写入 agent_list
+                preset_ids = {agent.agent_id for agent in self.preset_agents}
+                if recognized_ids == preset_ids:
+                    # 预置候选已在画面完整匹配（校验身份集合而非仅数量），退出预置待确认阶段并允许本次写入 agent_list
                     self.preset_pending = False
                     self.preset_miss_count = 0
                     preset_just_confirmed = True
@@ -208,11 +209,13 @@ class TeamInfo:
 
         return all(old_agent_id in new_agent_ids for old_agent_id in old_agent_ids)
 
-    def request_check_all_agents(self) -> None:
+    def request_check_all_agents(self, update_time: float | None = None) -> None:
         """
         请求下一次识别时重新全量匹配所有角色
         """
         with self.update_agent_lock:
+            if update_time is not None and update_time < self.agent_update_time:
+                return
             self.should_check_all_agents = True
             self.preset_pending = False
             self.preset_miss_count = 0
@@ -414,11 +417,12 @@ class AutoBattleAgentContext:
 
             screen_agent_list = self._check_agent_in_parallel(screen)
             if self._should_force_check_all_agents(screen_agent_list):
-                self.team_info.request_check_all_agents()
+                self.team_info.request_check_all_agents(update_time=screenshot_time)
                 self._last_check_agent_time = 0
 
             # 尚未完成全量识别（没认全人）时跳过能量与角色状态扫描，集中资源先完成认人
-            if self.team_info.should_check_all_agents:
+            skip_skill_states = self.team_info.should_check_all_agents
+            if skip_skill_states:
                 energy_state_list, special_state_list, ultimate_state_list, other_state_list = [], [], [], []
             else:
                 energy_state_list, special_state_list, ultimate_state_list, other_state_list = self._check_all_agent_state(screen, screenshot_time, screen_agent_list)
@@ -432,7 +436,7 @@ class AutoBattleAgentContext:
                     [(i.value if i is not None else 0) for i in ultimate_state_list],
                     screenshot_time):
 
-                for i in self._get_agent_state_records(screenshot_time):
+                for i in self._get_agent_state_records(screenshot_time, include_skill_states=not skip_skill_states):
                     update_state_record_list.append(i)
 
                 # 只有代理人列表更新成功 本次识别的状态才可用
@@ -921,11 +925,12 @@ class AutoBattleAgentContext:
         # 使用通用的状态生成函数来创建所有更新记录
         return self._get_agent_state_records(update_time, switch=True)
 
-    def _get_agent_state_records(self, update_time: float, switch: bool = False) -> list[StateRecord]:
+    def _get_agent_state_records(self, update_time: float, switch: bool = False, include_skill_states: bool = True) -> list[StateRecord]:
         """
         获取代理人相关的状态
         :param update_time:
         :param switch: 是否切换角色
+        :param include_skill_states: 是否包含能量/特殊技/终结技状态（未扫描时跳过，避免误写为零）
         :return:
         """
         state_records = []
@@ -946,32 +951,34 @@ class AutoBattleAgentContext:
                     state_records.append(StateRecord(f'切换角色-{agent.agent_type.value}', update_time))
                     self._last_switch_agent_time = update_time
 
-                state_records.append(StateRecord(f'{agent.agent_name}-能量', update_time, agent_info.energy))
+                if include_skill_states:
+                    state_records.append(StateRecord(f'{agent.agent_name}-能量', update_time, agent_info.energy))
 
-                # 只有距离上次切换超过0.3秒才更新终结技和特殊技状态，防止丢失
-                if update_time - self._last_switch_agent_time >= 0.1:
-                    state_records.append(StateRecord(f'{agent.agent_name}-终结技可用', update_time, is_clear=not agent_info.ultimate_ready))
-                    state_records.append(StateRecord(f'{agent.agent_name}-特殊技可用', update_time, is_clear=not agent_info.special_ready))
+                    # 只有距离上次切换超过0.3秒才更新终结技和特殊技状态，防止丢失
+                    if update_time - self._last_switch_agent_time >= 0.1:
+                        state_records.append(StateRecord(f'{agent.agent_name}-终结技可用', update_time, is_clear=not agent_info.ultimate_ready))
+                        state_records.append(StateRecord(f'{agent.agent_name}-特殊技可用', update_time, is_clear=not agent_info.special_ready))
 
-            # 特殊技和终结技的按钮
-            if i == 0:
-                state_records.append(StateRecord(BattleStateEnum.STATUS_SPECIAL_READY.value, update_time, is_clear=not agent_info.special_ready))
-                state_records.append(StateRecord(BattleStateEnum.STATUS_ULTIMATE_READY.value, update_time, is_clear=not agent_info.ultimate_ready))
+            if include_skill_states:
+                # 特殊技和终结技的按钮
+                if i == 0:
+                    state_records.append(StateRecord(BattleStateEnum.STATUS_SPECIAL_READY.value, update_time, is_clear=not agent_info.special_ready))
+                    state_records.append(StateRecord(BattleStateEnum.STATUS_ULTIMATE_READY.value, update_time, is_clear=not agent_info.ultimate_ready))
 
-                # 自动释放终结技逻辑
-                if (agent_info.ultimate_ready and
-                    self.ctx.auto_battle_context.auto_ultimate_enabled and
-                    self.ctx.auto_battle_context.auto_op is not None and
-                    self.ctx.auto_battle_context.auto_op.is_running):
-                    # 前台角色终结技可用，且配置已开启，且自动战斗正在运行
-                    if update_time - self._last_ultimate_time > 2.0:  # 冷却时间2秒，防止重复释放
-                        log.info(f'检测到前台角色 {agent.agent_name} 终结技可用，增加状态[自定义-终结技被强制释放]')
-                        state_records.append(StateRecord('自定义-终结技被强制释放', update_time, is_clear=False))
-                        self._last_ultimate_time = update_time
+                    # 自动释放终结技逻辑
+                    if (agent_info.ultimate_ready and
+                        self.ctx.auto_battle_context.auto_ultimate_enabled and
+                        self.ctx.auto_battle_context.auto_op is not None and
+                        self.ctx.auto_battle_context.auto_op.is_running):
+                        # 前台角色终结技可用，且配置已开启，且自动战斗正在运行
+                        if update_time - self._last_ultimate_time > 2.0:  # 冷却时间2秒，防止重复释放
+                            log.info(f'检测到前台角色 {agent.agent_name} 终结技可用，增加状态[自定义-终结技被强制释放]')
+                            state_records.append(StateRecord('自定义-终结技被强制释放', update_time, is_clear=False))
+                            self._last_ultimate_time = update_time
 
-            state_records.append(StateRecord(f'{prefix}能量', update_time, agent_info.energy))
-            state_records.append(StateRecord(f'{prefix}特殊技可用', update_time, is_clear=not agent_info.special_ready))
-            state_records.append(StateRecord(f'{prefix}终结技可用', update_time, is_clear=not agent_info.ultimate_ready))
+                state_records.append(StateRecord(f'{prefix}能量', update_time, agent_info.energy))
+                state_records.append(StateRecord(f'{prefix}特殊技可用', update_time, is_clear=not agent_info.special_ready))
+                state_records.append(StateRecord(f'{prefix}终结技可用', update_time, is_clear=not agent_info.ultimate_ready))
 
         return state_records
 
