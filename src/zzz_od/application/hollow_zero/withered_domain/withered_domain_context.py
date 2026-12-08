@@ -61,8 +61,8 @@ _AVATAR_2_DY: float = 7.0
 def _build_hollow_avatar_mask() -> MatLike:
     """生成零号空洞角色头像的标准平行四边形掩码。"""
     mask = np.zeros((_HOLLOW_AVATAR_HEIGHT, _HOLLOW_AVATAR_WIDTH), dtype=np.uint8)
-    pts = np.array([_HOLLOW_AVATAR_MASK_POLYGON], dtype=np.int32)
-    cv2.fillPoly(mask, pts, 255)
+    pts = [np.array(_HOLLOW_AVATAR_MASK_POLYGON, dtype=np.int32)]
+    cv2.fillPoly(mask, pts, (255,))
     return mask
 
 
