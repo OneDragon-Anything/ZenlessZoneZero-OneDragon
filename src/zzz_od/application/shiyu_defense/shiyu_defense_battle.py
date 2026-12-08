@@ -49,7 +49,7 @@ class ShiyuDefenseBattle(ZOperation):
         self.ctx.auto_battle_context.init_auto_op(
             sub_dir='auto_battle',
             op_name=self.ctx.battle_assistant_config.auto_battle_config if self.team_config is None else self.team_config.auto_battle,
-            agent_names=None if self.team_config is None else self.team_config.agent_id_list,
+            agent_keys=None if self.team_config is None else self.team_config.agent_id_list,
         )
         return self.round_success()
 

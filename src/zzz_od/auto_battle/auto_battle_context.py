@@ -52,7 +52,7 @@ class AutoBattleContext:
 
         self.auto_op: AutoBattleOperator | None = None
         self._op_cache: dict[str, AutoBattleOperator] = {}  # 缓存自动战斗配置
-        self._init_agent_names: list[str] | None = None  # 预置编队代理人名单
+        self._init_agent_keys: list[str] | None = None  # 预置编队代理人 key 列表
 
         # 识别区域
         self._check_distance_area: ScreenArea | None = None
@@ -98,7 +98,7 @@ class AutoBattleContext:
         self,
         op_name: str,
         sub_dir: str = 'auto_battle',
-        agent_names: list[str] | None = None,
+        agent_keys: list[str] | None = None,
     ) -> None:
         """
         加载自动战斗指令
@@ -106,11 +106,11 @@ class AutoBattleContext:
         Args:
             sub_dir: 子文件夹
             op_name: 模板名称
-            agent_names: 已知编队的代理人名称或ID列表
+            agent_keys: 已知编队的代理人 ID 或名称列表
         """
         # 先设置为空 防止中途错误又保留了旧的值
         self.auto_op = None
-        self._init_agent_names = agent_names
+        self._init_agent_keys = agent_keys
 
         key = f'{sub_dir}-{op_name}'
         # 只有是从合并文件读取 才使用缓存
@@ -203,7 +203,7 @@ class AutoBattleContext:
         """
         初始化自动战斗上下文 在进入一个新的战斗时调用
         """
-        self.agent_context.init_battle_agent_context(agent_names=self._init_agent_names)
+        self.agent_context.init_battle_agent_context(agent_keys=self._init_agent_keys)
         self.dodge_context.init_battle_dodge_context()
 
         # 上一次识别的时间
@@ -600,6 +600,9 @@ class AutoBattleContext:
         if in_battle and ban_result.get(BattleStateEnum.STATUS_ULTIMATE_BAN.value, False):
             return in_battle
 
+        # 尚未完成编队认人前，跳过锁定/快速支援/后援/连携等非关键识别，集中资源先认人与闪避
+        team_ready = not self.agent_context.team_info.should_check_all_agents
+
         # 统一提交检测任务
         if in_battle:
             # 闪避相关
@@ -613,12 +616,13 @@ class AutoBattleContext:
             # 角色状态
             future_list.append(_battle_state_check_executor.submit(self.agent_context.check_agent_related, screen, screenshot_time))
 
-            # 目标状态
-            future_list.append(_battle_state_check_executor.submit(self.target_context.run_all_checks, screen, screenshot_time))
+            if team_ready:
+                # 目标状态
+                future_list.append(_battle_state_check_executor.submit(self.target_context.run_all_checks, screen, screenshot_time))
 
-            # 快速支援
-            future_list.append(_battle_state_check_executor.submit(self.check_quick_assist, screen, screenshot_time))
-            future_list.append(_battle_state_check_executor.submit(self.check_switch_backup, screen, screenshot_time))
+                # 快速支援 / 切换后援
+                future_list.append(_battle_state_check_executor.submit(self.check_quick_assist, screen, screenshot_time))
+                future_list.append(_battle_state_check_executor.submit(self.check_switch_backup, screen, screenshot_time))
 
             # 距离
             if check_distance:
@@ -628,7 +632,8 @@ class AutoBattleContext:
                     future_list.append(_battle_state_check_executor.submit(self._check_distance_with_lock, screen, screenshot_time))
         else:
             # 连携
-            future_list.append(_battle_state_check_executor.submit(self.check_chain_attack, screen, screenshot_time))
+            if team_ready:
+                future_list.append(_battle_state_check_executor.submit(self.check_chain_attack, screen, screenshot_time))
 
             # 战斗结束
             check_battle_end = check_battle_end_normal_result or check_battle_end_hollow_result or check_battle_end_defense_result
@@ -808,9 +813,6 @@ class AutoBattleContext:
         """
         识别快速支援
         """
-        # 尚未锁定编队时不执行全量快速支援头像扫描，避免开局与角色识别争抢线程池资源
-        if self.agent_context.team_info.should_check_all_agents:
-            return
         if not self._check_quick_lock.acquire(blocking=False):
             return
 
