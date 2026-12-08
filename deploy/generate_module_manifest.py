@@ -18,6 +18,8 @@ DEPLOY_DIR_NAME = "deploy"  # 部署目录名
 # 不该被打进分发给普通用户的 RuntimeLauncher bundle(否则 exe 白带用不上的依赖)。
 # 新增 dev-only 可选模块时,把它的 src/ 相对路径加到这里。
 EXCLUDE_SRCPATHS: list[str] = [
+    "one_dragon/devtools",  # 开发/编译与源码启动器专用工具（依赖 polib/colorama 在 dev 组），不进集成启动器
+    "one_dragon/utils/mini_map_angle_visualizer.py",  # 开发调试可视化工具（依赖 matplotlib 在 dev 组），运行时无调用方
     "zzz_od/backend",  # MCP/HTTP 服务层:独立可选 dev 服务,GUI 不依赖;依赖 mcp/uvicorn 在 dev 组
 ]
 

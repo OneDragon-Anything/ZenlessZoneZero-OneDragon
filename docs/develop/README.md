@@ -121,7 +121,9 @@ uv run pyinstaller --noconfirm --clean "OneDragon-RuntimeLauncher.spec"
 | 文件 | 说明 |
 |------|------|
 | `deploy/OneDragon-RuntimeLauncher.spec` | PyInstaller 打包配置 |
+| `deploy/hooks/` | 自定义 PyInstaller hooks（vgamepad、pygit2、PySide6.QtQml） |
 | `deploy/hook_path_inject.py` | 运行时钩子，注入 `src/` 到 `sys.path` |
 | `deploy/generate_module_manifest.py` | 生成外部依赖清单 |
 | `deploy/module_manifest.py` | 自动生成的依赖清单（打包时生成） |
+| `tools/ci/verify_runtime_launcher.py` | 构建后冻结产物完整性与全量依赖冒烟校验 |
 | `src/zzz_od/win_exe/runtime_launcher.py` | 集成启动器入口 |

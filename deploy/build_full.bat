@@ -24,6 +24,10 @@ xcopy /E /I /Y "%DIST_DIR%\OneDragon-RuntimeLauncher\.runtime" "%TARGET_DIR%\.ru
 rem Copy source code for RuntimeLauncher
 xcopy /E /I /Y "..\src" "%DIST_DIR%\OneDragon-RuntimeLauncher\src\"
 
+rem Verify RuntimeLauncher bundle before zipping
+uv run python ..\tools\ci\verify_runtime_launcher.py --runtime-dir "%DIST_DIR%\OneDragon-RuntimeLauncher"
+if errorlevel 1 exit /b 1
+
 rem Copy additional resources from spec file
 copy "..\config\project.yml" "%TARGET_DIR%\config\"
 copy "..\config\repository.yml" "%TARGET_DIR%\config\"

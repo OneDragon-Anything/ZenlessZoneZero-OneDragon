@@ -80,21 +80,6 @@ jobs:
         .\.venv\Scripts\Activate.ps1
         uv sync --group dev
 
-    - name: Download and extract UPX into venv Scripts
-      shell: pwsh
-      run: |
-        $venvScripts = ".\.venv\Scripts"
-        $upxDir = Join-Path $venvScripts "upx"
-        $sourceUpxPath = Join-Path $upxDir "upx-4.2.3-win64" "upx.exe"
-        $destinationUpxPath = Join-Path $venvScripts "upx.exe"
-        $zipPath = "upx.zip"
-
-        Invoke-WebRequest -Uri "https://github.com/upx/upx/releases/download/v4.2.3/upx-4.2.3-win64.zip" -OutFile $zipPath
-        Expand-Archive -Path $zipPath -DestinationPath $upxDir -Force
-        Move-Item -Path $sourceUpxPath -Destination $destinationUpxPath -Force
-        Remove-Item -Path $upxDir -Recurse -Force
-        Remove-Item -Path $zipPath -Force
-
     - name: Build executables
       shell: pwsh
       env:
@@ -107,6 +92,12 @@ jobs:
         uv run pyinstaller --noconfirm --clean "OneDragon-Launcher.spec"
         uv run pyinstaller --noconfirm --clean "OneDragon-RuntimeLauncher.spec"
         Copy-Item -Path "..\src" -Destination "dist\OneDragon-RuntimeLauncher\src" -Recurse -Force
+
+    - name: Verify RuntimeLauncher
+      shell: pwsh
+      run: |
+        .\.venv\Scripts\Activate.ps1
+        uv run python tools/ci/verify_runtime_launcher.py --runtime-dir deploy/dist/OneDragon-RuntimeLauncher
 
     - name: Bundle dependencies into wheels
       shell: pwsh
