@@ -2,7 +2,7 @@ from cv2.typing import MatLike
 
 from one_dragon.base.operation.operation_edge import node_from
 from one_dragon.base.operation.operation_node import operation_node
-from one_dragon.base.operation.operation_round_result import OperationRoundResult
+from one_dragon.base.operation.operation_round_result import OperationRoundResult, OperationRoundResultEnum
 from one_dragon.utils import str_utils
 from one_dragon.utils.i18_utils import gt
 from zzz_od.context.zzz_context import ZContext
@@ -113,6 +113,9 @@ class BackToNormalWorld(ZOperation):
             )
             if click_result.is_success:
                 return self.round_retry(click_result.status, wait=1)
+            if click_result.result == OperationRoundResultEnum.WAIT:
+                # 带 until 的点击成功后返回的是等待态(标题还没消失) 本轮不能再点别的按钮 等下一轮重新截图验证
+                return click_result
 
             # 周期奖励已领完时只有「完成」
             click_result = self.round_by_find_and_click_area(
@@ -122,6 +125,8 @@ class BackToNormalWorld(ZOperation):
             )
             if click_result.is_success:
                 return self.round_retry(click_result.status, wait=1)
+            if click_result.result == OperationRoundResultEnum.WAIT:
+                return click_result
 
             # 按钮还没渲染出来时识别不到任何按钮 按「暂离」的位置点一下 让页面能推进
             # 盲点不校验按钮是否存在 一定返回成功 只能放在两个按钮识别之后 否则会挡住它们
