@@ -65,6 +65,7 @@ class TeamInfo:
         self.agent_list: list[AgentInfo] = []
 
         self.should_check_all_agents: bool = True  # 是否应该检查所有角色
+        self.is_preseeded_unconfirmed: bool = False  # 预置名单尚未经过首帧画面确认
         self.agent_list_diff_since: float = 0  # 名单开始持续不一致的时间 0 表示还没开始计
         self.agent_count_max: int = 0  # 全量识别期间认到过的最多人数 用来识别残缺结果
         self.update_agent_lock = threading.Lock()
@@ -78,6 +79,7 @@ class TeamInfo:
                         break
             if len(self.agent_list) == len(agent_names):
                 self.should_check_all_agents = False
+                self.is_preseeded_unconfirmed = True
 
     def update_agent_list(self,
                           current_agent_list: list[tuple[Agent, str | None]],
@@ -114,7 +116,14 @@ class TeamInfo:
                     log.debug("停止识别新角色")
             else:
                 if not same_as_confirmed:
-                    if self.agent_list_diff_since == 0:
+                    if self.is_preseeded_unconfirmed:
+                        # 预置名单首次校验就不一致，说明配置可能过期，立即回退全量识别，不等待 30 秒
+                        self.should_check_all_agents = True
+                        self.is_preseeded_unconfirmed = False
+                        self.agent_list_diff_since = 0
+                        self.agent_count_max = 0
+                        log.info('预置编队名单与首帧识别不一致，立即回退全量识别所有角色')
+                    elif self.agent_list_diff_since == 0:
                         # 名单刚开始对不上 从这一轮开始计时
                         self.agent_list_diff_since = update_time
                     else:
@@ -125,6 +134,7 @@ class TeamInfo:
                             self.agent_count_max = 0
                             log.warning('代理人名单持续 %.1f 秒对不上，下一次识别重新全量识别所有角色', diff_seconds)
                 else:
+                    self.is_preseeded_unconfirmed = False
                     self.agent_list_diff_since = 0
 
             if not self.should_check_all_agents and not same_as_confirmed:
