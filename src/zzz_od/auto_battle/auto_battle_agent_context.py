@@ -98,6 +98,8 @@ class TeamInfo:
         :return: 本次是否更新了
         """
         with self.update_agent_lock:
+            if update_time < self.agent_update_time:  # 可能是过时的截图 不改变任何状态直接返回
+                return False
 
             same_as_confirmed: bool = self.is_same_agent_list(current_agent_list)
 
@@ -168,8 +170,6 @@ class TeamInfo:
             if all_none:
                 return False
 
-            if update_time < self.agent_update_time:  # 可能是过时的截图 这时候不更新
-                return False
             self.agent_update_time = update_time
 
             # log.debug('当前角色列表 %s', [
