@@ -39,6 +39,8 @@ class BackToNormalWorld(ZOperation):
         self.last_dialog_idx: int = -1  # 上次选择的对话选项下标
         self.click_exit_battle: bool = False  # 是否点击了退出战斗
         self.prefer_dialog_confirm: bool = False  # 第一次优先取消，后续确认/取消轮流点击
+        self.clicked_leave_challenge_result: bool = False  # 是否已点过挑战结果页的「暂离」
+        self.leave_confirm_wait_rounds: int = 0  # 点过暂离后等待确认框的轮数
 
     @node_from(from_name='打开地图', success=False)
     @node_from(from_name='执行传送')
@@ -103,6 +105,7 @@ class BackToNormalWorld(ZOperation):
         # 挑战结果结算页（迷失之地等）：页面没有通用返回按钮 只能点画面内的按钮
         # 该页按钮分阶段出现 ①奖励展示态无按钮 ②确定态出现「暂离」「确定」 ③完成态出现「完成」
         # 返回大世界要点「暂离」 点「确定」只会进入下一层 所以这里不点确定
+        # 点「暂离」后游戏会弹「是否确认暂停空洞探索，返回街区？」确认框 必须再点一次「确认」页面才会动
         # 不处理会落到下面的兜底 反复点左上角空白区域 页面一直退不出去
         # 标题会被暂停遮罩压暗 光靠标题当锚点会漏判 标题或两个按钮任一命中就按本页处理
         is_challenge_result = (
@@ -111,16 +114,31 @@ class BackToNormalWorld(ZOperation):
             or self.round_by_find_area(self.last_screenshot, '迷失之地-挑战结果', '按钮-完成').is_success
         )
         if is_challenge_result:
+            if self.clicked_leave_challenge_result:
+                # 暂离确认框和普通对话框同一套版式 复用大世界的「对话框确认」
+                # 实测该区域在结算页本身是空的 不会误点
+                click_result = self.round_by_find_and_click_area(
+                    self.last_screenshot, '大世界', '对话框确认', success_wait=1, retry_wait=0.5,
+                )
+                if click_result.is_success:
+                    return self.round_retry('确认暂离', wait=1)
+
+                self.leave_confirm_wait_rounds += 1
+                if self.leave_confirm_wait_rounds >= 5:
+                    # 等了几轮都没有确认框 说明上一次「暂离」没点中 重置状态重新点
+                    self.clicked_leave_challenge_result = False
+                    self.leave_confirm_wait_rounds = 0
+                return self.round_wait('等待暂离确认框', wait=0.3)
+
             click_result = self.round_by_find_and_click_area(
                 self.last_screenshot, '迷失之地-挑战结果', '按钮-暂离',
-                until_not_find_all=[('迷失之地-挑战结果', '标题-挑战结果')],
                 success_wait=1, retry_wait=0.5,
             )
             if click_result.is_success:
+                # 点完暂离页面不会立刻消失 下一轮先处理弹出的确认框
+                self.clicked_leave_challenge_result = True
+                self.leave_confirm_wait_rounds = 0
                 return self.round_retry(click_result.status, wait=1)
-            if click_result.result == OperationRoundResultEnum.WAIT:
-                # 带 until 的点击成功后返回的是等待态(标题还没消失) 本轮不能再点别的按钮 等下一轮重新截图验证
-                return click_result
 
             # 周期奖励已领完时只有「完成」
             click_result = self.round_by_find_and_click_area(
@@ -137,7 +155,13 @@ class BackToNormalWorld(ZOperation):
             # 盲点不校验按钮是否存在 一定返回成功 只能放在两个按钮识别之后 否则会挡住它们
             click_result = self.round_by_click_area('迷失之地-挑战结果', '按钮-暂离', success_wait=1)
             if click_result.is_success:
+                self.clicked_leave_challenge_result = True
+                self.leave_confirm_wait_rounds = 0
                 return self.round_retry(click_result.status, wait=1)
+        else:
+            # 已经离开结算页 重置暂离相关状态 避免影响下一轮
+            self.clicked_leave_challenge_result = False
+            self.leave_confirm_wait_rounds = 0
 
         # 通用返回按钮（识别点击型）
         # 需要在"完成"前面，否则在丽都城募app（若购买了大月卡）会误点击“已完成购买” issue #2005
