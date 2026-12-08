@@ -71,7 +71,7 @@ LauncherBase          → 基础参数解析、run() 入口
 新增第三方依赖时，若其通过 `ctypes` / `cffi` 按相对路径动态加载原生库或数据文件且上游 `pyinstaller-hooks-contrib` 未覆盖，必须在 `deploy/hooks/` 下新增对应 `hook-<package>.py`，禁止将收集逻辑散落硬编码到单个 `.spec`。
 
 - **禁用 UPX**：三个 `.spec` 均关闭 UPX（`upx=False`），CI 不下载 UPX，降低 Windows Defender 启发式误报风险并避免 DLL 加壳兼容问题。
-- **排除开发期依赖**：`pyproject.toml` 将打包期专属依赖（`pyinstaller`、`colorama`）拆入 `build` 依赖组（`dev` 通过 `include-group` 继承），`build-release.yml` 仅安装 `--group build` 从源头隔离测试/开发工具；同时 `generate_module_manifest.py` 排除 `one_dragon/devtools`、`one_dragon/utils/mini_map_angle_visualizer.py` 与 `zzz_od/backend`，`OneDragon-RuntimeLauncher.spec` 与 `OneDragon-Installer.spec` 在 `excludes` 中排除 `matplotlib`、`mpl_toolkits`、`pytest`，确保本地装有 `dev` 组时打包产物与 CI 一致。
+- **排除开发期依赖**：`pyproject.toml` 将打包期专属依赖（`pyinstaller`、`pyuac`、`colorama`）拆入 `build` 依赖组（`dev` 通过 `include-group` 继承），`build-release.yml` 仅安装 `--group build` 从源头隔离测试/开发工具；同时 `generate_module_manifest.py` 排除 `one_dragon/devtools`、`one_dragon/utils/mini_map_angle_visualizer.py` 与 `zzz_od/backend`，`OneDragon-RuntimeLauncher.spec` 与 `OneDragon-Installer.spec` 在 `excludes` 中排除 `matplotlib`、`mpl_toolkits`、`pytest`，确保本地装有 `dev` 组时打包产物与 CI 一致。
 
 ### 构建后冻结产物校验
 

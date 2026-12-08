@@ -28,13 +28,13 @@ dependencies = [
     "pywin32<312",
     "websocket-client==1.9.2",
     "vgamepad==0.2.0",
-    "pyuac==0.0.3",
 ]
 
 [dependency-groups]
 build = [
     "colorama==0.4.6",
     "pyinstaller==6.21.0",
+    "pyuac==0.0.3",
 ]
 dev = [
     { include-group = "build" },

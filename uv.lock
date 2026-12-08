@@ -1257,7 +1257,6 @@ dependencies = [
     { name = "pynput" },
     { name = "pyside6" },
     { name = "pyside6-fluent-widgets" },
-    { name = "pyuac" },
     { name = "pywin32" },
     { name = "pyyaml" },
     { name = "requests" },
@@ -1273,6 +1272,7 @@ dependencies = [
 build = [
     { name = "colorama" },
     { name = "pyinstaller" },
+    { name = "pyuac" },
 ]
 dev = [
     { name = "colorama" },
@@ -1284,6 +1284,7 @@ dev = [
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "pytest-timeout" },
+    { name = "pyuac" },
     { name = "ruff" },
 ]
 
@@ -1302,7 +1303,6 @@ requires-dist = [
     { name = "pynput", specifier = "==1.8.1" },
     { name = "pyside6", specifier = "==6.11.1" },
     { name = "pyside6-fluent-widgets", specifier = "==1.11.2" },
-    { name = "pyuac", specifier = "==0.0.3" },
     { name = "pywin32", specifier = "<312" },
     { name = "pyyaml", specifier = "==6.0.3" },
     { name = "requests", specifier = "==2.34.2" },
@@ -1318,6 +1318,7 @@ requires-dist = [
 build = [
     { name = "colorama", specifier = "==0.4.6" },
     { name = "pyinstaller", specifier = "==6.21.0" },
+    { name = "pyuac", specifier = "==0.0.3" },
 ]
 dev = [
     { name = "colorama", specifier = "==0.4.6" },
@@ -1329,5 +1330,6 @@ dev = [
     { name = "pytest", specifier = ">=8.4.1" },
     { name = "pytest-asyncio", specifier = ">=1.4.0" },
     { name = "pytest-timeout", specifier = "==2.4.0" },
+    { name = "pyuac", specifier = "==0.0.3" },
     { name = "ruff", specifier = ">=0.15.18" },
 ]
