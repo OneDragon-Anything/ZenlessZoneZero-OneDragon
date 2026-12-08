@@ -190,6 +190,19 @@ class MyPluginFactory(ApplicationFactory):
         return json.loads(data_file.read_text(encoding='utf-8'))
 ```
 
+### 第三方依赖与集成启动器兼容
+
+集成启动器使用 PyInstaller 冻结的 `.runtime/` 运行时，没有 `pip` / `uv` 环境，不能在用户端按需安装 Python 包。插件可直接导入的外部依赖以主程序实际打包进运行时的依赖为准（对应 `pyproject.toml` 生产依赖与 `deploy/module_manifest.py`，不含 `dev` 组依赖及 `deploy/hooks/hook-PySide6.QtQml.py` 排除的 `QtWebEngine`、`Qt3D` 等未启用重型 QML 插件）。
+
+当插件需要主程序未内置的能力时，按以下四层原则处理：
+
+1. **纯 Python 轻依赖（无 `.pyd` / `.dll`）——插件内置（Vendoring）**：直接放入插件包内子目录（如 `_vendor/`）并以相对导入调用，随插件 ZIP 一起分发（不超过商店 50 MiB 上限），不依赖主程序发版，也不污染全局 `sys.modules`。
+2. **多插件通用的轻量原生或基础依赖——提 PR 纳入主程序**：经主仓评审后写入 `pyproject.toml`（动态加载 DLL/资源的包同步在 `deploy/hooks/` 补充 `hook-<pkg>.py`），由主程序在 `one_dragon` / `one_dragon_qt` 暴露稳定封装接口供插件调用；插件在 `plugin.json` 的 `compatibility` 中提高 `minAppVersion` / `minCoreApiVersion` 以匹配新版集成启动器。
+3. **网页交互 / WebView 类需求——避免引入 Chromium 内核**：
+   - 编辑器、可视化面板、配置工具优先起本地 `127.0.0.1` 随机端口 HTTP 服务（标准库 `http.server` 即可）并通过 `QDesktopServices.openUrl()` 拉起系统默认浏览器，零打包体积成本。
+   - 若强需求客户端内嵌页面，应由主程序封装 Windows 系统级 Edge WebView2 运行时提供轻量宿主组件；**不将 `PySide6.QtWebEngine` 等重型浏览器内核打进集成启动器主包**。
+4. **独立二进制 / 重型外部工具——外置按需下载**：首次使用时由插件下载到 `self.data_dir`（`plugin_data/<APP_ID>/`），校验 `sha256` 后以独立子进程（`subprocess`）交互，并在 `plugin.json` 的 `risk` 中如实声明 `network`、`process`，与主程序 Python 版本和 `.runtime/` 解耦。必须同进程加载的重型原生扩展原则上不合入主包。
+
 ---
 
 ## 发布到插件商店
@@ -228,7 +241,7 @@ your-repo/
 - 仓库根目录下恰好一个子目录第一层同时有 `factory.py` 和 `const.py`，它就是插件包。旧写法 `*_factory.py` / `*_const.py` 继续兼容，不推荐。仓库根放开发用的文件（文档、测试、前端工程等），不会进安装包。
 - 插件 ID 匹配 `^[a-z][a-z0-9_]*$`，运行时身份只认 `const.py` 的 `APP_ID`：`APP_ID == 插件包目录名 == plugin.json.id`，`APP_NAME == plugin.json.name`，不一致校验失败。保留 ID（`one_dragon`、`one_dragon_qt`、`zzz_od`、`plugins`、`plugin`、`test`、`example`、`sample_plugin`）不能使用。
 - 一个仓库一个插件，一个插件注册一个应用（一个工厂）。插件里的子功能写成 `Operation`，由这个应用直接调用，不需要单独做应用。只有需要在应用列表里单独出现、单独配置或单独运行的功能，才做成另一个插件。
-- 插件包内不能有 `requirements.txt`、`pyproject.toml`、`setup.py` 等依赖声明文件，只能使用一条龙主程序已有的依赖。
+- 插件包内不能有 `requirements.txt`、`pyproject.toml`、`setup.py` 等依赖声明文件，只能使用一条龙主程序已有的依赖（需要额外依赖或 WebView 等能力时的处理方式见上文「第三方依赖与集成启动器兼容」）。
 - `<id>.zip` 不超过 50 MiB，解压后总量不超过它的 10 倍；zip 里只有一个顶层目录（插件包），不能有符号链接、加密条目和不安全路径。
 
 ### plugin.json 字段
