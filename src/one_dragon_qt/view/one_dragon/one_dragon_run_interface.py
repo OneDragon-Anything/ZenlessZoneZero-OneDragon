@@ -194,18 +194,10 @@ class OneDragonRunInterface(SplitAppRunInterface):
         )
 
     def run_app(self) -> None:
-        if self.app_runner.isRunning():
-            log.error('已有应用在运行中')
-            return
-        self.app_runner.app_id = self.app_id
-        self.app_runner.start()
+        self._start_app_runner(self.app_id)
 
     def run_app_by_item(self, app: ApplicationGroupConfigItem) -> None:
-        if self.app_runner.isRunning():
-            log.error('已有应用在运行中')
-            return
-        self.app_runner.app_id = app.app_id
-        self.app_runner.start()
+        self._start_app_runner(app.app_id)
 
     def on_context_state_changed(self) -> None:
         SplitAppRunInterface.on_context_state_changed(self)

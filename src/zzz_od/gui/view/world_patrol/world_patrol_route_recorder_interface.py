@@ -41,7 +41,8 @@ class DebugRouteRunner(QThread):
         :return:
         """
         try:
-            self.ctx.run_context.start_running()
+            if not self.ctx.run_context.start_running():
+                return
             self.op.execute()
         except Exception as e:
             log.error('调试异常', exc_info=True)

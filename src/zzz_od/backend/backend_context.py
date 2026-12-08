@@ -264,7 +264,9 @@ class RunSlot:
                 # —— op 路径:槽自管生命周期(open_game / 自定义 op 通用)——
                 run_context.current_instance_idx = instance_idx if instance_idx is not None else ctx.current_instance_idx
                 if not run_context.start_running():
-                    result = OperationResult(success=False, status='start_running 失败(有其它运行)')
+                    # 返回 False 的两种原因靠运行状态区分：上下文已停止说明是运行前初始化失败
+                    status = '运行前初始化失败' if run_context.is_context_stop else 'start_running 失败(有其它运行)'
+                    result = OperationResult(success=False, status=status)
                 else:
                     op: Operation | None = None
                     try:

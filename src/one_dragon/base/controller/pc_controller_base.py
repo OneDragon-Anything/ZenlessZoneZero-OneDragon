@@ -200,13 +200,15 @@ class PcControllerBase(ControllerBase):
             self.enable_keyboard()
             return
 
-        self.background_mode = True
         if gamepad_type == 'ds4':
             self.enable_ds4()
             log.info('已启用后台模式: PostMessage 点击 + DS4 手柄')
         else:
             self.enable_xbox()
             log.info('已启用后台模式: PostMessage 点击 + Xbox 手柄')
+        # 虚拟手柄创建失败时异常会向上抛出，放在创建成功之后再置位；
+        # 否则失败后会留下「后台标志已开、按键仍走键盘」的半启用状态
+        self.background_mode = True
 
     def _ensure_mouse_mode(self) -> bool:
         """确保游戏处于键鼠输入模式。
