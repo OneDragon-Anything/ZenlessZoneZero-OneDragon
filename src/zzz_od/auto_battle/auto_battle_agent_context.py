@@ -129,10 +129,11 @@ class TeamInfo:
                 else:
                     self.preset_miss_count += 1
                     if self.preset_miss_count >= 2:
-                        # 连续未完整匹配说明预置名单可能过期，立即回退全量识别且不提交本次受限结果
+                        # 连续未完整匹配说明预置名单可能过期，立即回退全量识别、清空受限基准且不提交本次结果
                         self.should_check_all_agents = True
                         self.preset_pending = False
                         self.preset_miss_count = 0
+                        self.agent_list = []
                         self.agent_list_diff_since = 0
                         self.agent_count_max = 0
                         log.info('预置编队名单与画面识别不一致，立即回退全量识别所有角色')
