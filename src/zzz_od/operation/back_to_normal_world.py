@@ -104,8 +104,13 @@ class BackToNormalWorld(ZOperation):
         # 该页按钮分阶段出现 ①奖励展示态无按钮 ②确定态出现「暂离」「确定」 ③完成态出现「完成」
         # 返回大世界要点「暂离」 点「确定」只会进入下一层 所以这里不点确定
         # 不处理会落到下面的兜底 反复点左上角空白区域 页面一直退不出去
-        result = self.round_by_find_area(self.last_screenshot, '迷失之地-挑战结果', '标题-挑战结果')
-        if result.is_success:
+        # 标题会被暂停遮罩压暗 光靠标题当锚点会漏判 标题或两个按钮任一命中就按本页处理
+        is_challenge_result = (
+            self.round_by_find_area(self.last_screenshot, '迷失之地-挑战结果', '标题-挑战结果').is_success
+            or self.round_by_find_area(self.last_screenshot, '迷失之地-挑战结果', '按钮-暂离').is_success
+            or self.round_by_find_area(self.last_screenshot, '迷失之地-挑战结果', '按钮-完成').is_success
+        )
+        if is_challenge_result:
             click_result = self.round_by_find_and_click_area(
                 self.last_screenshot, '迷失之地-挑战结果', '按钮-暂离',
                 until_not_find_all=[('迷失之地-挑战结果', '标题-挑战结果')],
