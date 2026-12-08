@@ -212,11 +212,13 @@ class AgentCard(CardWidget):
     WIDTH: int = 168
 
     delete_requested = Signal(str)
+    remove_requested = Signal(str)
 
     def __init__(self, agent_id: str, avatar: MatLike | None, done_cnt: int, total_cnt: int,
-                 parent: QWidget | None = None) -> None:
+                 is_committed: bool = False, parent: QWidget | None = None) -> None:
         CardWidget.__init__(self, parent)
         self.agent_id: str = agent_id
+        self.is_committed: bool = is_committed
         self.setFixedWidth(self.WIDTH)
         self.setToolTip(agent_id)
         self.installEventFilter(ToolTipFilter(self))
@@ -256,7 +258,10 @@ class AgentCard(CardWidget):
 
     def _show_menu(self) -> None:
         menu = RoundMenu(parent=self)
-        menu.addAction(Action(FluentIcon.DELETE, gt('删除'), triggered=lambda: self.delete_requested.emit(self.agent_id)))
+        if self.is_committed:
+            menu.addAction(Action(FluentIcon.CLOSE, gt('移出列表'), triggered=lambda: self.remove_requested.emit(self.agent_id)))
+        else:
+            menu.addAction(Action(FluentIcon.DELETE, gt('删除'), triggered=lambda: self.delete_requested.emit(self.agent_id)))
         menu.exec(self.btn_more.mapToGlobal(QPoint(0, self.btn_more.height())))
 
 

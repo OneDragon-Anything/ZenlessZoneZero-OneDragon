@@ -3,7 +3,8 @@
 本模块是后端 game 切片的地基：
 - ``ZzzBackendContext`` 持有 ``ZContext``，管理其生命周期，并对外暴露与
   传输协议（HTTP/IPC 等）无关的感知/操作方法。
-- ``BackendNotReadyError`` 在前置校验失败（ZContext 尚未就绪）时抛出。
+- ``BackendNotReadyError`` 在前置校验失败（ZContext 尚未就绪，或画面目录下的单画面 yml
+  都在、画面加载器里却一个都没加载到）时抛出。
 
 game 切片方法（``check_window``/``capture``/``analyze``）从
 ``ZContext`` 的控制器、OCR 服务、运行上下文中读取数据，并以 ``zzz_od.backend.schemas``
@@ -13,6 +14,7 @@ game 切片方法（``check_window``/``capture``/``analyze``）从
 """
 
 import asyncio
+import re
 import threading
 import time
 from collections.abc import Callable
@@ -31,9 +33,12 @@ from one_dragon.base.operation.application.application_run_context import (
     RunFinishReason,
 )
 from one_dragon.base.operation.operation_base import OperationResult
+from one_dragon.base.screen import screen_utils
 from one_dragon.base.screen.screen_area import ScreenArea, ScreenAreaType
+from one_dragon.base.screen.screen_info import ScreenInfo
 from one_dragon.base.screen.screen_match import find_screen_matches
-from one_dragon.utils import cv2_utils, debug_utils, os_utils
+from one_dragon.utils import cv2_utils, debug_utils, os_utils, str_utils
+from one_dragon.utils.i18_utils import gt
 from one_dragon.utils.log_utils import mask_text
 from zzz_od.application.shiyu_defense import shiyu_defense_const
 from zzz_od.backend.app_registry import _app_description
@@ -41,10 +46,18 @@ from zzz_od.backend.schemas import (
     AnalyzeScreenResult,
     ApplicationInfo,
     ApplicationListResult,
+    AreaMutationResult,
+    GotoScreenResult,
+    InputTextResult,
     OcrText,
     PredefinedTeamItem,
     PredefinedTeamListResult,
     RunStatusResult,
+    RunStopResult,
+    ScreenAreaDetail,
+    ScreenCreateResult,
+    ScreenDeleteResult,
+    ScreenDetailResult,
     WindowStatus,
 )
 from zzz_od.context.zzz_context import ZContext
@@ -54,6 +67,7 @@ if TYPE_CHECKING:
     from cv2.typing import MatLike
 
     from one_dragon.base.operation.operation import Operation
+    from one_dragon.base.screen.screen_loader import ScreenContext
     from zzz_od.application.shiyu_defense.shiyu_defense_config import ShiyuDefenseConfig
     from zzz_od.config.team_config import PredefinedTeamInfo
 
@@ -64,11 +78,17 @@ _AGENT_MAP: dict[str, Agent] = {e.value.agent_id: e.value for e in AgentEnum}
 
 # analyze_screen 返回的能力边界提示:本结果仅含 OCR + 模板匹配的部分识别,
 # 提醒调用方(智能体)需要全面判断画面时,补一步视觉工具 / 多模态再看。
-# 见 docs/develop/zzz/backend/design-principles.md P6/P13。
+# 见 od-dev-write-backend skill §3.1(analyze_screen 感知与读图分工)。
 _VISION_HINT = (
     '本结果仅包含 OCR 识别的文字与模板匹配的命中项,是画面的部分识别结果,'
     '不等同于对画面的完整视觉理解。需要全面判断画面时,请用视觉工具或多模态大模型再看一遍该画面。'
 )
+
+# goto_screen 每步点击后等转场动画的秒数,再截图识别下一画面(同 op 层 round_by_goto_screen
+# 的 success_wait 口径)。ZZZ 实机标定:最慢一跳「大世界-普通→菜单」按下到可识别实测 1.44 秒,
+# 加上截图时点(按下后约 1.61 秒)后余量不足,SR 的 1.5 会偶发截到过渡帧中断;取 2.0 留半秒余量。
+# 其余各跳实测 1 秒内可识别;偏长的代价只是慢半拍,中断兜底文案带重试提示、现场(steps)不丢。
+_GOTO_SCREEN_TRANSITION_WAIT: float = 2.0
 
 
 def _iso(ts: float | None) -> str | None:
@@ -87,19 +107,6 @@ def _validate_pc_rect(pc_rect: list[int]) -> str | None:
     if not (0 <= x1 < x2 <= 1920 and 0 <= y1 < y2 <= 1080):
         return f'pc_rect 越界或非正(需 1920×1080 内、x2>x1、y2>y1): {pc_rect}'
     return None
-
-
-def _area_result(success: bool, screen_name: str, area_name: str, action: str | None,
-                 error: str | None = None, count: int | None = None) -> dict:
-    """构造 area CRUD 的统一返回 dict。"""
-    return {
-        'success': success,
-        'screen_name': screen_name,
-        'area_name': area_name,
-        'action': action,
-        'area_count': count,
-        'error': error,
-    }
 
 
 class RunState(str, Enum):
@@ -353,9 +360,50 @@ class RunSlot:
 class BackendNotReadyError(Exception):
     """后端未就绪。
 
-    当 ``ZContext`` 尚未完成初始化，或控制器/游戏窗口缺失时抛出，
+    当 ``ZContext`` 尚未完成初始化，或控制器/游戏窗口缺失，或画面目录下的单画面 yml
+    都在、画面加载器里却一个都没加载到（合并缓存缺失或未正确加载）时抛出，
     用于在调用 game 切片方法前做统一的前置校验。
     """
+
+
+class AnalyzeScreenError(Exception):
+    """画面分析失败（窗口未就绪 / 截图失败 / 截图读取失败 / 识别内部异常）。
+
+    失败走异常通道（MCP 层转 tool error、HTTP 层转错误响应），不占成功返回结构。
+    """
+
+
+class ScreenInfoError(Exception):
+    """画面建档校验失败（area 增删的入参 / 引用校验：area_name 空 / pc_rect 非法 /
+    模板不存在 / id_mark 不可自行匹配 / goto_list 目标画面不存在 / 画面或 area 未找到等；
+    另含路由导航 ``goto_screen`` 的目标画面校验、新建画面 ``create_screen`` 的入参校验、
+    删除画面 ``delete_screen`` 的引用方检查）。
+
+    失败走异常通道，不占成功返回结构。
+    """
+
+
+class RunStartRefusedError(Exception):
+    """运行受理被拒（单跑道已有运行在进行中）。
+
+    调用方可据此行动（先 get_run_status 查现状，必要时 stop_run 后重试），
+    走异常通道（MCP isError=True / HTTP 200 拒绝响应体）表达「本次启动意图未达成」。
+    """
+
+
+def _screen_not_found_error(screen_loader: 'ScreenContext', screen_name: str,
+                            original: Exception) -> ScreenInfoError:
+    """画面名未找到的统一包装：文案带「完全一致」提示 + 既有画面名示例 + 指路句。
+
+    screen_loader.get_screen 未找到抛裸 Exception，各建档工具统一 catch 后
+    经本函数转 ScreenInfoError，保证同族口径一致。示例段只列前 10 个既有画面名，
+    指路句指向 ``list_screen_names``（列画面名全集的工具）。
+    """
+    known = '、'.join(sorted(s.screen_name for s in screen_loader.screen_info_list)[:10])
+    return ScreenInfoError(
+        f'画面名未找到: {screen_name}(须与 screen_info 的 screen_name 完全一致;'
+        f'示例: {known} …可用 list_screen_names 工具查全量;'
+        f'原始错误: {original})')
 
 
 def _save_screenshot(image: 'MatLike') -> str:
@@ -388,7 +436,9 @@ class ZzzBackendContext:
         - 生命周期方法（``start``/``shutdown``）通过 ``asyncio.to_thread``
           在线程池中调用 ``ZContext`` 的同步初始化/清理逻辑，避免阻塞事件循环。
         - ``ctx`` 属性仅供同进程内部使用，不应通过适配器对外暴露原始 context。
-        - 任何 game 切片方法在执行前应先调用 ``_ensure_ready`` 校验。
+        - 除运行槽委托入口（``start_run`` / ``query_status`` / ``stop``）、运行受理被拒时的文案装配
+          （``run_refusal_response`` / ``run_refusal_error``，只读运行状态）与生命周期方法
+          （``start`` / ``shutdown``）外，对外方法在进入业务逻辑前先调用 ``_ensure_ready`` 校验。
     """
 
     def __init__(self, ctx: ZContext) -> None:
@@ -513,8 +563,8 @@ class ZzzBackendContext:
         screenshot 省略 → 截当前游戏画面(需游戏窗口就绪);精准命中回写
         ``ctx.screen_loader.update_current_screen_name``,为下次 BFS 提供起点。
         screenshot 传入 → 解析指定截图,**无需游戏窗口就绪**:绝对路径按路径读,
-        纯名字到 ``.debug/images/<名字>.png`` 读;读不到返失败(error 带解析后完整路径)。
-        **不回写**识别状态(离线 / 可能是旧图,不污染实时识别)。
+        纯名字到 ``.debug/images/<名字>.png`` 读;读不到抛 AnalyzeScreenError
+        (异常文本带解析后完整路径)。**不回写**识别状态(离线 / 可能是旧图,不污染实时识别)。
 
         save_image=True(**仅实时模式生效**)→ 把截到的内存图落盘到
         ``.debug/zzz_od_mcp/screenshot/``,路径写入 ``screenshot_path`` 返回,
@@ -526,9 +576,14 @@ class ZzzBackendContext:
             save_image: 实时模式下是否把截图落盘并回传路径(默认 False)。
 
         Returns:
-            分析结果:成功标志、OCR 文本列表、画面匹配列表、错误描述、
+            分析结果:OCR 文本列表、画面匹配列表、
             screenshot_path(本次新存的截图路径,实时+save_image=True 时有值)、
-            vision_hint(成功时填的能力边界提示,失败时 None)。
+            vision_hint(能力边界提示,成功返回恒带)。
+
+        Raises:
+            BackendNotReadyError: ZContext 未就绪时抛(前置校验)。
+            AnalyzeScreenError: 窗口未就绪 / 截图失败 / 读图失败 / 识别内部异常;
+                异常文本带现场(解析后路径、已落盘截图路径等,供排障)。
         """
         self._ensure_ready()
         should_save: bool = save_image and screenshot is None
@@ -536,21 +591,21 @@ class ZzzBackendContext:
         if screenshot is None:
             controller = self._ctx.controller
             if controller is None or not controller.is_game_window_ready:
-                return AnalyzeScreenResult(success=False, ocr_texts=[], screens=[], error='游戏窗口未就绪')
+                raise AnalyzeScreenError('游戏窗口未就绪')
             image = controller.get_screenshot(independent=False)
             if image is None:
-                return AnalyzeScreenResult(success=False, ocr_texts=[], screens=[], error='截图失败')
+                raise AnalyzeScreenError('截图失败')
             # 打码 UID:对齐 controller.screenshot(),analyze 的 OCR / 画面匹配不依赖 UID 区域。
             image = controller.fill_uid_black(image)
             write_back = True
         else:
             image, resolved = self._resolve_screenshot(screenshot)
             if image is None:
-                return AnalyzeScreenResult(success=False, ocr_texts=[], screens=[], error=f'读取截图失败: {resolved}')
+                raise AnalyzeScreenError(f'读取截图失败: {resolved}')
             write_back = False
         try:
             if should_save:
-                saved_path = _save_screenshot(image)  # 写盘失败抛错,由本 except 兜住
+                saved_path = _save_screenshot(image)  # 写盘失败转 AnalyzeScreenError,已落盘路径带进现场
             # crop_first=False:与下方 find_screen_matches 内 find_area_with_detail(color_range=None)复用
             # 同一份全图 OCR 缓存(cache key 含 crop_first;True/False 不复用会触发两次全图 OCR)。
             # rect=None 时 crop_first 不影响 OCR 结果(都全图),只改 cache key。
@@ -562,10 +617,12 @@ class ZzzBackendContext:
             screens = find_screen_matches(self._ctx, image)
             if write_back and screens and screens[0].is_precise:
                 self._ctx.screen_loader.update_current_screen_name(screens[0].screen_name)
-            return AnalyzeScreenResult(success=True, ocr_texts=ocr_texts, screens=screens, error=None,
+            return AnalyzeScreenResult(ocr_texts=ocr_texts, screens=screens,
                                        screenshot_path=saved_path, vision_hint=_VISION_HINT)
-        except Exception as e:  # noqa: BLE001 OCR/匹配/存盘异常兜底:不回写,返失败(存盘已成功的仍回传路径排障)
-            return AnalyzeScreenResult(success=False, ocr_texts=[], screens=[], error=str(e), screenshot_path=saved_path)
+        except Exception as e:  # noqa: BLE001 识别/存盘内部异常统一转 AnalyzeScreenError(已落盘路径随文案带出)
+            if saved_path is not None:
+                raise AnalyzeScreenError(f'{e}(截图已落盘: {saved_path})') from e
+            raise AnalyzeScreenError(str(e)) from e
 
     def upsert_screen_area(
         self,
@@ -582,7 +639,7 @@ class ZzzBackendContext:
         id_mark: bool = False,
         gamepad_key: str | None = None,
         area_type: ScreenAreaType | str | None = None,
-    ) -> dict:
+    ) -> AreaMutationResult:
         """按 area_name 在指定 screen 插入或更新一个 area(写 yml + reload)。操作类。
 
         area_name 已存在 → 整体更新;不存在 → 追加。写回 screen_info yml 并重载,
@@ -597,53 +654,84 @@ class ZzzBackendContext:
             template_sub_dir / template_id: 模板引用;template_id 非空时模板必须存在,否则阻断。
             template_match_threshold: 模板匹配阈值。
             color_range: 文本识别前的颜色过滤范围。
-            goto_list: 交互后可能跳转的画面名列表。
+            goto_list: 交互后可能跳转的画面名列表;每个画面名须与既有画面的 screen_name
+                完全一致(不支持先写边、后建画面的前向引用),要指向未建档的画面先用
+                ``create_screen`` 建画面。
             id_mark: 是否画面唯一标识；区域必须可自行匹配。
             gamepad_key: 手柄动作名。
-            area_type: 区域类型；支持 none、text、template，None 表示兼容旧配置推断。
+            area_type: 区域类型；支持 none、text、template，None 表示按本次传入的 text / template_id 推断，不沿用既有同名 area 的类型；显式值优先于推断，与 text / template_id 矛盾时报错。
 
         Returns:
-            ``{success, screen_name, area_name, action(inserted/updated), area_count, error}``。
-        """
-        try:
-            if not area_name:
-                return _area_result(False, screen_name, area_name, None, error='area_name 不能为空')
-            rect_msg = _validate_pc_rect(pc_rect)
-            if rect_msg is not None:
-                return _area_result(False, screen_name, area_name, None, error=rect_msg)
-            area = ScreenArea(
-                area_name=area_name,
-                area_type=area_type,
-                pc_rect=Rect(int(pc_rect[0]), int(pc_rect[1]), int(pc_rect[2]), int(pc_rect[3])),
-                text=text,
-                lcs_percent=lcs_percent,
-                template_id=template_id,
-                template_sub_dir=template_sub_dir,
-                template_match_threshold=template_match_threshold,
-                color_range=color_range,
-                goto_list=goto_list or [],
-                id_mark=id_mark,
-                gamepad_key=gamepad_key,
-            )
-            if (area.is_template_area and area.template_id
-                    and self._ctx.template_loader.load_template(
-                        area.template_sub_dir,
-                        area.template_id,
-                    ) is None):
-                return _area_result(False, screen_name, area_name, None,
-                                    error=f'模板不存在: {area.template_sub_dir}/{area.template_id}')
-            if id_mark and not area.can_match:
-                return _area_result(False, screen_name, area_name, None,
-                                    error='id_mark 只能用于可自行匹配的文本或模板区域')
-            screen_info = self._ctx.screen_loader.get_screen(screen_name)  # 未找到 raise
-            action = screen_info.upsert_area(area)
-            self._ctx.screen_loader.save_screen(screen_info)
-            return _area_result(True, screen_name, area_name, action, count=len(screen_info.area_list))
-        except Exception as e:  # noqa: BLE001 工具层兜底,不向 MCP 透传
-            return _area_result(False, screen_name, area_name, None, error=str(e),
-                                count=self._safe_area_count(screen_name))
+            变更结果:目标画面名、area 名、实际动作(inserted/updated)、变更后 area 总数。
 
-    def delete_screen_area(self, screen_name: str, area_name: str) -> dict:
+        Raises:
+            BackendNotReadyError: ``ZContext`` 未就绪(初始化在画面加载之前失败)——加载器为空
+                或不完整,不拦则报错只落在「画面名未找到」的表象上,掩盖未初始化的真实原因。
+            ScreenInfoError: 入参 / 引用校验失败时抛出(area_name 空 / pc_rect 非法 /
+                显式 area_type 与 text / template_id 矛盾 / 模板不存在 / id_mark 不可自行匹配 /
+                goto_list 目标画面不存在 / 画面名未找到
+                ——未找到的文案带既有画面名示例,见 ``_screen_not_found_error``)。
+        """
+        self._ensure_ready()
+        if not area_name:
+            raise ScreenInfoError('area_name 不能为空')
+        rect_msg = _validate_pc_rect(pc_rect)
+        if rect_msg is not None:
+            raise ScreenInfoError(rect_msg)
+        area = ScreenArea(
+            area_name=area_name,
+            area_type=area_type,
+            pc_rect=Rect(int(pc_rect[0]), int(pc_rect[1]), int(pc_rect[2]), int(pc_rect[3])),
+            text=text,
+            lcs_percent=lcs_percent,
+            template_id=template_id,
+            template_sub_dir=template_sub_dir,
+            template_match_threshold=template_match_threshold,
+            color_range=color_range,
+            goto_list=goto_list or [],
+            id_mark=id_mark,
+            gamepad_key=gamepad_key,
+        )
+        # 类型专属字段挂错类型会被 ScreenArea.to_dict 按类型裁剪、落盘即丢(text/模板字段只随各自类型写盘),
+        # 故「字段非空但类型对不上」在写入前拒绝;text 型空 text 是动态 OCR 范围、template 型空 template_id
+        # 不丢数据,放行。
+        if area.text and area.area_type != ScreenAreaType.TEXT:
+            raise ScreenInfoError(
+                f'area_type={area_type!r} 与 text 矛盾:类型 {area.area_type.value} 下 text 不参与识别、'
+                "落盘时被丢弃;改传 area_type='text',或去掉 text")
+        if area.template_id and area.area_type != ScreenAreaType.TEMPLATE:
+            src = 'text 与 template_id 同时非空(推断为 text 型)' if area_type is None else f'area_type={area_type!r}'
+            raise ScreenInfoError(
+                f'{src} 与 template_id 矛盾:类型 {area.area_type.value} 下 template_id 落盘时被丢弃;'
+                "改传 area_type='template',或去掉 template_id")
+        if (area.is_template_area and area.template_id
+                and self._ctx.template_loader.load_template(
+                    area.template_sub_dir,
+                    area.template_id,
+                ) is None):
+            raise ScreenInfoError(f'模板不存在: {area.template_sub_dir}/{area.template_id}')
+        if id_mark and not area.can_match:
+            raise ScreenInfoError('id_mark 只能用于可自行匹配的文本或模板区域')
+        # goto_list 是画面路由图的边。名字写错的边要到路由图构建时才被 log.error + 静默跳过
+        # (ScreenContext.init_screen_route),运行时与「没建档的边」不可区分——goto_screen 的
+        # 「无路径」中断会对它给出「补建档」这个不对症的指引,所以写入前拦下并列出既有画面名。
+        known = {s.screen_name for s in self._ctx.screen_loader.screen_info_list}
+        bad_goto = [g for g in (goto_list or []) if g not in known]
+        if bad_goto:
+            sample = '、'.join(sorted(known)[:10])
+            raise ScreenInfoError(
+                f'goto_list 目标画面不存在: {bad_goto}(画面名须与 screen_info 的 screen_name 完全一致;'
+                f'示例: {sample} …可用 list_screen_names 工具查全量)')
+        try:
+            screen_info = self._ctx.screen_loader.get_screen(screen_name)  # 未找到抛裸 Exception
+        except Exception as e:  # noqa: BLE001 裸 Exception 统一转 ScreenInfoError(带画面名示例)
+            raise _screen_not_found_error(self._ctx.screen_loader, screen_name, e) from e
+        action = screen_info.upsert_area(area)
+        self._ctx.screen_loader.save_screen(screen_info)
+        return AreaMutationResult(screen_name=screen_name, area_name=area_name,
+                                  action=action, area_count=len(screen_info.area_list))
+
+    def delete_screen_area(self, screen_name: str, area_name: str) -> AreaMutationResult:
         """按 area_name 删除指定 screen 的一个 area(写 yml + reload)。操作类。
 
         Args:
@@ -651,27 +739,344 @@ class ZzzBackendContext:
             area_name: 要删除的区域名;不存在则报错。
 
         Returns:
-            ``{success, screen_name, area_name, action(deleted), area_count, error}``。
-        """
-        try:
-            if not area_name:
-                return _area_result(False, screen_name, area_name, None, error='area_name 不能为空')
-            screen_info = self._ctx.screen_loader.get_screen(screen_name)  # 未找到 raise
-            if not screen_info.remove_area_by_name(area_name):
-                return _area_result(False, screen_name, area_name, None,
-                                    error=f'未找到 area: {area_name}', count=len(screen_info.area_list))
-            self._ctx.screen_loader.save_screen(screen_info)
-            return _area_result(True, screen_name, area_name, 'deleted', count=len(screen_info.area_list))
-        except Exception as e:  # noqa: BLE001 工具层兜底
-            return _area_result(False, screen_name, area_name, None, error=str(e),
-                                count=self._safe_area_count(screen_name))
+            变更结果:目标画面名、area 名、实际动作(deleted)、变更后 area 总数。
 
-    def _safe_area_count(self, screen_name: str) -> int | None:
-        """异常路径下尽量取 area 数(取不到返 None,不再抛)。"""
+        Raises:
+            BackendNotReadyError: ``ZContext`` 未就绪(初始化在画面加载之前失败)——加载器为空
+                或不完整,不拦则报错只落在「未找到」的表象上,掩盖未初始化的真实原因。
+            ScreenInfoError: 入参 / 引用校验失败时抛出(area_name 空 /
+                画面名未找到——文案带既有画面名示例,见 ``_screen_not_found_error`` /
+                area 未找到)。
+        """
+        self._ensure_ready()
+        if not area_name:
+            raise ScreenInfoError('area_name 不能为空')
         try:
-            return len(self._ctx.screen_loader.get_screen(screen_name).area_list)
-        except Exception:  # noqa: BLE001
+            screen_info = self._ctx.screen_loader.get_screen(screen_name)  # 未找到抛裸 Exception
+        except Exception as e:  # noqa: BLE001 裸 Exception 统一转 ScreenInfoError(带画面名示例)
+            raise _screen_not_found_error(self._ctx.screen_loader, screen_name, e) from e
+        if not screen_info.remove_area_by_name(area_name):
+            raise ScreenInfoError(f'未找到 area: {area_name}')
+        self._ctx.screen_loader.save_screen(screen_info)
+        return AreaMutationResult(screen_name=screen_name, area_name=area_name,
+                                  action='deleted', area_count=len(screen_info.area_list))
+
+    def delete_screen(self, screen_name: str) -> ScreenDeleteResult:
+        """删除整个画面档(含全部 area;删分档 yml + 重写合并缓存 + reload)。操作类(改画面建档),不可逆,无需游戏在线。
+
+        按画面名定位,传给加载器的是画面 **ID**:加载器的同名方法 ``ScreenContext.delete_screen`` 按画面 ID 删,
+        对不存在的画面 ID 是静默空操作——画面名查找是回执与报错成立的前提。删的是加载器记着的
+        当前 / 上一个画面时,这两条记录清空。
+
+        仍被其他画面的跳转边(goto_list)指向时拒绝并列出引用方(``画面名.区域名``,排序)。画面删掉后指向它的
+        跳转边成了坏边,后果分两层。轻的一层:路由图建边时把坏边跳过并记一条错误日志
+        (``ScreenContext.init_screen_route``),沿它的路径静默消失。重的一层:画面识别出错——operation 层的
+        ``check_and_update_current_screen`` / ``round_by_goto_screen`` 与 ``goto_screen`` 都经
+        ``screen_utils.get_match_screen_name`` 识别画面,它从加载器记着的当前画面沿跳转边扩散,走到坏边的
+        目标名时取画面档那一步抛裸异常,整次识别失败;所以删掉一个被引用的画面,凡是能沿边走到引用方的画面,
+        识别都会出错。目标画面自己的 area 指向自己不算引用方,这些边随画面一起消失。
+
+        只删画面档本身。不动这个画面的 area 引用过的模板图片(模板可能被别的画面共用,工具分不出来);
+        不检查代码里对该画面名的引用(operation 里写死的画面名),需要时由调用方清理——漏查的一种后果是
+        应用代码把画面记录写成已被删掉的画面名,下一次画面识别抛异常。
+
+        Args:
+            screen_name: 要删除的画面名(与画面建档的 screen_name 完全一致)。
+
+        Returns:
+            删除结果:画面 ID / 画面名 / 随画面一并删除的 area 数。
+
+        Raises:
+            BackendNotReadyError: ``ZContext`` 未就绪时抛出。就绪校验挡的是「初始化在画面
+                加载之前失败」(``OneDragonContext.init`` 吞异常、``ready_for_application``
+                保持 False,server 照常对外服务)——不校验则同样的失败报成误导性的「画面名未找到」。
+                挡不到合并缓存 ``_od_merged.yml`` 缺失:那种状态加载器同样为空,本方法删的是已加载的画面、
+                画面名查找是前置,找不到就到不了写盘,不另加防线。
+            ScreenInfoError: screen_name 为空 / 画面名未找到(文案带既有画面名示例,见
+                ``_screen_not_found_error``)/ 画面仍被其他画面的跳转边引用(文案列出引用方与处置步骤)。
+        """
+        self._ensure_ready()
+        if not screen_name:
+            # 排在画面名查找之前:空入参走查找会报成「画面名未找到 + 须完全一致」,不对症
+            raise ScreenInfoError('screen_name 不能为空')
+        loader = self._ctx.screen_loader
+        try:
+            screen_info = loader.get_screen(screen_name)  # 未找到抛裸 Exception
+        except Exception as e:  # noqa: BLE001 裸 Exception 统一转 ScreenInfoError(带画面名示例)
+            raise _screen_not_found_error(loader, screen_name, e) from e
+        # 引用方按「画面名.区域名」列出并排序,调用方可逐个去改;目标画面自己的 area 指向自己不算引用方(这些边随画面消失)
+        referrers = sorted(
+            f'{other.screen_name}.{area.area_name}'
+            for other in loader.screen_info_list if other.screen_name != screen_name
+            for area in other.area_list if screen_name in (area.goto_list or []))
+        if referrers:
+            # 处置句写成「先读回、再带上全部字段只改 goto_list」而非「改掉 goto_list」:agent 被拒后照做的是这一句,而
+            # upsert_screen_area 对同名 area 整体覆盖,只重传 goto_list 会把引用方区域的其余字段清成缺省值
+            raise ScreenInfoError(
+                f'画面仍被跳转边引用,未删除: {referrers}'
+                f'(先用 get_screen_detail 读回这些画面,再用 upsert_screen_area 带上这些 area 的全部字段、只改 goto_list:'
+                f'upsert_screen_area 对同名 area 整体覆盖,只传 goto_list 会把文本 / id_mark 等未传字段清成缺省值;改完再删除画面)')
+        screen_id = screen_info.screen_id
+        removed_area_count = len(screen_info.area_list)
+        loader.delete_screen(screen_id)
+        # 被删画面若是加载器记着的当前 / 上一个画面,两条记录是画面识别的扩散起点:留着则下一次识别在第一个节点就取不到
+        # 画面档、抛裸异常,agent 也没有干净的办法把记录拨回去,所以清掉。不走 update_current_screen_name(None)——它会把
+        # 当前值抄给「上一个」,抄过去的还是被删画面名。标定见 zzz-od-test/test/zzz_od/backend/backend_context/test_delete_screen.py
+        if loader.current_screen_name == screen_name:
+            loader.current_screen_name = None
+        if loader.last_screen_name == screen_name:
+            loader.last_screen_name = None
+        return ScreenDeleteResult(screen_id=screen_id, screen_name=screen_name,
+                                  removed_area_count=removed_area_count)
+
+    def create_screen(self, screen_id: str, screen_name: str, app_id: str | None = None,
+                      pc_alt: bool = False) -> ScreenCreateResult:
+        """创建一个新画面(空 area_list;写 yml + reload)。操作类(改画面建档),无需游戏在线。
+
+        screen_id 不与既有冲突、screen_name 唯一;创建后用 ``upsert_screen_area`` 加 area。
+        画面级属性(app_id / pc_alt)建后不可改:MCP 工具面没有修改画面级属性的工具。
+
+        Args:
+            screen_id: 画面 ID(英文 snake_case,作 yml 文件名)。查重按小写比较:
+                它直接拼成 ``<screen_id>.yml`` 落盘,Windows 文件名不区分大小写,按原样
+                比较会让仅大小写不同的两个 id 落成同一个分档文件。
+            screen_name: 画面名(中文,画面识别的匹配键,须唯一)。
+            app_id: 所属应用 id;None / 空串 = 全局画面,任何运行期都参与画面匹配;
+                填应用 id = 局部画面,只在自带局部画面的应用运行时参与匹配。
+            pc_alt: 本画面 PC 端点击是否需按住 Alt 解锁光标。
+
+        Returns:
+            新建画面结果(screen_id / screen_name)。
+
+        Raises:
+            BackendNotReadyError: ``ZContext`` 未就绪时抛出(初始化在画面加载之前失败;不拦则查重空过)。
+            ScreenInfoError: screen_id / screen_name 为空、screen_id 格式非法
+                (只允许英文、数字、下划线,且以英文或数字开头)、screen_id 已存在,或 screen_name 已存在。
+        """
+        self._ensure_ready()
+        loader = self._ctx.screen_loader
+        if not screen_id or not screen_name:
+            raise ScreenInfoError('screen_id / screen_name 不能为空')
+        # 首字符不许下划线:避开合并缓存的保留名 _od_merged;不许路径分隔符与 ..:screen_id 直接作文件名。
+        if re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_]*', screen_id) is None:
+            raise ScreenInfoError(
+                f'screen_id 格式非法: {screen_id}(只允许英文、数字、下划线,且以英文或数字开头;作 yml 文件名)')
+        # 查重按小写比较:screen_id 直接拼成 <screen_id>.yml 落盘,Windows 文件名不区分大小写,
+        # 按原样比较会让仅大小写不同的两个 id 落成同一个分档文件。
+        if screen_id.lower() in {s.screen_id.lower() for s in loader.screen_info_list}:
+            raise ScreenInfoError(f'screen_id 已存在: {screen_id}')
+        if screen_name in {s.screen_name for s in loader.screen_info_list}:
+            raise ScreenInfoError(f'screen_name 已存在: {screen_name}')
+        screen_info = ScreenInfo({
+            'screen_id': screen_id, 'screen_name': screen_name,
+            'app_id': app_id or '', 'pc_alt': pc_alt, 'area_list': [],
+        })
+        loader.save_screen(screen_info)
+        return ScreenCreateResult(screen_id=screen_id, screen_name=screen_name)
+
+    def list_screen_names(self) -> list[str]:
+        """列出全部画面名(排序后,只读,无副作用)。无需游戏在线。
+
+        供 ``goto_screen`` 选导航目标与 ``upsert_screen_area`` 填 goto_list 时查全量;
+        screen_name 是画面建档的匹配键,须完全一致。
+
+        Raises:
+            BackendNotReadyError: ``ZContext`` 未就绪时抛出。就绪校验挡的是「初始化在画面
+                加载之前失败」(``OneDragonContext.init`` 吞异常、``ready_for_application``
+                保持 False,server 照常对外服务)——不校验会静默返回空列表。挡不到合并缓存
+                ``_od_merged.yml`` 缺失:那种状态加载器同样为空,本方法只读、没有破坏路径,
+                仍返回空列表,不另加防线。
+        """
+        self._ensure_ready()
+        return sorted(s.screen_name for s in self._ctx.screen_loader.screen_info_list)
+
+    def get_screen_detail(self, screen_name: str) -> ScreenDetailResult:
+        """读取单个画面档全集(只读):画面级属性 + 全部 area(含 goto_list)+ 路由图可达画面。无需游戏在线。
+
+        ``analyze`` 只回当前帧命中的 area,本方法回建档全集:核对画面建档、查「从这里能 goto 到哪」、
+        看候选画面的 id_mark 配置用。area 字段集与 ``upsert_screen_area`` 能写的字段一致——该写入对同名
+        area 是整体覆盖(``ScreenInfo.upsert_area``),读回的档不全时照着回写会丢字段。``goto_neighbors``
+        是路由图(Floyd 预计算的任意两点最短路径,``ScreenContext.init_screen_route``)上从本画面可达的全部
+        画面,**含多跳**,不只是本画面 goto_list 直接列出的目标;一跳直达的目标看 ``areas[].goto_list``。
+
+        Args:
+            screen_name: 画面名(与画面建档的 screen_name 完全一致)。
+
+        Returns:
+            画面档全集:画面级属性(screen_name / screen_id / app_id / pc_alt)、按建档顺序的全部 area、
+                路由图可达画面名(排序)。不返回 area 级 pc_alt:它是画面级 pc_alt 抄到每个 area 上的
+                运行时派生副本(yml 不落这个字段;加载画面时抄一次,``ScreenInfo.upsert_area`` 挂载
+                区域时抄送),读它得不到画面级之外的信息;对外只有画面级 pc_alt 一个口径。
+
+        Raises:
+            BackendNotReadyError: ``ZContext`` 未就绪时抛出。就绪校验挡的是「初始化在画面
+                加载之前失败」(``OneDragonContext.init`` 吞异常、``ready_for_application``
+                保持 False,server 照常对外服务)——不校验则画面名查找的失败被包装成「画面名未找到」
+                而示例表是空的,文案指向画面名写错,实际是上下文没起来。挡不到合并缓存
+                ``_od_merged.yml`` 缺失:那种状态加载器同样为空,本方法只读、没有破坏路径,
+                仍走画面名未找到,不另加防线。
+            ScreenInfoError: 画面名未找到(文案带既有画面名示例,见 ``_screen_not_found_error``)。
+        """
+        self._ensure_ready()
+        try:
+            screen_info = self._ctx.screen_loader.get_screen(screen_name)  # 未找到抛裸 Exception
+        except Exception as e:  # noqa: BLE001 裸 Exception 统一转 ScreenInfoError(带画面名示例)
+            raise _screen_not_found_error(self._ctx.screen_loader, screen_name, e) from e
+        # color_range / goto_list 直取拿到的是加载器里活区域上的可变容器(goto_list 还是路由图的边):返回副本,
+        # 调用方改返回值时改不到建档。MCP 通道另有 from_backend 里 asdict 的深拷贝兜底,副本是给不经 MCP 的
+        # 进程内调用方留的;其余字段是不可变的标量、None 或现拼的列表,直取。
+        areas = [
+            ScreenAreaDetail(
+                area_name=a.area_name,
+                area_type=a.area_type.value,
+                id_mark=a.id_mark,
+                pc_rect=[a.rect.x1, a.rect.y1, a.rect.x2, a.rect.y2],
+                text=a.text,
+                lcs_percent=a.lcs_percent,
+                template_id=a.template_id,
+                template_sub_dir=a.template_sub_dir,
+                template_match_threshold=a.template_match_threshold,
+                color_range=None if a.color_range is None else [list(pair) for pair in a.color_range],
+                goto_list=list(a.goto_list),
+                gamepad_key=a.gamepad_key,
+            )
+            for a in screen_info.area_list
+        ]
+        route_map = self._ctx.screen_loader.screen_route_map.get(screen_name, {})
+        goto_neighbors = sorted(
+            to for to, route in route_map.items()
+            if to != screen_name and route is not None and route.can_go)
+        return ScreenDetailResult(
+            screen_name=screen_name, screen_id=screen_info.screen_id, app_id=screen_info.app_id,
+            pc_alt=screen_info.pc_alt, area_count=len(areas), areas=areas, goto_neighbors=goto_neighbors)
+
+    def _find_area_click_point(self, image: 'MatLike', screen_info: ScreenInfo,
+                               area: ScreenArea) -> Point | None:
+        """在截图内定位 area 的可点击点(1080p 画面坐标);找不到返 None。
+
+        与 op 层 ``screen_utils.find_and_click_area`` 同一套匹配逻辑(文本走 OCR + LCS、
+        模板走 ``crop_and_match_template``),只定位不点击;纯定位区(无 text 无 template)
+        直接回 ``area.center``。模板命中值是裁剪图内的坐标,加 ``area.rect.left_top``
+        换算回画面坐标。
+
+        Args:
+            image: 游戏截图,RGB ``ndarray``(``controller.get_screenshot`` 的产物,原样喂给
+                OCR / 模板匹配,不另做通道转换)。
+            screen_info: area 所属的画面档;本方法只按 area 定位,不读它。
+            area: 要定位的区域,取自画面档(``screen_loader.get_area``)。
+        """
+        if area.is_text_area:
+            ocr_result_list = self._ctx.ocr_service.get_ocr_result_list(
+                image=image, rect=area.rect, color_range=area.color_range)
+            for ocr_result in ocr_result_list:
+                if str_utils.find_by_lcs(gt(area.text, 'game'), ocr_result.data,
+                                         percent=area.lcs_percent):
+                    return ocr_result.center
             return None
+        if area.is_template_area:
+            mrl = self._ctx.tm.crop_and_match_template(
+                image, area.rect, area.template_sub_dir, area.template_id,
+                threshold=area.template_match_threshold)
+            if mrl.max is None:
+                return None
+            return mrl.max.center + area.rect.left_top
+        return area.center
+
+    def goto_screen(self, target_screen_name: str, max_steps: int = 10) -> GotoScreenResult:
+        """沿建档 goto_list 路由导航到目标画面。操作类(会实际点击游戏)。
+
+        复用 op 层 round_by_goto_screen 的同一套路由图(screen_loader 用 Floyd 预计算),
+        供 MCP agent 手工导航用。路由取决于画面档 goto_list 的建档完整度:「无路径」中断
+        = 两画面间的跳转边未建档,补 area 的 goto_list 而非硬试坐标。
+        每步点击后等 ``_GOTO_SCREEN_TRANSITION_WAIT`` 秒转场再识别。
+
+        Args:
+            target_screen_name: 目标画面名(与 screen_info 的 screen_name 完全一致)。
+            max_steps: 点击预算(防路由环 / 坏边打转)。只限制点击次数,不限制识别:每次点击后都等
+                转场再识别,预算用完时未到达才中断。
+
+        Returns:
+            导航结果:arrived=True 到达;False 为正常中断结果(current_screen / steps
+                带现场,reason 带原因)——导航中断是带现场的业务多态,不走异常通道。
+
+        Raises:
+            BackendNotReadyError: ``ZContext`` 未就绪或游戏窗口未就绪。
+            ScreenInfoError: 目标画面不存在;或目标画面没有可匹配的 id_mark(到达判定
+                不可能成立)。两步目标校验都排在任何点击之前。
+        """
+        self._ensure_ready()
+        controller = self._ctx.controller
+        if controller is None or not controller.is_game_window_ready:
+            raise BackendNotReadyError('游戏窗口未就绪')
+        # 目标校验两步都排在任何点击之前;只读建档数据,但排在窗口就绪校验之后,调用仍需游戏在线。
+        # 存在性用画面名全集判,不依赖 screen_loader.get_screen 的裸 Exception。
+        known = {s.screen_name for s in self._ctx.screen_loader.screen_info_list}
+        if target_screen_name not in known:
+            raise ScreenInfoError(f'目标画面不存在: {target_screen_name}(用 list_screen_names 查全量)')
+        # 画面识别的判据是「存在可匹配的 id_mark 且全部命中」(screen_utils.is_target_screen),
+        # 没有可匹配 id_mark 的画面永远识别不到,以它为目标时到达判定不可能成立;不预检会先沿
+        # 路由点若干次,再以「无路径 / 未命中 / 无法识别」之一中断,指引不对症。
+        target_info = self._ctx.screen_loader.get_screen(target_screen_name)
+        if not any(a.id_mark and a.can_match for a in target_info.area_list):
+            raise ScreenInfoError(
+                f'目标画面没有可匹配的 id_mark,无法确认到达: {target_screen_name}'
+                '(先用 upsert_screen_area 给它补 id_mark 区域)')
+        steps: list[str] = []
+        current: str | None = None
+
+        def interrupted(reason: str) -> GotoScreenResult:
+            """导航中断的统一出口(带现场,业务多态而非异常)。"""
+            return GotoScreenResult(arrived=False, current_screen=current,
+                                    steps=steps, reason=reason)
+
+        # 循环前不调 controller.active_window()(手动输入族 click_game 等会在动作前调):游戏窗口
+        # 不在前台时第一跳可能只起到激活窗口的作用,下一轮重新识别后再点同一出口,多耗一步。
+        # max_steps 是点击预算:每次成功点击后都要等转场、重新识别,预算用完只代表「不再点击」,
+        # 到达确认不受它限制——否则一跳可达的路由在 max_steps=1 时点完就出循环,没识别就报未到达。
+        clicks_left = max(1, max_steps)
+        while True:
+            # 对齐 analyze:controller.get_screenshot 返 ndarray;
+            # controller.screenshot() 返 (image, 时间) 元组,不能直接喂识别。
+            image = self._ctx.controller.get_screenshot(independent=False)
+            if image is None:
+                return interrupted('截图失败')
+            current = screen_utils.get_match_screen_name(self._ctx, image)
+            if current is None:
+                return interrupted(
+                    '当前画面无法识别(过渡帧、未建档、当前画面档没有可匹配的 id_mark,或有可匹配 id_mark 但本帧未命中);'
+                    '过渡帧可稍后重试;未建档可先 analyze_screen 判现状;'
+                    '已建档但没有可匹配 id_mark 的画面重试无用,用 click_game 手动点击离开或用 upsert_screen_area 补 id_mark;'
+                    '有可匹配 id_mark 但重试后仍未命中时,用 analyze_screen 看候选画面、get_screen_detail 看候选画面的 id_mark 配置:'
+                    'id_mark 本身不稳定就换成每次进该画面都稳定出现的一条,'
+                    '当前是候选画面的另一种状态时,该画面换不到不被遮挡的稳定 id_mark 才为这种状态新建画面并设它自己的 id_mark,'
+                    '能换就换,或用 click_game 手动点击离开(id_mark 须全部命中才识别,追加不生效)')
+            self._ctx.screen_loader.update_current_screen_name(current)
+            if current == target_screen_name:
+                return GotoScreenResult(arrived=True, current_screen=current, steps=steps, reason=None)
+            if clicks_left <= 0:
+                return interrupted(f'点击 {max_steps} 次后未到达 {target_screen_name},当前在 {current}(路由可能成环)')
+            clicks_left -= 1
+            route = self._ctx.screen_loader.get_screen_route(current, target_screen_name)
+            if route is None or not route.can_go or not route.node_list:
+                return interrupted(
+                    f'路由图中无 {current} -> {target_screen_name} 的路径(画面档 goto_list 未建档)')
+            node = route.node_list[0]
+            screen_info = self._ctx.screen_loader.get_screen(current)
+            area = self._ctx.screen_loader.get_area(current, node.from_area)
+            to_click = self._find_area_click_point(image, screen_info, area)
+            if to_click is None:
+                return interrupted(
+                    f'画面 {current} 与建档不符:area {node.from_area} 未命中(画面可能已流转,重试或 analyze_screen 核对)')
+            # pc_alt 取 area.pc_alt or screen_info.pc_alt:锁光标画面的出口 area 通常不单设 pc_alt,
+            # 只按 area 判会落空。gamepad_key 原样透传 area 的值,与 op 层 find_and_click_area 同口径
+            # (screen_utils.py):后台模式下带键的出口 area 走手柄动作而不是鼠标消息。
+            # SR 蓝本此处不传 gamepad_key,ZZZ 有意偏离以对齐 op 层。
+            if not self._ctx.controller.click(to_click, pc_alt=area.pc_alt or screen_info.pc_alt,
+                                              gamepad_key=area.gamepad_key):
+                return interrupted(f'点击 {current}/{node.from_area} 失败')
+            steps.append(f'{current} --{node.from_area}--> {node.to_screen}')
+            self._ctx.screen_loader.update_current_screen_name(node.to_screen)
+            time.sleep(_GOTO_SCREEN_TRANSITION_WAIT)  # 等转场动画,下一轮截图再识别
 
     def close_game(self) -> str:
         """关闭游戏(发关闭窗口信号,秒级,不走运行槽)。
@@ -692,7 +1097,7 @@ class ZzzBackendContext:
         controller.close_game()
         return '已发送关闭游戏信号,可用 check_game_window 验证'
 
-    def click_game(self, x: int | float, y: int | float, press_time: float = 0.1, pc_alt: bool = False) -> dict:
+    def click_game(self, x: int | float, y: int | float, press_time: float = 0.1, pc_alt: bool = False) -> bool:
         """点击游戏窗口内指定坐标(1080p 游戏空间,同源 screen_info pc_rect)。操作类。
 
         坐标经控制器自动缩放到真实屏幕。坐标不在游戏窗口内时控制器返 False(不点击)。
@@ -704,7 +1109,7 @@ class ZzzBackendContext:
                 (绝区零会锁光标,不按 Alt 点击落空);其余画面保持 False。
 
         Returns:
-            ``{success, x, y, in_window, pc_alt}``:``success/in_window=False`` 表示坐标不在窗口内。
+            True=点击已发出;False=坐标不在游戏窗口内,未点击(正常结果,非错误)。
 
         Raises:
             BackendNotReadyError: ZContext 未就绪或游戏窗口未就绪时抛。
@@ -714,10 +1119,9 @@ class ZzzBackendContext:
         if controller is None or not controller.is_game_window_ready:
             raise BackendNotReadyError('游戏窗口未就绪')
         controller.active_window()
-        clicked = controller.click(Point(int(x), int(y)), press_time=press_time, pc_alt=pc_alt)
-        return {'success': clicked, 'x': int(x), 'y': int(y), 'in_window': clicked, 'pc_alt': pc_alt}
+        return controller.click(Point(int(x), int(y)), press_time=press_time, pc_alt=pc_alt)
 
-    def key_tap(self, key: str, press_time: float = 0.0) -> dict:
+    def key_tap(self, key: str, press_time: float = 0.0) -> str:
         """键盘按键:``press_time=0`` 短按(tap),``press_time>0`` 长按(press→保持→release)。操作类。
 
         覆盖框架 ``btn_controller`` 能发的键:移动 ``w``/``a``/``s``/``d``、交互 ``f``、
@@ -728,7 +1132,7 @@ class ZzzBackendContext:
             press_time: >0 时长按若干秒(如移动长按 1-2s);=0 短按。
 
         Returns:
-            ``{success, key, press_time}``。
+            确认文案(「已按下 <key>」/长按附时长)。
 
         Raises:
             BackendNotReadyError: ZContext / 游戏窗口未就绪时抛。
@@ -740,11 +1144,11 @@ class ZzzBackendContext:
         controller.active_window()
         if press_time > 0:
             controller.btn_controller.press(key, press_time=press_time)
-        else:
-            controller.btn_tap(key)
-        return {'success': True, 'key': key, 'press_time': press_time}
+            return f'已长按 {key}(press_time={press_time}s)'
+        controller.btn_tap(key)
+        return f'已按下 {key}'
 
-    def drag(self, x1: int | float, y1: int | float, x2: int | float, y2: int | float, duration: float = 1.0) -> dict:
+    def drag(self, x1: int | float, y1: int | float, x2: int | float, y2: int | float, duration: float = 1.0) -> str:
         """鼠标按住拖拽:从 (x1,y1) 拖到 (x2,y2),持续 duration 秒。操作类。
 
         1080p 游戏空间坐标(同 screen_info ``pc_rect``)。覆盖刮刮卡刮开、八卦收集
@@ -756,7 +1160,7 @@ class ZzzBackendContext:
             duration: 拖拽持续秒数(默认 1.0)。
 
         Returns:
-            ``{success, x1, y1, x2, y2, duration}``。
+            确认文案(「已拖拽 (x1,y1)→(x2,y2)」)。
 
         Raises:
             BackendNotReadyError: ZContext / 游戏窗口未就绪时抛。
@@ -767,9 +1171,9 @@ class ZzzBackendContext:
             raise BackendNotReadyError('游戏窗口未就绪')
         controller.active_window()
         controller.drag_to(Point(int(x2), int(y2)), start=Point(int(x1), int(y1)), duration=duration)
-        return {'success': True, 'x1': int(x1), 'y1': int(y1), 'x2': int(x2), 'y2': int(y2), 'duration': duration}
+        return f'已拖拽 ({int(x1)},{int(y1)})→({int(x2)},{int(y2)})'
 
-    def input_text(self, text: str, use_clipboard: bool | None = None) -> dict:
+    def input_text(self, text: str, use_clipboard: bool | None = None) -> InputTextResult:
         """向当前焦点输入框输入文本(账号/密码等)。操作类。
 
         use_clipboard=None → 跟随 ``game_config.type_input_way``(同 ``EnterGame``);
@@ -781,8 +1185,7 @@ class ZzzBackendContext:
                 False=逐键(controller.input_str);None=跟随全局配置。
 
         Returns:
-            ``{success, method, masked_text}``:method ∈ {'clipboard','keyboard'};
-            masked_text 为脱敏文本。
+            实际输入方式与脱敏文本。
 
         Raises:
             BackendNotReadyError: ZContext 未就绪或游戏窗口未就绪时抛。
@@ -799,7 +1202,7 @@ class ZzzBackendContext:
         else:
             controller.input_str(text)
             method = 'keyboard'
-        return {'success': True, 'method': method, 'masked_text': mask_text(text)}
+        return InputTextResult(method=method, masked_text=mask_text(text))
 
     def _resolve_use_clipboard(self, use_clipboard: bool | None) -> bool:
         """解析输入方式:非 None 原样返回;None 读 game_config.type_input_way(== CLIPBOARD 则 True)。"""
@@ -816,7 +1219,8 @@ class ZzzBackendContext:
         """触发运行(op 原语入口,供 open_game 等经适配器调用)。
 
         单跑道委托 ``run_slot._start``(op 路径):已有运行在进行时返回 ``ok=False``，
-        适配器据此返回并发拒绝；其余由 RunSlot 在后台线程内执行 operation。
+        适配器据此 raise 受理拒绝（``RunStartRefusedError``，见 ``run_refusal_error``）；
+        其余由 RunSlot 在后台线程内执行 operation。
         单跑道互斥由 ``run_slot._start`` 锁内 check-then-submit 原子保证。
 
         Args:
@@ -978,12 +1382,43 @@ class ZzzBackendContext:
         """查询当前或最近一次运行状态(单槽,直接委托)。"""
         return self.run_slot._query_status()
 
-    def stop(self) -> dict:
-        """停止当前运行(单槽)。无运行时返回 ``{stopped: False, error}``。"""
+    def run_refusal_response(self, hint: str) -> dict:
+        """start 类入口被拒（``_start`` 返回 ok=False）时的统一拒绝响应（HTTP 用）。
+
+        Args:
+            hint: 各入口按自身协议给出的下一步提示（如先 get_run_status 查现状）。
+
+        Returns:
+            ``{started: False, error, source, hint}``；source 为当前/最近运行触发方。
+        """
+        st = self.query_status()
+        return {
+            'started': False,
+            'error': '已有运行在进行中',
+            'source': st.source,
+            'hint': hint,
+        }
+
+    def run_refusal_error(self, hint: str) -> RunStartRefusedError:
+        """start 类入口被拒时的统一拒绝异常（MCP 用，与 HTTP 的 dict 响应同文案）。
+
+        Args:
+            hint: 下一步提示（如「先 get_run_status 查状态，必要时 stop_run 后重试」）。
+
+        Returns:
+            装配好文案的异常（调用方 raise）。
+        """
+        st = self.query_status()
+        return RunStartRefusedError(f'已有运行在进行中(当前/最近运行来源: {st.source};{hint})')
+
+    def stop(self) -> RunStopResult:
+        """停止当前运行(单槽)。无运行时 stopped=False(幂等正常结果,目标态已成立)。
+
+        Returns:
+            停止结果:是否发出停止信号、被停运行的触发方(无运行时 None)。
+        """
         stopped, source = self.run_slot._stop()
-        if stopped:
-            return {'stopped': True, 'source': source}
-        return {'stopped': False, 'error': '当前无运行'}
+        return RunStopResult(stopped=stopped, source=source if stopped else None)
 
     async def start(self) -> None:
         """启动服务：在线程池中初始化 ``ZContext``，不阻塞事件循环。

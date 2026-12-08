@@ -1,0 +1,31 @@
+# 知更鸟大招：不管在不在前台，只要大招可用就切进去放
+# 不停切到知更鸟 + 按大招，持续约 2 秒
+operations:
+  - op_name: "设置状态"
+    state: "自定义-动作不打断"
+    seconds: 2
+  - op_name: "按键-切换角色"
+    agent_name: "知更鸟"
+  - op_name: "按键-终结技"
+    post_delay: 0.1
+    repeat: 3
+  - op_name: "按键-切换角色"
+    agent_name: "知更鸟"
+  - op_name: "按键-终结技"
+    post_delay: 0.1
+    repeat: 3
+  - op_name: "按键-切换角色"
+    agent_name: "知更鸟"
+  - op_name: "按键-终结技"
+    post_delay: 0.1
+    repeat: 3
+  - op_name: "按键-切换角色"
+    agent_name: "知更鸟"
+  - op_name: "按键-终结技"
+    post_delay: 0.1
+    repeat: 3
+  - op_name: "按键-切换角色"
+    agent_name: "知更鸟"
+  - op_name: "按键-终结技"
+    post_delay: 0.1
+    repeat: 3

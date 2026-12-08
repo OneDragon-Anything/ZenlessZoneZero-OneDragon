@@ -1,0 +1,36 @@
+handlers:
+  - states: "[前台-卡芙卡]"
+    interrupt_states: "[前台-能量, 0, 0.1] & ![前台-卡芙卡]"
+    sub_handlers:
+      - states: "[自定义-黄光切人, 0, 1]"
+        operations:
+          - operation_template: "卡芙卡-支援攻击"
+
+      - states: "[自定义-红光闪避, 0, 1]"
+        operations:
+          - operation_template: "卡芙卡-闪A"
+
+      - states: "[自定义-连携换人, 0, 0.5]"
+        operations:
+          - operation_template: "卡芙卡-连携攻击"
+
+      - states: "[按键-切换角色-下一个, 0, 0.8]"
+        operations:
+          - op_name: "按键-普通攻击"
+            post_delay: 0.1
+            repeat: 8
+
+      - states: "[按键可用-终结技]"
+        debug_name: "有终结技就放"
+        operations:
+          - operation_template: "卡芙卡-终结技"
+
+      - states: "[按键可用-特殊攻击]"
+        debug_name: "强化特殊技攒即兴宣奏"
+        operations:
+          - operation_template: "卡芙卡-强化特殊技"
+
+      # 普通攻击（第 4 段触发掣电）
+      - states: ""
+        operations:
+          - operation_template: "卡芙卡-普通攻击"
