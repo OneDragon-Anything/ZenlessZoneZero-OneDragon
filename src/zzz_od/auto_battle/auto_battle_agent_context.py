@@ -64,18 +64,20 @@ class TeamInfo:
     def __init__(self, agent_names: list[str] | None = None):
         self.agent_list: list[AgentInfo] = []
 
-        self.should_check_all_agents: bool = agent_names is None  # 是否应该检查所有角色
+        self.should_check_all_agents: bool = True  # 是否应该检查所有角色
         self.agent_list_diff_since: float = 0  # 名单开始持续不一致的时间 0 表示还没开始计
         self.agent_count_max: int = 0  # 全量识别期间认到过的最多人数 用来识别残缺结果
         self.update_agent_lock = threading.Lock()
         self.agent_update_time: float = 0  # 识别角色的更新时间
 
-        if agent_names is not None:
+        if agent_names and all(n and n != 'unknown' for n in agent_names):
             for agent_name in agent_names:
                 for agent_enum in AgentEnum:
-                    if agent_name == agent_enum.value.agent_name:
+                    if agent_name in (agent_enum.value.agent_name, agent_enum.value.agent_id):
                         self.agent_list.append(AgentInfo(agent_enum.value))
                         break
+            if len(self.agent_list) == len(agent_names):
+                self.should_check_all_agents = False
 
     def update_agent_list(self,
                           current_agent_list: list[tuple[Agent, str | None]],
@@ -342,11 +344,12 @@ class AutoBattleAgentContext:
 
     def init_battle_agent_context(
             self,
+            agent_names: list[str] | None = None,
     ) -> None:
         """
         自动战斗前的初始化
         """
-        self.team_info: TeamInfo = TeamInfo()
+        self.team_info: TeamInfo = TeamInfo(agent_names=agent_names)
         # 上一次识别的时间
         self._last_check_agent_time: float = 0
         self._last_switch_agent_time: float = 0

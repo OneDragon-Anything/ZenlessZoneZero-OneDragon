@@ -52,6 +52,7 @@ class AutoBattleContext:
 
         self.auto_op: AutoBattleOperator | None = None
         self._op_cache: dict[str, AutoBattleOperator] = {}  # 缓存自动战斗配置
+        self._init_agent_names: list[str] | None = None  # 预置编队代理人名单
 
         # 识别区域
         self._check_distance_area: ScreenArea | None = None
@@ -96,7 +97,8 @@ class AutoBattleContext:
     def init_auto_op(
         self,
         op_name: str,
-        sub_dir: str = 'auto_battle'
+        sub_dir: str = 'auto_battle',
+        agent_names: list[str] | None = None,
     ) -> None:
         """
         加载自动战斗指令
@@ -104,9 +106,11 @@ class AutoBattleContext:
         Args:
             sub_dir: 子文件夹
             op_name: 模板名称
+            agent_names: 已知编队的代理人名称或ID列表
         """
         # 先设置为空 防止中途错误又保留了旧的值
         self.auto_op = None
+        self._init_agent_names = agent_names
 
         key = f'{sub_dir}-{op_name}'
         # 只有是从合并文件读取 才使用缓存
@@ -199,7 +203,7 @@ class AutoBattleContext:
         """
         初始化自动战斗上下文 在进入一个新的战斗时调用
         """
-        self.agent_context.init_battle_agent_context()
+        self.agent_context.init_battle_agent_context(agent_names=self._init_agent_names)
         self.dodge_context.init_battle_dodge_context()
 
         # 上一次识别的时间
@@ -804,6 +808,9 @@ class AutoBattleContext:
         """
         识别快速支援
         """
+        # 尚未锁定编队时不执行全量快速支援头像扫描，避免开局与角色识别争抢线程池资源
+        if self.agent_context.team_info.should_check_all_agents:
+            return
         if not self._check_quick_lock.acquire(blocking=False):
             return
 
