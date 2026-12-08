@@ -40,14 +40,18 @@ class DebugRouteRunner(QThread):
         运行 最后发送结束信号
         :return:
         """
+        started = False
         try:
-            if not self.ctx.run_context.start_running():
+            started = self.ctx.run_context.start_running()
+            if not started:
                 return
             self.op.execute()
         except Exception as e:
             log.error('调试异常', exc_info=True)
         finally:
-            self.ctx.run_context.stop_running()
+            # 启动被拒绝（如已有其它运行）时不能收口，否则会停掉正在运行的那个应用
+            if started:
+                self.ctx.run_context.stop_running()
 
 
 class WorldPatrolRouteRecorderInterface(VerticalScrollInterface):
