@@ -114,17 +114,18 @@ class BackToNormalWorld(ZOperation):
             if click_result.is_success:
                 return self.round_retry(click_result.status, wait=1)
 
-            # 按钮还没渲染出来时识别不到 按「暂离」的位置点一下 让页面能推进
-            click_result = self.round_by_click_area('迷失之地-挑战结果', '按钮-暂离', success_wait=1)
-            if click_result.is_success:
-                return self.round_retry(click_result.status, wait=1)
-
             # 周期奖励已领完时只有「完成」
             click_result = self.round_by_find_and_click_area(
                 self.last_screenshot, '迷失之地-挑战结果', '按钮-完成',
                 until_not_find_all=[('迷失之地-挑战结果', '标题-挑战结果')],
                 success_wait=1, retry_wait=0.5,
             )
+            if click_result.is_success:
+                return self.round_retry(click_result.status, wait=1)
+
+            # 按钮还没渲染出来时识别不到任何按钮 按「暂离」的位置点一下 让页面能推进
+            # 盲点不校验按钮是否存在 一定返回成功 只能放在两个按钮识别之后 否则会挡住它们
+            click_result = self.round_by_click_area('迷失之地-挑战结果', '按钮-暂离', success_wait=1)
             if click_result.is_success:
                 return self.round_retry(click_result.status, wait=1)
 
