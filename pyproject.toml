@@ -28,20 +28,23 @@ dependencies = [
     "pywin32<312",
     "websocket-client==1.9.2",
     "vgamepad==0.2.0",
+    "pyuac==0.0.3",
 ]
 
 [dependency-groups]
-dev = [
+build = [
     "colorama==0.4.6",
+    "pyinstaller==6.21.0",
+]
+dev = [
+    { include-group = "build" },
     "matplotlib==3.11.0",
     "polib==1.2.0",
     "pre-commit==4.6.0",
-    "pyinstaller==6.21.0",
     "pytest>=8.4.1",
     "pytest-asyncio>=1.4.0",
     "pytest-timeout==2.4.0",
     "ruff>=0.15.18",
-    "pyuac==0.0.3",
     "pyright>=1.1.411",
 ]
 

@@ -78,7 +78,7 @@ jobs:
       shell: pwsh
       run: |
         .\.venv\Scripts\Activate.ps1
-        uv sync --group dev
+        uv sync --group build
 
     - name: Build executables
       shell: pwsh
@@ -88,16 +88,16 @@ jobs:
         echo "__version__ = '$env:RELEASE_VERSION'" | Out-File -FilePath src/one_dragon/version.py -Encoding utf8
         .\.venv\Scripts\Activate.ps1
         cd deploy
-        uv run pyinstaller --noconfirm --clean "OneDragon-Installer.spec"
-        uv run pyinstaller --noconfirm --clean "OneDragon-Launcher.spec"
-        uv run pyinstaller --noconfirm --clean "OneDragon-RuntimeLauncher.spec"
+        uv run --group build pyinstaller --noconfirm --clean "OneDragon-Installer.spec"
+        uv run --group build pyinstaller --noconfirm --clean "OneDragon-Launcher.spec"
+        uv run --group build pyinstaller --noconfirm --clean "OneDragon-RuntimeLauncher.spec"
         Copy-Item -Path "..\src" -Destination "dist\OneDragon-RuntimeLauncher\src" -Recurse -Force
 
     - name: Verify RuntimeLauncher
       shell: pwsh
       run: |
         .\.venv\Scripts\Activate.ps1
-        uv run python tools/ci/verify_runtime_launcher.py --runtime-dir deploy/dist/OneDragon-RuntimeLauncher
+        uv run --group build python tools/ci/verify_runtime_launcher.py --runtime-dir deploy/dist/OneDragon-RuntimeLauncher
 
     - name: Bundle dependencies into wheels
       shell: pwsh

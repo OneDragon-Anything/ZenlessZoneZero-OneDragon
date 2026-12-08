@@ -4,9 +4,9 @@ chcp 65001 2>&1
 cd %~dp0
 
 rem Build exe
-uv run pyinstaller --noconfirm --clean "OneDragon-Installer.spec"
-uv run pyinstaller --noconfirm --clean "OneDragon-Launcher.spec"
-uv run pyinstaller --noconfirm --clean "OneDragon-RuntimeLauncher.spec"
+uv run --group build pyinstaller --noconfirm --clean "OneDragon-Installer.spec"
+uv run --group build pyinstaller --noconfirm --clean "OneDragon-Launcher.spec"
+uv run --group build pyinstaller --noconfirm --clean "OneDragon-RuntimeLauncher.spec"
 
 set "DIST_DIR=%~dp0dist"
 set "TARGET_DIR=%DIST_DIR%\ZenlessZoneZero-OneDragon"
@@ -25,7 +25,7 @@ rem Copy source code for RuntimeLauncher
 xcopy /E /I /Y "..\src" "%DIST_DIR%\OneDragon-RuntimeLauncher\src\"
 
 rem Verify RuntimeLauncher bundle before zipping
-uv run python ..\tools\ci\verify_runtime_launcher.py --runtime-dir "%DIST_DIR%\OneDragon-RuntimeLauncher"
+uv run --group build python ..\tools\ci\verify_runtime_launcher.py --runtime-dir "%DIST_DIR%\OneDragon-RuntimeLauncher"
 if errorlevel 1 exit /b 1
 
 rem Copy additional resources from spec file
