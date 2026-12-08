@@ -38,53 +38,33 @@ if TYPE_CHECKING:
 
 _withered_domain_context_executor = ThreadPoolExecutor(thread_name_prefix='withered_domain_context_executor', max_workers=16)
 
-# 零号空洞角色头像尺寸与平行四边形掩码（对应原 avatar_hollow_template: 108x38）
-_HOLLOW_AVATAR_WIDTH: int = 108
-_HOLLOW_AVATAR_HEIGHT: int = 38
-_HOLLOW_AVATAR_MASK_POLYGON: tuple[tuple[int, int], ...] = (
-    (13, 0),
-    (0, 38),
-    (95, 38),
-    (108, 0),
-)
-# 战斗 1、2 号位头像到零号空洞头像的统一仿射变换参数
-_AVATAR_1_SCALE: float = 1.18
+# 零号空洞角色头像画布 (w, h) 与平行四边形掩码顶点（对齐 avatar_hollow_template/config.yml）
+_HOLLOW_AVATAR_SIZE: tuple[int, int] = (108, 38)
+_HOLLOW_AVATAR_MASK_POLYGON = np.array([(13, 0), (0, 38), (95, 38), (108, 0)], dtype=np.int32)
+# 战斗 1、2 号位头像到零号空洞头像的仿射参数: (scale, dx, dy)
+# 旧版 1 号位模板宽 150px（新版 134px），左侧多出 16px，x 偏移需多扣 16px
+_AVATAR_1_AFFINE: tuple[float, float, float] = (1.18, 14.0, 6.0)
 _AVATAR_1_LEGACY_WIDTH: int = 150
-_AVATAR_1_DX: float = 14.0
 _AVATAR_1_LEGACY_DX: float = 30.0
-_AVATAR_1_DY: float = 6.0
-_AVATAR_2_SCALE: float = 1.55
-_AVATAR_2_DX: float = 11.0
-_AVATAR_2_DY: float = 7.0
+_AVATAR_2_AFFINE: tuple[float, float, float] = (1.55, 11.0, 7.0)
 
 
-def _build_hollow_avatar_mask() -> MatLike:
-    """生成零号空洞角色头像的标准平行四边形掩码。"""
-    mask = np.zeros((_HOLLOW_AVATAR_HEIGHT, _HOLLOW_AVATAR_WIDTH), dtype=np.uint8)
-    pts = [np.array(_HOLLOW_AVATAR_MASK_POLYGON, dtype=np.int32)]
-    cv2.fillPoly(mask, pts, (255,))
-    return mask
-
-
-def _warp_to_hollow_avatar(
+def _warp_hollow_avatar(
     img: MatLike,
     scale: float,
     dx: float,
     dy: float,
-    interpolation: int,
+    interpolation: int = cv2.INTER_CUBIC,
 ) -> MatLike:
-    """将战斗头像（原图或掩码）按给定缩放与偏移变换到零号空洞头像尺寸。"""
-    matrix = np.array(
-        [[scale, 0.0, -dx], [0.0, scale, -dy]],
-        dtype=np.float32,
-    )
+    """将战斗头像原图或掩码仿射变换到零号空洞头像画布（输入输出通道口径一致）。"""
+    matrix = np.array([[scale, 0.0, -dx], [0.0, scale, -dy]], dtype=np.float32)
     return cv2.warpAffine(
         img,
         matrix,
-        (_HOLLOW_AVATAR_WIDTH, _HOLLOW_AVATAR_HEIGHT),
+        _HOLLOW_AVATAR_SIZE,
         flags=interpolation,
         borderMode=cv2.BORDER_CONSTANT,
-        borderValue=0,
+        borderValue=(0,),
     )
 
 
@@ -111,7 +91,8 @@ class WitheredDomainContext:
         self.app_id: str = withered_domain_const.APP_ID  # 当前运行的应用 零号业绩速刷和枯萎之都共用上下文
         self.force_only_boss: bool = False  # 是否强制使用速通寻路 零号业绩速刷使用
         self.plugin_click_opens_list: bool | None = None  # 点击邦布插件入口能否打开列表 None为未知 点击/长按可在游戏设置里交换
-        self._hollow_avatar_mask: MatLike = _build_hollow_avatar_mask()
+        self._hollow_avatar_mask: MatLike = np.zeros((_HOLLOW_AVATAR_SIZE[1], _HOLLOW_AVATAR_SIZE[0]), dtype=np.uint8)
+        cv2.fillPoly(self._hollow_avatar_mask, [_HOLLOW_AVATAR_MASK_POLYGON], (255,))
         self._hollow_avatar_cache: dict[str, tuple[MatLike, MatLike] | None] = {}
         self._hollow_avatar_cache_lock: threading.Lock = threading.Lock()
 
@@ -144,59 +125,49 @@ class WitheredDomainContext:
             self.challenge_config = HollowZeroChallengeConfig(config.challenge_config)
 
     def _get_hollow_avatar_template(self, template_id: str) -> tuple[MatLike, MatLike] | None:
-        """
-        基于战斗 1 号位与 2 号位头像模板动态合成零号空洞头像模板与掩码。
-        主区域使用分辨率更高的 1 号位头像，1 号位左下角遮挡区由 2 号位头像补齐。
+        """基于战斗 1、2 号位模板动态合成零号空洞头像与掩码（RGB + 单通道掩码）。
+
+        1 号位分辨率更高，作为主图；其左下角被技能图标遮挡的掩码外区域用 2 号位补齐。
         """
         with self._hollow_avatar_cache_lock:
             if template_id in self._hollow_avatar_cache:
                 return self._hollow_avatar_cache[template_id]
 
-        t1 = self.ctx.tm.template_loader.get_template('battle', f'avatar_1_{template_id}')
-        t2 = self.ctx.tm.template_loader.get_template('battle', f'avatar_2_{template_id}')
+        t1 = self.ctx.template_loader.get_template('battle', f'avatar_1_{template_id}')
+        t2 = self.ctx.template_loader.get_template('battle', f'avatar_2_{template_id}')
 
-        warped_a1: MatLike | None = None
-        warped_a1_mask: MatLike | None = None
+        a1 = a1_mask = None
         if t1 is not None and t1.raw is not None:
-            dx1 = _AVATAR_1_LEGACY_DX if t1.raw.shape[1] == _AVATAR_1_LEGACY_WIDTH else _AVATAR_1_DX
-            warped_a1 = _warp_to_hollow_avatar(
-                t1.raw, _AVATAR_1_SCALE, dx1, _AVATAR_1_DY, cv2.INTER_CUBIC
-            )
+            scale1, dx1, dy1 = _AVATAR_1_AFFINE
+            if t1.raw.shape[1] == _AVATAR_1_LEGACY_WIDTH:
+                dx1 = _AVATAR_1_LEGACY_DX
+            a1 = _warp_hollow_avatar(t1.raw, scale1, dx1, dy1)
             if t1.mask is not None:
-                warped_a1_mask = _warp_to_hollow_avatar(
-                    t1.mask, _AVATAR_1_SCALE, dx1, _AVATAR_1_DY, cv2.INTER_NEAREST
-                )
+                a1_mask = _warp_hollow_avatar(t1.mask, scale1, dx1, dy1, cv2.INTER_NEAREST)
 
-        warped_a2: MatLike | None = None
-        if t2 is not None and t2.raw is not None:
-            warped_a2 = _warp_to_hollow_avatar(
-                t2.raw, _AVATAR_2_SCALE, _AVATAR_2_DX, _AVATAR_2_DY, cv2.INTER_CUBIC
-            )
+        a2 = (
+            _warp_hollow_avatar(t2.raw, *_AVATAR_2_AFFINE)
+            if t2 is not None and t2.raw is not None
+            else None
+        )
 
-        result: tuple[MatLike, MatLike] | None = None
-        if warped_a1 is not None and warped_a2 is not None:
-            if warped_a1_mask is not None:
-                merged = np.where(warped_a1_mask[:, :, None] > 0, warped_a1, warped_a2)
-            else:
-                merged = warped_a1
-            result = (merged, self._hollow_avatar_mask)
-        elif warped_a1 is not None:
-            mask = self._hollow_avatar_mask
-            if warped_a1_mask is not None:
-                mask = cv2.bitwise_and(self._hollow_avatar_mask, warped_a1_mask)
-            result = (warped_a1, mask)
-        elif warped_a2 is not None:
-            result = (warped_a2, self._hollow_avatar_mask)
+        if a1 is not None and a2 is not None:
+            raw = np.where(a1_mask[:, :, None] > 0, a1, a2) if a1_mask is not None else a1
+            result: tuple[MatLike, MatLike] | None = (raw, self._hollow_avatar_mask)
+        elif a1 is not None:
+            mask = cv2.bitwise_and(self._hollow_avatar_mask, a1_mask) if a1_mask is not None else self._hollow_avatar_mask
+            result = (a1, mask)
+        elif a2 is not None:
+            result = (a2, self._hollow_avatar_mask)
+        else:
+            result = None
 
         with self._hollow_avatar_cache_lock:
             self._hollow_avatar_cache[template_id] = result
         return result
 
     def _match_agent_in(self, img: MatLike, possible_agents: list[Agent] | None = None) -> Agent | None:
-        """
-        在候选列表中匹配角色，返回置信度最高且达到阈值的角色
-        :return:
-        """
+        """在候选列表中匹配角色，返回置信度最高且达到阈值的角色（输入为 RGB 头像裁剪图）。"""
         if possible_agents is None:
             possible_agents = [agent_enum.value for agent_enum in AgentEnum]
         best_agent: Agent | None = None
