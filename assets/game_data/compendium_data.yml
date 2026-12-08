@@ -107,6 +107,8 @@
           mission_type_name_display: "呼啸沙龙 拂晓行纪"
         - mission_type_name: "迅脊与裂爪"
           mission_type_name_display: "谶羽之誓 荆棘玫瑰"
+        - mission_type_name: "扈从与私兵"
+          mission_type_name_display: "星之碑 赤翼夜曲"
         - mission_type_name: "代理人方案培养"
           mission_type_name_display: "特训目标"
 
@@ -128,6 +130,9 @@
         - mission_type_name: "牲鬼·卫律使者"
         - mission_type_name: "空域戒戍者"
         - mission_type_name: "「征服者」"
+        - mission_type_name: "复写体·僭越者"
+          alias_list:
+            - "复写体·特里薇亚"
         - mission_type_name: "代理人方案培养"
           mission_type_name_display: "特训目标"
 
@@ -142,10 +147,13 @@
         - mission_type_name: "彷徨猎手"
         - mission_type_name: "魇缚者·叶释渊"
           alias_list:
-            - "魇缚者·???"
+            - "魇缚者"
         - mission_type_name: "猎血清道夫"
         - mission_type_name: "基塔布鲁"
         - mission_type_name: "库萨里库"
+        - mission_type_name: "新生之结·无名容盏"
+          alias_list:
+            - "新生之结"
         - mission_type_name: "代理人方案培养"
           mission_type_name_display: "特训目标"
 

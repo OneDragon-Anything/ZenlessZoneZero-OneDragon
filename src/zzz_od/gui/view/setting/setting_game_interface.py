@@ -3,9 +3,10 @@ from PySide6.QtWidgets import QWidget
 from qfluentwidgets import (
     ColorDialog,
     FluentIcon,
-    InfoBar,
     PushButton,
     SettingCardGroup,
+    ToolTipFilter,
+    ToolTipPosition,
 )
 
 from one_dragon.base.config.basic_game_config import (
@@ -14,7 +15,6 @@ from one_dragon.base.config.basic_game_config import (
     ScreenSizeEnum,
     TypeInputWay,
 )
-from one_dragon.base.controller.pc_button import pc_button_utils
 from one_dragon.base.controller.pc_button.ds4_button_controller import Ds4ButtonEnum
 from one_dragon.base.controller.pc_button.xbox_button_controller import XboxButtonEnum
 from one_dragon.utils import cmd_utils
@@ -23,6 +23,7 @@ from one_dragon_qt.overlay.overlay_config import (
     HudFontSizeEnum,
     OverlayConfig,
 )
+from one_dragon_qt.utils.gamepad_hint import check_background_mode_available
 from one_dragon_qt.widgets.column import Column
 from one_dragon_qt.widgets.combo_box import ComboBox
 from one_dragon_qt.widgets.level_slider import LevelSlider
@@ -159,8 +160,24 @@ class SettingGameInterface(VerticalScrollInterface):
             icon=FluentIcon.VIEW, title='防截图',
             content='防止 BitBlt 等前台截图方式受到影响',
         )
+        self.overlay_anti_capture_switch.setToolTip(
+            gt(
+                '启用 WDA_EXCLUDEFROMCAPTURE 防止前台截图或录屏捕获调试面板；'
+                '默认 Print Window 截图不受影响无需开启，开启后可能导致 NVIDIA 即时回放（开启桌面捕获时）自动关闭'
+            )
+        )
+        self.overlay_anti_capture_switch.installEventFilter(
+            ToolTipFilter(self.overlay_anti_capture_switch, showDelay=300, position=ToolTipPosition.TOP)
+        )
         self.overlay_anti_capture_switch.value_changed.connect(self._on_overlay_appearance_changed)
         overlay_group.addSettingCard(self.overlay_anti_capture_switch)
+
+        self.overlay_mask_uid_switch = SwitchSettingCard(
+            icon=FluentIcon.HIDE, title='遮挡 UID',
+            content='在 normal/debug 模式下遮挡右下角 UID',
+        )
+        self.overlay_mask_uid_switch.value_changed.connect(self._on_overlay_appearance_changed)
+        overlay_group.addSettingCard(self.overlay_mask_uid_switch)
 
         self.overlay_theme_color_card = PushSettingCard(
             icon=FluentIcon.PALETTE, title='主题色', text='选择颜色',
@@ -342,6 +359,7 @@ class SettingGameInterface(VerticalScrollInterface):
         self.overlay_font_size_opt.init_with_adapter(overlay_config.get_prop_adapter('hud_font_size'))
         self.overlay_font_bold_switch.init_with_adapter(overlay_config.get_prop_adapter('hud_font_bold'))
         self.overlay_anti_capture_switch.init_with_adapter(overlay_config.get_prop_adapter('hud_anti_capture'))
+        self.overlay_mask_uid_switch.init_with_adapter(overlay_config.get_prop_adapter('hud_mask_uid'))
         self.overlay_theme_color_card.button.setText(overlay_config.hud_theme_color)
 
         for action, card in self._key_cards.items():
@@ -410,14 +428,9 @@ class SettingGameInterface(VerticalScrollInterface):
 
     def _on_background_mode_changed(self, value: bool) -> None:
         """后台模式开关变更时检查 vgamepad 是否可用。"""
-        if value and not pc_button_utils.is_vgamepad_installed():
+        if value and not check_background_mode_available(self):
             self.background_mode_switch.setValue(False, emit_signal=False)
             self.ctx.game_config.background_mode = False
-            InfoBar.warning(
-                title='后台模式不可用',
-                content='未检测到 vgamepad / ViGEmBus，请先安装虚拟手柄驱动',
-                parent=self, duration=5000,
-            )
 
     def _on_hdr_enable_clicked(self) -> None:
         self.hdr_btn_enable.setEnabled(False)

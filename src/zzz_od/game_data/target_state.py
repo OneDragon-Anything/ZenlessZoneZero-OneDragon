@@ -166,6 +166,36 @@ DETECTION_TASKS: List[DetectionTask] = [
                 {"template_name": "target_state/boss_kita", "threshold": 0.85},
                 clear_on_miss=True,
             ),
+            TargetStateDef(
+                "首领-猎血清道夫",
+                TargetCheckWay.TEMPLATE_MATCH_MULTI,
+                {"template_name": "target_state/boss_scavenger", "threshold": 0.85},
+                clear_on_miss=True,
+            ),
+            TargetStateDef(
+                "首领-熔狱行赭",
+                TargetCheckWay.TEMPLATE_MATCH_MULTI,
+                {"template_name": "target_state/boss_ochre", "threshold": 0.85},
+                clear_on_miss=True,
+            ),
+            TargetStateDef(
+                "首领-焚昼余火·法厄同",
+                TargetCheckWay.TEMPLATE_MATCH_MULTI,
+                {"template_name": "target_state/boss_phaethon", "threshold": 0.85},
+                clear_on_miss=True,
+            ),
+            TargetStateDef(
+                "首领-库萨里库",
+                TargetCheckWay.TEMPLATE_MATCH_MULTI,
+                {"template_name": "target_state/boss_kusariku", "threshold": 0.85},
+                clear_on_miss=True,
+            ),
+            TargetStateDef(
+                "首领-新生之结",
+                TargetCheckWay.TEMPLATE_MATCH_MULTI,
+                {"template_name": "target_state/boss_xinsheng", "threshold": 0.85},
+                clear_on_miss=True,
+            ),
         ],
     ),
 ]

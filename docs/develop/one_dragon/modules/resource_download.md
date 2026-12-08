@@ -26,6 +26,9 @@ resource_download:
       ...
     yolo:             # OneDragon-YOLO（识别模型）
       ...
+  plugin_market:      # 插件市场索引 plugins.json 在各源上的完整文件地址
+    github: "https://.../plugins.json"
+    cnb: "https://.../plugins.json"
   models:             # 项目识别模型声明
     detector:
       label: 目标识别
@@ -40,6 +43,7 @@ resource_download:
 
 - `repos` 存 release 根路径（以 `/releases` 结尾）。附件地址由 `RepoConfig.get_resource_asset_urls(repo_key, tag, file_name)` 拼装：`tag` 非空时为 `{root}/download/{tag}/{file}`，为空时为 `{root}/latest/download/{file}`。GitHub 与 cnb 的路径结构一致（cnb 规范路径带 `/-/`，且同样支持 `latest/download`）。
 - 某个仓库缺少某个源时，候选回退会自动跳过该源。
+- `plugin_market` 存插件市场索引 `plugins.json` 在各源上的完整文件地址（不是 release 根路径），插件商店按同样的候选顺序挑选；客户端封面图按各源索引所在的目录各拼一份，跟索引走同一套候选顺序（`covers/` 与索引同级）。未配置时插件商店拉不到索引，只能用本地缓存。
 - 该段整体可选；未配置的项目回退到各构造点自带的下载地址。
 
 ## 源选择与自动模式
@@ -84,7 +88,7 @@ resource_download:
 
 ## 更新编排层
 
-`one_dragon.envs.update_service.UpdateService` 负责资源更新中高于下载器的编排逻辑，当前包括启动器版本检查、目标通道计算、更新包参数构造和事务替换。版本检查会先识别当前安装的是原始启动器还是集成启动器，判断、展示和下载始终使用同一种启动器及同一个目标版本。启动器先下载并解压到临时目录，确认目标文件存在后才备份旧版本并替换；失败会回滚，程序启动时也会恢复中断替换留下的备份。`OneDragonEnvContext.update_service` 提供统一实例。
+`one_dragon.envs.update_service.UpdateService` 负责资源更新中高于下载器的编排逻辑，当前包括启动器版本检查、目标通道计算、更新包参数构造和事务替换。版本检查会先识别当前安装的是源码启动器还是集成启动器，判断、展示和下载始终使用同一种启动器及同一个目标版本。启动器先下载并解压到临时目录，确认目标文件存在后才备份旧版本并替换；失败会回滚，程序启动时也会恢复中断替换留下的备份。`OneDragonEnvContext.update_service` 提供统一实例。
 
 `ResourceUpdateCoordinator` 由框架主窗口持有，负责启动器检查、OCR 请求、项目资源检查结果聚合、首次欢迎弹窗避让、同批次抑制和统一入队。它会直接读取 `ctx.model_config` 中的模型声明，项目不需要注册更新服务、构造队列任务或处理下载结果。代码同步状态由资源管理页自行展示，不进入资源弹窗和下载队列。
 

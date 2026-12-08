@@ -8,13 +8,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, QThread, QTimer, Signal
-from PySide6.QtWidgets import QWidget
 
 from one_dragon.base.operation.context_download_request_event import (
     ContextDownloadRequestEvent,
 )
 from one_dragon.base.web.zip_downloader import ZipDownloader
 from one_dragon.envs.update_service import LauncherType
+from one_dragon.launcher.launcher_type import detect_running_launcher_type
 from one_dragon.utils.i18_utils import gt
 from one_dragon.utils.log_utils import log
 from one_dragon_qt.services.download_queue_service import (
@@ -28,6 +28,7 @@ from one_dragon_qt.widgets.resource_download_dialog import ResourceUpdateDialog
 
 if TYPE_CHECKING:
     from one_dragon.base.operation.one_dragon_context import OneDragonContext
+    from one_dragon_qt.windows.main_app_window_base import MainAppWindowBase
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,14 +73,14 @@ class ResourceUpdateCoordinator(QObject):
         self,
         ctx: OneDragonContext,
         queue: DownloadQueueService,
-        window: QWidget,
+        window: MainAppWindowBase,
         show_queue_added_tip: Callable[[str], None],
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
         self.ctx: OneDragonContext = ctx
         self.queue: DownloadQueueService = queue
-        self.window: QWidget = window
+        self.window: MainAppWindowBase = window
         self._show_queue_added_tip: Callable[[str], None] = show_queue_added_tip
         self._resource_checks: dict[str, _ResourceCheck] = {}
         self._check_runners: dict[str, _ResourceUpdateCheckRunner] = {}
@@ -385,7 +386,7 @@ class ResourceUpdateCoordinator(QObject):
     def _build_launcher_specs(self) -> list[ResourceDownloadSpec]:
         """构造当前已安装启动器的更新下载项。"""
         update_service = self.ctx.update_service
-        launcher_type = update_service.detect_running_launcher_type() or 'launcher'
+        launcher_type = detect_running_launcher_type() or 'launcher'
         current, stable, beta = update_service.get_launcher_version_info(launcher_type)
         target = update_service.get_launcher_target_version(current, stable, beta)
         if not target or current == target:

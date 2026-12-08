@@ -3,6 +3,7 @@ from urllib.parse import urlparse
 
 from one_dragon.base.config.config_item import ConfigItem
 from one_dragon.base.config.yaml_config import YamlConfig
+from one_dragon.utils.log_utils import log
 
 
 @dataclass(frozen=True)
@@ -21,11 +22,12 @@ class RepositoryItem:
 
 @dataclass(frozen=True)
 class RepositoryBranch:
-    """YAML 中的一项代码分支。"""
+    """YAML 中的一项逻辑代码分支。"""
 
     branch_name: str
     label: str
     desc: str
+    integrated_branch: str | None
 
     @property
     def config_item(self) -> ConfigItem:
@@ -167,6 +169,7 @@ class RepoConfig(YamlConfig):
         }
         self.resource_recommend: dict[str, str] = self._load_resource_recommend()
         self.resource_repos: dict[str, dict[str, str]] = self._load_resource_repos()
+        self.plugin_market_urls: dict[str, str] = self._load_plugin_market_urls()
         self.model_resources: tuple[ModelResourceDefinition, ...] = (
             self._load_model_resources()
         )
@@ -198,15 +201,23 @@ class RepoConfig(YamlConfig):
                 raise ValueError('代码分支配置必须是分支名到对象的映射')
             label = raw_branch.get('label', '')
             desc = raw_branch.get('desc', '')
+            integrated_branch = raw_branch.get('integrated_branch')
             if not isinstance(label, str) or not label:
                 raise ValueError(f'代码分支 {branch_name} 必须配置 label')
             if not isinstance(desc, str):
                 raise ValueError(f'代码分支 {branch_name} 的 desc 必须是字符串')
+            if integrated_branch is not None and (
+                not isinstance(integrated_branch, str) or not integrated_branch
+            ):
+                raise ValueError(
+                    f'代码分支 {branch_name} 的 integrated_branch 必须是非空字符串'
+                )
             branches.append(
                 RepositoryBranch(
                     branch_name=branch_name,
                     label=label,
                     desc=desc,
+                    integrated_branch=integrated_branch,
                 )
             )
         return tuple(branches)
@@ -383,18 +394,33 @@ class RepoConfig(YamlConfig):
         for repo_key, raw_urls in raw_repos.items():
             if not isinstance(repo_key, str) or not repo_key or not isinstance(raw_urls, dict):
                 raise ValueError('resource_download.repos 必须是仓库到源 URL 的映射')
-            urls: dict[str, str] = {}
-            for source_id, url in raw_urls.items():
-                if source_id not in self._resource_sources_by_id:
-                    raise ValueError(f'资源仓库 {repo_key} 的 {source_id} 不在 sources 中')
-                if not isinstance(url, str) or not url:
-                    raise ValueError(f'资源仓库 {repo_key} 的 {source_id} 必须配置 URL')
-                parsed_url = urlparse(url)
-                if parsed_url.scheme != 'https' or not parsed_url.netloc:
-                    raise ValueError(f'资源仓库 {repo_key} 的 {source_id} 必须使用 HTTPS 链接')
-                urls[source_id] = url
-            repos[repo_key] = urls
+            repos[repo_key] = self._load_source_urls(raw_urls, f'资源仓库 {repo_key}')
         return repos
+
+    def _load_plugin_market_urls(self) -> dict[str, str]:
+        """插件市场是可选功能：这里配置写错只让市场不可用，不能拖垮整个应用启动。"""
+        raw_urls = self._get_resource_download_config().get('plugin_market', {})
+        try:
+            if not isinstance(raw_urls, dict):
+                raise ValueError('resource_download.plugin_market 必须是映射')
+            return self._load_source_urls(raw_urls, '插件市场索引')
+        except ValueError as exc:
+            log.error(f'插件市场索引配置无效，已忽略: {exc}')
+            return {}
+
+    def _load_source_urls(self, raw_urls: dict[str, object], field_name: str) -> dict[str, str]:
+        """解析「下载源 ID 到地址」的映射，校验源 ID 与 HTTPS 链接。"""
+        urls: dict[str, str] = {}
+        for source_id, url in raw_urls.items():
+            if source_id not in self._resource_sources_by_id:
+                raise ValueError(f'{field_name} 的 {source_id} 不在 sources 中')
+            if not isinstance(url, str) or not url:
+                raise ValueError(f'{field_name} 的 {source_id} 必须配置 URL')
+            parsed_url = urlparse(url)
+            if parsed_url.scheme != 'https' or not parsed_url.netloc:
+                raise ValueError(f'{field_name} 的 {source_id} 必须使用 HTTPS 链接')
+            urls[source_id] = url
+        return urls
 
     def _load_model_resources(self) -> tuple[ModelResourceDefinition, ...]:
         raw_models = self._get_resource_download_config().get('models', {})
@@ -466,8 +492,17 @@ class RepoConfig(YamlConfig):
 
     @property
     def branch_options(self) -> list[ConfigItem]:
-        """获取供代码版本下拉框使用的分支选项。"""
+        """获取供代码版本下拉框使用的逻辑分支选项。"""
         return [branch.config_item for branch in self.branches]
+
+    def resolve_branch(self, branch_name: str, integrated_launcher: bool) -> str:
+        """按启动器类型解析实际同步的物理分支。"""
+        if not integrated_launcher:
+            return branch_name
+        for branch in self.branches:
+            if branch.branch_name == branch_name and branch.integrated_branch is not None:
+                return branch.integrated_branch
+        return branch_name
 
     @property
     def repository_options(self) -> list[ConfigItem]:
@@ -582,6 +617,26 @@ class RepoConfig(YamlConfig):
             if base_url:
                 urls[source_id] = f'{base_url}/{file_name}'
         return urls
+
+    def get_driver_installer(self, driver_key: str) -> tuple[str, str, str, dict[str, str]] | None:
+        """获取驱动安装包的下载信息。
+
+        :param driver_key: resource_download.drivers 中的驱动标识
+        :return: (显示名称, 版本标签, 文件名, 源 ID 到下载地址的映射)；未配置时为 None
+        """
+        raw = self._get_resource_download_config().get('drivers', {})
+        item = raw.get(driver_key) if isinstance(raw, dict) else None
+        if not isinstance(item, dict):
+            return None
+        repo_key = str(item.get('repo', ''))
+        tag = str(item.get('tag', ''))
+        file_name = str(item.get('file', ''))
+        if not repo_key or not tag or not file_name:
+            return None
+        urls = self.get_resource_asset_urls(repo_key, tag, file_name)
+        if not urls:
+            return None
+        return str(item.get('label', driver_key)), tag, file_name, urls
 
     def get_resource_source_candidates(
         self,

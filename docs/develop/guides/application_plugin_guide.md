@@ -1,6 +1,8 @@
 # 应用开发指引
 
 > 本文档指引如何创建新应用并接入插件系统。架构细节请参考 [application_plugin_system.md](../one_dragon/modules/application_plugin_system.md)。
+>
+> AI 智能体新增 / 修改应用或插件时，配套使用 `zzz-od-dev-plugin` skill：[skills/zzz-od-dev-plugin/SKILL.md](../../../skills/zzz-od-dev-plugin/SKILL.md)。
 
 ---
 
@@ -75,7 +77,7 @@ plugins/my_plugin/
 ### const 文件
 
 ```python
-# my_plugin_const.py
+# const.py
 
 APP_ID = "my_plugin"
 APP_NAME = "我的插件"
@@ -88,7 +90,7 @@ NEED_NOTIFY = True
 
 ### 工厂类必须实现的方法
 
-`create_application` 和 `create_config` 必须由插件实现，漏掉会在界面上暴露成异常。`create_run_record` 父类已经有默认实现：`DEFAULT_GROUP = True` 时返回按当前区服刷新时间每日重置的通用记录，否则返回 `None`。只有运行周期或完成判定和这个默认不同时才需要覆盖；覆盖后如果创建失败，异常会继续抛出，不会被改成通用记录。
+`create_application` 和 `create_config` 必须由插件实现，漏掉会在界面上暴露成异常。`create_run_record` 父类已经有默认实现：`DEFAULT_GROUP = True` 时返回按当前区服刷新时间每日重置的通用记录，否则返回 `None`。运行周期或完成判定和这个默认不同时需要覆盖；`DEFAULT_GROUP = False` 的应用需要普通每日完成记录时，也要覆盖并返回基础 `AppRunRecord`；覆盖后如果创建失败，异常会继续抛出，不会被改成通用记录。
 
 ### 插件元数据与封面
 
@@ -127,24 +129,24 @@ NEED_NOTIFY = True
 - 尺寸至少 600×376，宽高比 16:10（卡片 300×188 的两倍），偏差不超过 3%。卡片按逻辑像素 300×188 布局，高分屏下会放大到物理像素，封面只给一倍大小会发虚。
 - 单张控制在 512 KiB 以内。压缩建议：WebP 用 `cwebp -q 82 原图.png -o cover.webp`，JPG 按质量 85 导出；想先比较两种格式的体积，可以用 Squoosh 这类在线工具压一份对比后选小的那个。
 - 封面是可选信息：没有 `plugin.json`、没有 `cover`、路径无效或文件不存在都不会报错，界面回退到按插件标识生成的默认封面。
-- 发布到插件商店时，构建流程把 `cover` 一并带进商店发布的 `plugins.json`（`https://onedragon-anyone.github.io/plugin-data/api/v1/plugins.json`）的同名字段，值可以是完整 URL，也可以是相对插件商店站点根目录（`https://onedragon-anyone.github.io/plugin-data/`）的路径，开头带不带 `/` 都一样，例如 `covers/my_plugin.webp`。客户端首次加载时下载并缓存到 `config/temp/plugin_covers/`，之后直接用缓存；下载失败的封面在插件商店点刷新后会重试。
+- 发布到插件商店时，构建流程把 `cover` 一并带进市场索引 `plugins.json` 的同名字段，值可以是完整 URL，也可以是相对索引所在目录的路径（`covers/` 与索引同级，见 [资源下载源与候选回退](../one_dragon/modules/resource_download.md)），例如 `covers/my_plugin.webp`（不要以 `/` 开头）。客户端首次加载时下载并缓存到 `config/temp/plugin_covers/`，之后直接用缓存；下载失败的封面在插件商店点刷新后会重试。
 - 插件商店里的每个版本都必须带 `sha256`。客户端下载后校验，没有校验值或校验不通过都不会安装。
 
 ### 工厂类
 
 ```python
-# my_plugin_factory.py
+# factory.py
 
 from one_dragon.base.operation.application.application_factory import ApplicationFactory
 from zzz_od.context.zzz_context import ZContext
 
-from . import my_plugin_const
+from . import const
 from .my_plugin import MyPlugin
 
 
 class MyPluginFactory(ApplicationFactory):
     def __init__(self, ctx: ZContext):
-        super().__init__(my_plugin_const)
+        super().__init__(const)
         self.ctx = ctx
 
     def create_application(self, instance_idx, group_id):
@@ -177,7 +179,7 @@ import json
 
 class MyPluginFactory(ApplicationFactory):
     def __init__(self, ctx: ZContext) -> None:
-        super().__init__(my_plugin_const)
+        super().__init__(const)
         self.ctx = ctx
 
     def load_routes(self) -> list[dict]:
@@ -198,9 +200,9 @@ class MyPluginFactory(ApplicationFactory):
 | --- | --- |
 | [`plugin-template`](https://github.com/OneDragon-Anyone/plugin-template)（插件模板仓） | 作者用它创建插件仓库。自带校验、打包脚本和发版工作流，推送 tag 自动发布 `<插件ID>.zip` |
 | [`plugin-data`](https://github.com/OneDragon-Anyone/plugin-data)（数据仓） | 存放收录配置：每个已收录插件一个 `market/plugins/<id>.json`（仓库地址、标签、状态、审核记录）和 `market/policy.json`（限制与保留 ID） |
-| [`plugin-market`](https://github.com/OneDragon-Anyone/plugin-market)（市场代码仓） | 构建脚本、提交机器人和商店网页，产出 `https://onedragon-anyone.github.io/plugin-data/api/v1/plugins.json`，客户端从这里读取插件列表 |
+| [`plugin-market`](https://github.com/OneDragon-Anyone/plugin-market)（市场代码仓） | 构建脚本、提交机器人和商店网页，产出 `https://zzz-plugin-data.onedragon-anyone.top/api/v1/plugins.json`，客户端从这里读取插件列表 |
 
-插件源码、Release 和更新都留在作者自己的仓库。作者只在首次上架时提交一次，之后每次发新 Release，商店定时任务（目前每小时一次）会自动抓取、校验并更新索引。
+插件源码、Release 和更新都留在作者自己的仓库。作者只在首次上架时提交一次，之后每次发新 Release，商店会在几分钟内自动抓取、校验并更新索引。
 
 ### 作者仓库的结构
 
@@ -392,7 +394,7 @@ repository/
 插件可在 const 中声明 `KEY_SIM_DIR`（相对插件目录的键鼠脚本目录名），脚本目录随插件一起分发、跟随插件更新：
 
 ```python
-# my_plugin_const.py
+# const.py
 KEY_SIM_DIR = 'scripts'   # 可选：插件附带键鼠脚本的目录名（相对插件目录）
 ```
 
@@ -451,11 +453,27 @@ ctx.refresh_application_registration()
 - `DEFAULT_GROUP=True`：父工厂创建基础 `AppRunRecord`，使用工厂的 `APP_ID`、请求的账号实例和当前区服的 `game_refresh_hour_offset`。记录按游戏日重置，一条龙据此跳过当天已经成功的应用。
 - `DEFAULT_GROUP=False`：默认没有运行记录，返回 `None`，不会因此抛出错误。
 
-只有需要每周或其他周期重置、记录业务进度，或自定义完成判定时，才覆盖 `create_run_record()`。覆盖方法本身抛出的创建错误仍会正常暴露。
+需要每周或其他周期重置、记录业务进度、自定义完成判定，或 `DEFAULT_GROUP=False` 的应用需要普通每日完成记录（返回基础 `AppRunRecord`）时，才覆盖 `create_run_record()`。覆盖方法本身抛出的创建错误仍会正常暴露。
 
 手动运行和一条龙共享同一账号、同一应用的运行记录。手动入口不根据完成状态跳过执行，但手动成功后，一条龙会根据共享记录跳过当天已完成的应用。需要不同完成判断时提供自定义运行记录，不按运行入口另建一套每日状态。
 
 应用组执行器本身没有注册工厂，构造时通过 `use_factory_run_record=False` 显式关闭获取工厂记录；普通应用不根据 ID 前缀判断是否需要记录。
+
+---
+
+## 开发版插件（plugins/.dev）
+
+本地开发插件时，把插件放进 `plugins/.dev/<APP_ID>/`（也支持仓库布局 `plugins/.dev/<仓库>/<APP_ID>/`，可直接 `git clone` 到这里），不要覆盖商店安装的 `plugins/<APP_ID>/`。
+
+- 开发版与商店版是**同一个插件**：同 `APP_ID`、同包名，配置、运行记录、`plugin_data` 共用。
+- 两份并存时只加载一份，在插件管理页点进插件详情，用顶部的「商店版 / 开发版」分段控件选择。默认加载商店版。
+- 只有开发版时照常加载，没有切换控件。
+- 开发版的**插件目录**（直接放 `factory.py`、`const.py` 的那层）名字必须等于 `APP_ID`，否则加载失败；仓库布局下仓库目录名不限。仓库根本身就是插件时按扁平布局识别，clone 出来的文件夹名要等于 `APP_ID`。商店版只有仓库布局要求插件目录名等于 `APP_ID`，扁平布局不要求。
+- 开发版加载失败不会自动回退到商店版，失败卡片会标明是「开发版加载失败」还是「商店版加载失败」。
+- 商店的订阅、更新、卸载只作用于 `plugins/<APP_ID>/` 的商店版，不会碰 `plugins/.dev`。
+- 商店装的插件如果是仓库布局（`plugins/<仓库>/<APP_ID>/`），更新时**原地覆盖这个目录**，不会在 `plugins/` 下另建一份平铺副本；旧版本改名为同级隐藏备份 `.<APP_ID>.backup-<uuid>`，位于 git 仓库内时保留，仓库根的 `.git` 与其他文件不动。开发中的仓库请放 `plugins/.dev/`，不要放在商店版目录里。
+- 切换在没有任务运行时立即生效，有任务运行时推迟到任务结束。
+- 插件之间互相 `import` 另一个插件时，导入到的是当前生效的那一份。
 
 ---
 

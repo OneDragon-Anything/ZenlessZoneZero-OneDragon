@@ -1,0 +1,10 @@
+# 卡芙卡强化特殊技「狩猎序曲」：消耗能量，攒「即兴宣奏」，狩猎序曲内可连按特殊攻击
+operations:
+  - op_name: "设置状态"
+    state: "自定义-动作不打断"
+    seconds: 1
+  - op_name: "按键-特殊攻击"
+    post_delay: 0.1
+    repeat: 6
+  - op_name: "等待秒数"
+    seconds: 0.7
