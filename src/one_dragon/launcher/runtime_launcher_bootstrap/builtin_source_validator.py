@@ -3,14 +3,14 @@ import json
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from one_dragon.launcher.runtime_launcher_bootstrap.builtin_manifest import (
-    MANIFEST_SCHEMA_VERSION,
-)
 from one_dragon.launcher.runtime_launcher_bootstrap.profile import (
     RuntimeLauncherProfile,
 )
 from one_dragon.launcher.runtime_launcher_bootstrap.runtime_identity import (
     get_runtime_id,
+)
+from one_dragon.launcher.runtime_launcher_bootstrap.runtime_layout import (
+    BUILTIN_MANIFEST_SCHEMA_VERSION,
 )
 
 
@@ -53,7 +53,7 @@ class BuiltinSourceValidator:
         """校验清单格式、版本和运行时标识。"""
         if not isinstance(manifest, dict):
             raise ValueError('内置源码清单格式错误')
-        if manifest.get('schema_version') != MANIFEST_SCHEMA_VERSION:
+        if manifest.get('schema_version') != BUILTIN_MANIFEST_SCHEMA_VERSION:
             raise ValueError('内置源码清单版本不受支持')
         if manifest.get('release_version') != self.version:
             raise ValueError(
@@ -109,7 +109,11 @@ class BuiltinSourceValidator:
         relative_path = self._validate_manifest_path(item.get('path'))
         expected_size = item.get('size')
         expected_hash = item.get('sha256')
-        if not isinstance(expected_size, int) or expected_size < 0:
+        if (
+            isinstance(expected_size, bool)
+            or not isinstance(expected_size, int)
+            or expected_size < 0
+        ):
             raise ValueError(f'内置源码文件大小无效: {relative_path}')
         if not isinstance(expected_hash, str) or len(expected_hash) != 64:
             raise ValueError(f'内置源码文件摘要无效: {relative_path}')

@@ -50,6 +50,9 @@ BUILTIN_SOURCE_SUBDIR = 'src'
 BUILTIN_MANIFEST = 'manifest.json'
 """内置源码快照的完整性清单。"""
 
+BUILTIN_MANIFEST_SCHEMA_VERSION = 1
+"""内置源码清单格式版本。"""
+
 LOG_DIR = '.log'
 STARTUP_ERROR_LOG = 'runtime_launcher_startup_error.log'
 """ready 前启动失败时写入的错误记录，位于 LOG_DIR 下。"""

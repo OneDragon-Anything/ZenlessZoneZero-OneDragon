@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import shutil
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -99,6 +100,7 @@ class RecoveryRepairService:
         self._state_lock = threading.Lock()
         self._target: str = ''
         self._tag: str = ''
+        self._progress: float = 0.0
 
     def set_event_callback(self, callback: RecoveryEventCallback | None) -> None:
         """设置状态回调。"""
@@ -118,6 +120,7 @@ class RecoveryRepairService:
                 return False
             self._target = target
             self._tag = ''
+            self._progress = 0.0
             self._cancel_event.clear()
             self._commit_started = False
             self._force_decision = None
@@ -145,12 +148,14 @@ class RecoveryRepairService:
         if not can_cancel:
             self._emit(RecoveryRepairEvent(
                 RecoveryRepairStage.COMMITTING,
+                progress=self._progress,
                 tag=self._tag,
                 message=gt('正在完成代码与启动器替换，当前阶段不能取消'),
             ))
             return
         self._emit(RecoveryRepairEvent(
             RecoveryRepairStage.CANCELLING,
+            progress=self._progress,
             tag=self._tag,
             message=gt('正在取消'),
         ))
@@ -169,10 +174,7 @@ class RecoveryRepairService:
         """按选版本、下载校验、检出代码、替换启动器的顺序执行重装。"""
         try:
             initial_snapshot = self._get_workspace_snapshot()
-            approved = self._ensure_workspace_confirmation(initial_snapshot)
-            if approved is None:
-                self._emit_cancelled()
-                return
+            self._ensure_workspace_confirmation(initial_snapshot)
 
             self._tag, urls = self._select_repair_target()
             staging_dir = self._download_and_validate_launcher(urls)
@@ -217,6 +219,8 @@ class RecoveryRepairService:
         staging_dir = self.ctx.update_service.get_launcher_staging_dir(
             'runtime', self._tag,
         )
+        # 清理上次取消或失败残留的暂存文件，避免旧文件混入新 .runtime
+        shutil.rmtree(staging_dir, ignore_errors=True)
         param = self.ctx.update_service.get_launcher_download_param(
             'runtime',
             self._tag,
@@ -268,8 +272,7 @@ class RecoveryRepairService:
             self._check_cancelled()
             current_snapshot = self._get_workspace_snapshot()
             if current_snapshot != confirmed_snapshot:
-                if self._ensure_workspace_confirmation(current_snapshot) is None:
-                    raise _RecoveryCancelled
+                self._ensure_workspace_confirmation(current_snapshot)
                 confirmed_snapshot = current_snapshot
                 continue
             with self._state_lock:
@@ -282,7 +285,9 @@ class RecoveryRepairService:
                 tag=self._tag,
                 message=gt('正在切换代码版本并替换启动器，请勿关闭'),
             ))
-            return bool(current_snapshot)
+            # HEAD 未出生（如 WithRuntime.zip 尚未完成首次同步）时，目录已有预置源码，
+            # 必须以强制检出覆盖，避免 SAFE 策略把预置文件当成冲突拒绝检出。
+            return bool(current_snapshot) or self.ctx.git_service.get_head_commit_id() is None
 
     def _checkout_selected_commit(self, commit_id: str, force: bool) -> None:
         """检出选定版本；进入此步后不再响应取消。"""
@@ -439,15 +444,16 @@ class RecoveryRepairService:
     def _ensure_workspace_confirmation(
         self,
         snapshot: WorkingDirectorySnapshot,
-    ) -> bool | None:
-        """确认是否覆盖未提交改动；取消时返回 None。"""
+    ) -> None:
+        """工作区有未提交改动时等待用户确认；拒绝或取消时抛出 _RecoveryCancelled。"""
         if not snapshot:
-            return False
+            return
         with self._state_lock:
             self._force_decision = None
             self._force_decision_event.clear()
         self._emit(RecoveryRepairEvent(
             RecoveryRepairStage.WAITING_FORCE_CONFIRM,
+            progress=self._progress,
             tag=self._tag,
             message=gt('代码工作区有未提交改动，等待确认'),
         ))
@@ -456,7 +462,8 @@ class RecoveryRepairService:
                 raise _RecoveryCancelled
         with self._state_lock:
             approved = self._force_decision
-        return True if approved else None
+        if not approved:
+            raise _RecoveryCancelled
 
     def _check_cancelled(self) -> None:
         """已请求取消时中断当前步骤。"""
@@ -498,6 +505,8 @@ class RecoveryRepairService:
 
     def _emit(self, event: RecoveryRepairEvent) -> None:
         """把状态事件交给外部回调。"""
+        if event.progress > 0:
+            self._progress = event.progress
         callback = self._event_callback
         if callback is not None:
             callback(event)

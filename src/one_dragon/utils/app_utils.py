@@ -5,7 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from one_dragon.launcher.runtime_launcher_bootstrap.runtime_layout import LAUNCHER_EXE
+from one_dragon.launcher.runtime_launcher_bootstrap import runtime_layout
 from one_dragon.utils import os_utils
 
 ANSI_ESCAPE_PATTERN = re.compile(r'\x1b\[[0-?]*[ -/]*[@-~]')
@@ -16,10 +16,16 @@ def start_one_dragon(restart: bool) -> None:
     if getattr(sys, 'frozen', False):
         launcher_path = Path(sys.executable)
     else:
-        launcher_path = Path(os_utils.get_work_dir()) / LAUNCHER_EXE
+        launcher_path = Path(os_utils.get_work_dir()) / runtime_layout.LAUNCHER_EXE
     env = os.environ.copy()
-    # 重启进程必须重新初始化 PyInstaller，不能复用即将退出的父进程环境。
+    # 重启进程必须重新初始化 PyInstaller，并清除旧进程的源码模式，避免回退旧版启动器时继承恢复模式。
     env['PYINSTALLER_RESET_ENVIRONMENT'] = '1'
+    for key in (
+        runtime_layout.SOURCE_ROOT_ENV,
+        runtime_layout.RUNTIME_MODE_ENV,
+        runtime_layout.SOURCE_SYNC_FAILURE_ENV,
+    ):
+        env.pop(key, None)
     subprocess.Popen(
         [str(launcher_path)],
         cwd=os_utils.get_work_dir(),
@@ -71,7 +77,7 @@ def get_launcher_version() -> str:
     if getattr(sys, 'frozen', False):
         launcher_path = Path(sys.executable)
     else:
-        launcher_path = Path(os_utils.get_work_dir()) / LAUNCHER_EXE
+        launcher_path = Path(os_utils.get_work_dir()) / runtime_layout.LAUNCHER_EXE
     return get_exe_version(str(launcher_path))
 
 

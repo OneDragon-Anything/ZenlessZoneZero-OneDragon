@@ -76,6 +76,7 @@ class MainAppWindowBase(AppWindowBase):
         # AppWindowBase.__init__ 内部会 show()，showEvent 用到的属性必须在此之前初始化
         self._source_sync_notice_checked: bool = False  # 本次启动是否已检查同步失败提示
         self._start_recovery_on_close: bool = False  # 窗口关闭后是否拉起恢复模式
+        self._window_closed: bool = False  # 窗口关闭后直接拒绝后续下载确认，防止阻塞退出
 
         AppWindowBase.__init__(
             self,
@@ -239,8 +240,11 @@ class MainAppWindowBase(AppWindowBase):
         self.resource_update_coordinator.on_welcome_dialog_closed()
 
     def _emit_download_request(self, event: ContextEventItem) -> None:
-        """将下载确认请求通过信号传递到主线程。"""
+        """将下载确认请求通过信号传递到主线程；窗口已关闭时立即拒绝，避免阻塞初始化线程。"""
         if isinstance(event.data, ContextDownloadRequestEvent):
+            if self._window_closed:
+                event.data.respond(confirmed=False, remember=False)
+                return
             self.context_download_request_signal.emit(event.data)
 
     def _emit_app_setting_refresh(self, event: ContextEventItem) -> None:
@@ -295,9 +299,15 @@ class MainAppWindowBase(AppWindowBase):
         self.close()
 
     def _accept_close(self, event: QCloseEvent) -> None:
-        """完成窗口关闭；关闭确实被接受时再拉起恢复模式。"""
+        """完成窗口关闭；关闭确实被接受时先解除挂起的下载确认，再按需拉起恢复模式。"""
         super().closeEvent(event)
-        if event.isAccepted() and self._start_recovery_on_close:
+        if not event.isAccepted():
+            return
+        self._window_closed = True
+        coordinator = getattr(self, 'resource_update_coordinator', None)
+        if coordinator is not None:
+            coordinator.close()
+        if self._start_recovery_on_close:
             self._start_recovery_on_close = False
             runtime_source.start_recovery_mode()
 

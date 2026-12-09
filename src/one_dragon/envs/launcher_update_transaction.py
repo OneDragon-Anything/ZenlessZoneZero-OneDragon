@@ -297,12 +297,6 @@ class LauncherUpdateTransaction:
         runtime_backup_path = work_dir / RUNTIME_DIR_BACKUP
 
         if backup:
-            # 未知旧备份不能被本次事务覆盖，否则失败时无法判断回滚来源。
-            if backup_path.exists() or (
-                launcher_type == 'runtime' and runtime_backup_path.exists()
-            ):
-                raise RuntimeError(gt('发现未确认的旧启动器备份，请先处理后重试'))
-
             exe_backed_up = False
             try:
                 if exe_path.exists():
@@ -348,6 +342,21 @@ class LauncherUpdateTransaction:
         if rollback_errors:
             raise RuntimeError(gt('启动器回滚未完成')) from rollback_errors[0]
 
+    @staticmethod
+    def _remove_with_retry(path: Path, is_dir: bool) -> None:
+        """删除备份文件或目录；重启后旧进程可能仍在释放句柄，遇占用短重试。"""
+        for attempt in range(5):
+            try:
+                if is_dir:
+                    shutil.rmtree(path)
+                else:
+                    path.unlink()
+                return
+            except PermissionError:
+                if attempt == 4:
+                    raise
+                time.sleep(0.3)
+
     def _cleanup_backup(self, launcher_type: LauncherType) -> None:
         """删除启动器备份文件和集成启动器的运行时备份目录。"""
         work_dir = Path(os_utils.get_work_dir())
@@ -356,7 +365,7 @@ class LauncherUpdateTransaction:
         backup_path = work_dir / backup_name
         if backup_path.exists():
             try:
-                backup_path.unlink()
+                self._remove_with_retry(backup_path, is_dir=False)
                 log.info(f'删除备份文件: {backup_name}')
             except Exception as error:
                 cleanup_errors.append(error)
@@ -366,7 +375,7 @@ class LauncherUpdateTransaction:
             runtime_backup_path = work_dir / RUNTIME_DIR_BACKUP
             if runtime_backup_path.exists():
                 try:
-                    shutil.rmtree(runtime_backup_path)
+                    self._remove_with_retry(runtime_backup_path, is_dir=True)
                     log.info(f'删除备份目录: {RUNTIME_DIR_BACKUP}')
                 except Exception as error:
                     cleanup_errors.append(error)

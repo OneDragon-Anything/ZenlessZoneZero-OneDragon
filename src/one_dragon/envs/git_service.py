@@ -636,6 +636,14 @@ class GitService:
         settings.search_path[ConfigLevel.XDG] = ''          # XDG 配置 (%USERPROFILE%\.config\git\config)
         settings.owner_validation = False                   # 禁用仓库所有权验证
 
+    def _discover_git_dir(self) -> str | None:
+        """仅在 repo_dir 本身查找 Git 目录，禁止向父目录越界发现。"""
+        resolved = Path(self.repo_dir).resolve()
+        # 将父目录设为 ceiling_dirs，使 libgit2 只检查 resolved 本身（含普通仓库与 linked worktree），
+        # 不会在安装目录尚无 .git 时把外层 Git 仓库误识别并覆写。
+        ceiling = str(resolved.parent) if resolved.parent != resolved else ''
+        return discover_repository(str(resolved), False, ceiling)
+
     def _open_repo(self, refresh: bool = False) -> Repository:
         """打开仓库（带缓存）"""
         if refresh:
@@ -643,7 +651,7 @@ class GitService:
 
         if self._repo is None:
             # 检查是否是有效的 git 仓库
-            git_dir = discover_repository(self.repo_dir)
+            git_dir = self._discover_git_dir()
             if not git_dir:
                 raise ValueError(f'目录 {self.repo_dir} 不是有效的 Git 仓库')
             try:
@@ -1174,7 +1182,7 @@ class GitService:
 
         opened_repo: Repository | None = None
         try:
-            discovered_git_dir = discover_repository(self.repo_dir)
+            discovered_git_dir = self._discover_git_dir()
             if not discovered_git_dir:
                 log.error(f'目录 {self.repo_dir} 不是有效的 Git 仓库，无法备份')
                 return GitSyncStatus.LOCAL_UPDATE_FAILED, failure_message
@@ -1726,7 +1734,7 @@ class GitService:
 
     def check_repo_exists(self) -> bool:
         """检查本地仓库是否存在。"""
-        return discover_repository(self.repo_dir) is not None
+        return self._discover_git_dir() is not None
 
     def get_uncommitted_changes_snapshot(
         self,
@@ -1749,7 +1757,10 @@ class GitService:
                     index_oid = ''
 
                 file_path = work_dir / relative_path
-                file_mode = file_path.lstat().st_mode if file_path.exists() else 0
+                try:
+                    file_mode = file_path.lstat().st_mode
+                except OSError:
+                    file_mode = 0
                 if file_path.is_symlink():
                     content_digest = hashlib.sha256(
                         os.readlink(file_path).encode('utf-8')

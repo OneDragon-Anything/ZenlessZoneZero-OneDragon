@@ -52,15 +52,23 @@ class RecoveryWindow(PhosFluentWindowBase):
         )
         self.recovery_adapter.event_received.connect(self._on_adapter_event)
 
-        self.setTitleBar(PhosTitleBar(self))
+        # 恢复窗口无左侧导航栏，标题栏从 x=0 起始，恢复 SplitTitleBar 默认的 12px 左侧留白
+        self.setTitleBar(PhosTitleBar(self, left_spacing=12))
         self.titleBar.setObjectName('TitleBar')
         self.titleBar.setProperty('homeMode', False)
         self.titleBar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         OdQtStyleSheet.TITLE_BAR.apply(self.titleBar)
         self.titleBar.issue_url = f'{ctx.project_config.github_homepage}/issues'
+        self.titleBar.downloadQueueButton.hide()
         self.titleBar.setLauncherVersion(launcher_version)
         self.setWindowTitle(f'{application_name} {gt("恢复模式")} {launcher_version}')
-        self.setWindowIcon(QIcon(os_utils.get_resource_path('assets', 'ui', 'logo.ico')))
+        self.setWindowIcon(
+            QIcon(
+                os_utils.get_resource_path(
+                    'assets', 'ui', 'logo.ico', prefer_bundled=True
+                )
+            )
+        )
         self.resize(1000, 760)
 
         self.content_layout: QVBoxLayout = QVBoxLayout(self)

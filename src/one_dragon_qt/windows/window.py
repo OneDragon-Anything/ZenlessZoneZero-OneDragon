@@ -99,17 +99,17 @@ class PhosTitleBar(SplitTitleBar):
     download_queue_requested = Signal()
     developer_mode_requested = Signal()
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, left_spacing: int = 0):
         # 跳过 SplitTitleBar.__init__，直接调用 TitleBar.__init__
         super(SplitTitleBar, self).__init__(parent)
 
         # 设置标题栏的固定高度
         self.setFixedHeight(32)
 
-        # 窗口图标
+        # 窗口图标；主窗口在 resizeEvent 里已向右偏移避开导航栏（默认 0），无导航栏窗口按需传正值留白
         self.iconLabel = QLabel(self)
         self.iconLabel.setFixedSize(18, 18)
-        self.hBoxLayout.insertSpacing(0, 0)
+        self.hBoxLayout.insertSpacing(0, left_spacing)
         self.hBoxLayout.insertWidget(
             1, self.iconLabel, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom
         )

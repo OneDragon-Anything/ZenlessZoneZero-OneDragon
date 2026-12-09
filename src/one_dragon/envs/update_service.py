@@ -255,7 +255,7 @@ class UpdateService:
         shutil.rmtree(staging_dir, ignore_errors=True)
 
     def restore_interrupted_launcher_update(self) -> None:
-        """处理上次没有完成的启动器替换事务；只处理有事务标记的备份。"""
+        """处理上次没有完成的启动器替换事务，并清理现有启动器完整时的遗留备份。"""
         self._launcher_transaction.restore_interrupted()
 
     @staticmethod

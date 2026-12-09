@@ -56,8 +56,18 @@ def get_source_sync_failure() -> SourceSyncFailure | None:
 def start_recovery_mode() -> None:
     """以恢复模式重新拉起当前集成启动器，方式与启动内核拉起恢复进程一致。"""
     executable = Path(sys.executable)
+    env = os.environ.copy()
+    # 独立拉起自身时必须重置 PyInstaller 环境并清除本次启动的源码状态。
+    env['PYINSTALLER_RESET_ENVIRONMENT'] = '1'
+    for key in (
+        runtime_layout.SOURCE_ROOT_ENV,
+        runtime_layout.RUNTIME_MODE_ENV,
+        runtime_layout.SOURCE_SYNC_FAILURE_ENV,
+    ):
+        env.pop(key, None)
     subprocess.Popen(
         [str(executable), runtime_layout.RECOVERY_ARGUMENT],
         cwd=executable.parent,
+        env=env,
         close_fds=True,
     )

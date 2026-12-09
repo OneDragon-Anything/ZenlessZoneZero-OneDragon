@@ -294,34 +294,62 @@ class RuntimeLauncherSupervisor:
         os.environ[runtime_layout.RUNTIME_MODE_ENV] = mode
 
     @staticmethod
+    def _is_module_under_root(module: ModuleType | None, resolved_root: Path) -> bool:
+        """判断模块或命名空间包是否来自指定源码根。"""
+        if module is None:
+            return False
+        candidates: list[str] = []
+        module_file = getattr(module, '__file__', None)
+        if module_file is not None:
+            candidates.append(module_file)
+        else:
+            module_path = getattr(module, '__path__', None)
+            if module_path is not None:
+                candidates.extend(module_path)
+        for candidate in candidates:
+            try:
+                if Path(candidate).resolve().is_relative_to(resolved_root):
+                    return True
+            except (OSError, RuntimeError, ValueError):
+                continue
+        return False
+
+    @classmethod
     def _clear_source_modules(
+        cls,
         pre_modules: set[str],
         source_root: Path,
     ) -> None:
-        """源码更新后清除本轮从外部源码加载的模块。"""
+        """源码更新后清除本轮从外部源码加载的模块及父包上的旧引用。"""
         resolved_root = source_root.resolve()
-        for name in set(sys.modules) - pre_modules:
-            module: ModuleType | None = sys.modules.get(name)
-            module_file = getattr(module, '__file__', None)
-            if module_file is None:
+        for name in sorted(set(sys.modules) - pre_modules, reverse=True):
+            module = sys.modules.get(name)
+            if not cls._is_module_under_root(module, resolved_root):
                 continue
-            try:
-                is_source_module = Path(module_file).resolve().is_relative_to(
-                    resolved_root
-                )
-            except (OSError, RuntimeError, ValueError):
-                is_source_module = False
-            if is_source_module:
-                del sys.modules[name]
+            del sys.modules[name]
+            parent_name, sep, attr = name.rpartition('.')
+            if sep:
+                parent = sys.modules.get(parent_name)
+                if parent is not None and getattr(parent, attr, None) is module:
+                    delattr(parent, attr)
 
     def _start_recovery_process(self, error_info: str) -> int:
         """把启动失败原因写入日志供排查，并拉起恢复模式进程。"""
         try:
             self.paths.failure_log.parent.mkdir(parents=True, exist_ok=True)
             self.paths.failure_log.write_text(error_info, encoding='utf-8')
+            env = os.environ.copy()
+            env['PYINSTALLER_RESET_ENVIRONMENT'] = '1'
+            for key in (
+                runtime_layout.SOURCE_ROOT_ENV,
+                runtime_layout.RUNTIME_MODE_ENV,
+                runtime_layout.SOURCE_SYNC_FAILURE_ENV,
+            ):
+                env.pop(key, None)
             subprocess.Popen(
                 [sys.executable, runtime_layout.RECOVERY_ARGUMENT],
                 cwd=self.paths.install_root,
+                env=env,
                 close_fds=True,
             )
         except Exception:

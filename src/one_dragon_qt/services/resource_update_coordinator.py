@@ -94,6 +94,7 @@ class ResourceUpdateCoordinator(QObject):
         self._last_check_time: float = 0
         self._check_interval: float = 300
         self._checks_started: bool = False
+        self._closed: bool = False
 
         self._register_check(
             _ResourceCheck(
@@ -152,11 +153,24 @@ class ResourceUpdateCoordinator(QObject):
             self.check_updates(force=True)
         self._schedule_update_dialog()
 
+    def close(self) -> None:
+        """窗口关闭时取消挂起的下载确认，避免初始化线程阻塞退出。"""
+        self._closed = True
+        if self._pending_ocr_request is not None:
+            self._respond_ocr_request(
+                self._pending_ocr_request,
+                confirmed=False,
+                remember=False,
+            )
+
     def add_context_download_request(
         self,
         event: ContextDownloadRequestEvent,
     ) -> None:
         """把 OCR 初始化下载请求并入当前资源更新批次。"""
+        if self._closed:
+            event.respond(confirmed=False, remember=False)
+            return
         if self._pending_ocr_request is not None:
             self._pending_ocr_request.respond(confirmed=False)
         self._pending_ocr_request = event
@@ -176,7 +190,8 @@ class ResourceUpdateCoordinator(QObject):
         """等待检查和欢迎弹窗结束后，聚合展示全部可下载项。"""
         has_pending_update = any(self._pending_updates.values())
         if (
-            not self._welcome_dialog_closed
+            self._closed
+            or not self._welcome_dialog_closed
             or not self._checks_started
             or not all(self._checks_complete.values())
             or not (has_pending_update or self._pending_ocr_request is not None)
@@ -191,7 +206,7 @@ class ResourceUpdateCoordinator(QObject):
     def _show_update_dialog(self) -> None:
         """展示聚合资源列表，确认后加入统一下载队列。"""
         self._update_dialog_scheduled = False
-        if self._update_dialog_open:
+        if self._closed or self._update_dialog_open:
             return
         self._update_dialog_open = True
         included_ocr_request = self._pending_ocr_request

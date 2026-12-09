@@ -5,8 +5,8 @@ from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 from qfluentwidgets import (
     BodyLabel,
-    Dialog,
     HyperlinkButton,
+    MessageBox,
     MessageBoxBase,
     PrimaryPushButton,
     ProgressRing,
@@ -45,6 +45,7 @@ class RecoveryRepairInterface(QWidget):
         self.ctx: OneDragonEnvContext = ctx
         self.recovery_adapter: RecoveryRepairQtAdapter = adapter
         self.recovery_settings_dialog: MessageBoxBase | None = None
+        self._force_confirm_dialog: MessageBox | None = None
         self._channel_selectable: bool = False
         self._channel_versions_requested: bool = False
         self._running: bool = False
@@ -71,7 +72,11 @@ class RecoveryRepairInterface(QWidget):
         self.logo_label = QLabel(logo_widget)
         target_size = QSize(160, 160)
         logo_pixmap = scale_pixmap_for_high_dpi(
-            QPixmap(os_utils.get_resource_path('assets', 'ui', 'logo.ico')),
+            QPixmap(
+                os_utils.get_resource_path(
+                    'assets', 'ui', 'logo.ico', prefer_bundled=True
+                )
+            ),
             target_size,
             self.devicePixelRatio(),
         )
@@ -211,7 +216,9 @@ class RecoveryRepairInterface(QWidget):
         if not channel:
             self._set_status(gt('请选择版本通道'))
             return
-        channel_name = gt('测试版') if channel == 'beta' else gt('正式版')
+        channel_name = (
+            gt('测试版') if channel == RecoveryRepairChannel.BETA.value else gt('正式版')
+        )
         self._set_running(True)
         self._set_status(f'{gt("准备重装")} {channel_name}')
         if not self.recovery_adapter.start(channel):
@@ -271,25 +278,36 @@ class RecoveryRepairInterface(QWidget):
             self._show_force_confirmation()
         elif event.stage == RecoveryRepairStage.COMMITTING:
             self.cancel_button.setEnabled(False)
+        elif event.stage == RecoveryRepairStage.SUCCEEDED:
+            self.cancel_button.hide()
         elif event.stage in (
-            RecoveryRepairStage.SUCCEEDED,
             RecoveryRepairStage.FAILED,
             RecoveryRepairStage.CANCELLED,
         ):
+            if self._force_confirm_dialog is not None:
+                self._force_confirm_dialog.reject()
             self._set_running(False)
             if event.error:
                 self._set_status(event.error)
 
     def _show_force_confirmation(self) -> None:
         """询问是否覆盖工作区里未提交的改动。"""
-        dialog = Dialog(
+        if not self._running or not self.recovery_adapter.is_active():
+            return
+        dialog = MessageBox(
             gt('确认强制更新'),
             gt('当前代码工作区有未提交改动，继续后这些改动可能被覆盖。是否继续？'),
-            self,
+            self.window(),
         )
         dialog.yesButton.setText(gt('继续更新'))
         dialog.cancelButton.setText(gt('取消'))
-        self.recovery_adapter.respond_force_confirmation(bool(dialog.exec()))
+        self._force_confirm_dialog = dialog
+        try:
+            approved = bool(dialog.exec())
+        finally:
+            if self._force_confirm_dialog is dialog:
+                self._force_confirm_dialog = None
+        self.recovery_adapter.respond_force_confirmation(approved)
 
     def _on_channel_versions_loaded(self, versions: RecoveryChannelVersions) -> None:
         """按查询到的版本刷新下拉框；没有可用测试版时保持隐藏，固定重装正式版。"""

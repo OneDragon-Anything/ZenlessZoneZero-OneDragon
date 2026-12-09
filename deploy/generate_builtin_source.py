@@ -15,9 +15,6 @@ if str(_SRC_ROOT) not in sys.path:
 from one_dragon.launcher.runtime_launcher_bootstrap.build import (
     load_runtime_launcher_build,
 )
-from one_dragon.launcher.runtime_launcher_bootstrap.builtin_manifest import (
-    MANIFEST_SCHEMA_VERSION,
-)
 from one_dragon.launcher.runtime_launcher_bootstrap.profile import (
     RuntimeLauncherProfile,
 )
@@ -26,6 +23,7 @@ from one_dragon.launcher.runtime_launcher_bootstrap.runtime_identity import (
 )
 from one_dragon.launcher.runtime_launcher_bootstrap.runtime_layout import (
     BUILTIN_MANIFEST,
+    BUILTIN_MANIFEST_SCHEMA_VERSION,
     BUILTIN_SOURCE_SUBDIR,
 )
 from one_dragon.version import __version__
@@ -78,7 +76,7 @@ def _build_manifest(
         )
 
     return {
-        'schema_version': MANIFEST_SCHEMA_VERSION,
+        'schema_version': BUILTIN_MANIFEST_SCHEMA_VERSION,
         'release_version': release_version,
         'runtime_id': get_runtime_id(),
         'required_files': list(required_files),
