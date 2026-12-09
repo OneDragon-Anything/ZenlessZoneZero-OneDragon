@@ -657,29 +657,28 @@ class OneDragonContext(ContextEventBus, OneDragonEnvContext):
         :param note: 资源说明
         :return: 是否继续下载
         """
-        if self.is_shutdown:
-            return False
-        if self.env_config.resource_download_no_confirm:
-            return True
-        if not self.has_event_listener(ContextDownloadRequestEvent.EVENT_ID):
-            # 无界面场景 按候选源顺序自动下载
+        if not self.is_shutdown and (
+            self.env_config.resource_download_no_confirm
+            or not self.has_event_listener(ContextDownloadRequestEvent.EVENT_ID)
+        ):
+            # 已免确认或无界面场景 按候选源顺序自动下载
             return True
 
         request = ContextDownloadRequestEvent(title=title, note=note)
         self._pending_download_request = request
+        confirmed = False
         try:
             if not self.is_shutdown:
                 self.dispatch_event(ContextDownloadRequestEvent.EVENT_ID, request)
                 if not request.wait(timeout=300):
                     log.warning('资源下载确认超时，已取消本次下载')
-                    return False
-            if self.is_shutdown or not request.confirmed:
-                return False
-            if request.remember:
-                self.env_config.resource_download_no_confirm = True
-            return True
+                elif not self.is_shutdown and request.confirmed:
+                    confirmed = True
+                    if request.remember:
+                        self.env_config.resource_download_no_confirm = True
         finally:
             self._pending_download_request = None
+        return confirmed
 
     def _on_resource_source_success(self, source_id: str) -> None:
         """资源下载成功后记录使用的源。"""
