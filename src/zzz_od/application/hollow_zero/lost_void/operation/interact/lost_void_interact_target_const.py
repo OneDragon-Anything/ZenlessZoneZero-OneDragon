@@ -64,21 +64,14 @@ def match_interact_target(ctx: ZContext, ocr_result: str) -> LostVoidInteractTar
     if len(ocr_result) == 0:
         return None
 
-    # 游戏内迷雾传送门交互标签显示为「迷雾区域」，YOLO 类别为「0015-迷雾」
-    entry_alias_list: list[tuple[str, str]] = [
-        (LostVoidRegionType.MIST.value.value, '迷雾区域'),
-    ]
-
     target_list: list[str | Agent] = (
             [i.value.value for i in LostVoidRegionType]  # 入口
-            + [target for target, _ in entry_alias_list]  # 入口别名
             + [i.value for i in LostVoidInteractNPC]  # NPC
             + [i.value for i in AgentEnum]  # 代理人
             + [i.value for i in LostVoidBoss]  # BOSS
     )
     target_word_list: list[str] = (
         [gt(i.value.value, 'game') for i in LostVoidRegionType]  # 入口
-        + [gt(alias, 'game') for _, alias in entry_alias_list]  # 入口别名
         + [gt(i.value, 'game') for i in LostVoidInteractNPC]  # NPC
         + [gt(i.value.agent_name, 'game') for i in AgentEnum]  # 代理人
         + [gt(i.value, 'game') for i in LostVoidBoss]  # BOSS
@@ -89,7 +82,7 @@ def match_interact_target(ctx: ZContext, ocr_result: str) -> LostVoidInteractTar
         return None
 
     start_idx: int = 0
-    end_idx: int = start_idx + len(LostVoidRegionType) + len(entry_alias_list)
+    end_idx: int = start_idx + len(LostVoidRegionType)
 
     if start_idx <= idx < end_idx:
         return LostVoidInteractTarget(name=target_list[idx], icon=target_list[idx], is_entry=True)
