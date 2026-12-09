@@ -5,11 +5,11 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Signal
 from PySide6.QtGui import QCloseEvent
-from PySide6.QtWidgets import QMessageBox
 from qfluentwidgets import (
     InfoBar,
     InfoBarIcon,
     InfoBarPosition,
+    MessageBox,
     TeachingTipTailPosition,
 )
 
@@ -82,6 +82,7 @@ class MainAppWindowBase(AppWindowBase):
         self.download_queue_dialog = DownloadQueueDialog(self.download_queue, self)
         self._download_queue_tip: TeachingTip | None = None
         self._closing_after_cancel: bool = False  # 是否已请求取消下载并等待退出
+        self._confirming_close: bool = False  # 确认弹窗打开期间忽略重复关闭请求
         self.resource_update_coordinator: ResourceUpdateCoordinator = (
             ResourceUpdateCoordinator(
                 self.ctx,
@@ -254,14 +255,28 @@ class MainAppWindowBase(AppWindowBase):
         if not self.download_queue.has_active_tasks():
             super().closeEvent(event)
             return
-        answer = QMessageBox.question(
-            self,
+        if self._confirming_close:
+            event.ignore()
+            return
+        if self.isMinimized():
+            self.showNormal()
+
+        dialog = MessageBox(
             gt('下载仍在进行'),
             gt('退出前需要取消正在进行的下载，是否取消全部任务？'),
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
+            self,
         )
-        if answer != QMessageBox.StandardButton.Yes:
+        dialog.yesButton.setText(gt('取消并退出'))
+        dialog.cancelButton.setText(gt('继续下载'))
+        dialog.cancelButton.setFocus()
+        self._confirming_close = True
+        try:
+            confirmed = bool(dialog.exec())
+        finally:
+            self._confirming_close = False
+            dialog.deleteLater()
+
+        if not confirmed:
             event.ignore()
             return
 
