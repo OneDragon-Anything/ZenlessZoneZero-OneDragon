@@ -5,7 +5,10 @@ import ctypes
 import sys
 from ctypes import wintypes
 
-from one_dragon.launcher.splash.dwrite_text import DirectWriteTextEngine, QueuedTextDraw
+from one_dragon.launcher.splash.win32.dwrite_text import (
+    DirectWriteTextEngine,
+    QueuedTextDraw,
+)
 
 # GDI+ 常量（Windows 内置 gdiplus.dll Flat C API）
 PIXEL_FORMAT_32BPP_PARGB = 0x000E200B
@@ -103,35 +106,6 @@ class BLENDFUNCTION(ctypes.Structure):
         ('SourceConstantAlpha', ctypes.c_ubyte),
         ('AlphaFormat', ctypes.c_ubyte),
     ]
-
-
-def argb(a: int, r: int, g: int, b: int) -> int:
-    return (
-        ((max(0, min(255, int(a))) & 0xFF) << 24)
-        | ((max(0, min(255, int(r))) & 0xFF) << 16)
-        | ((max(0, min(255, int(g))) & 0xFF) << 8)
-        | (max(0, min(255, int(b))) & 0xFF)
-    )
-
-
-def hex_argb(hex_color: str, alpha: int = 255) -> int:
-    s = hex_color.lstrip('#')
-    return argb(alpha, int(s[0:2], 16), int(s[2:4], 16), int(s[4:6], 16))
-
-
-def lerp_argb(
-    c1: tuple[int, int, int],
-    c2: tuple[int, int, int],
-    t: float,
-    alpha: int = 255,
-) -> int:
-    clamped = max(0.0, min(1.0, float(t)))
-    return argb(
-        alpha,
-        round(c1[0] + (c2[0] - c1[0]) * clamped),
-        round(c1[1] + (c2[1] - c1[1]) * clamped),
-        round(c1[2] + (c2[2] - c1[2]) * clamped),
-    )
 
 
 class GdiplusApi:

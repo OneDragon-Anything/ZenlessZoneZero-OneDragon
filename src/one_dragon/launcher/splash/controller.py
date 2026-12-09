@@ -20,15 +20,26 @@ from one_dragon.launcher.splash.models import (
 )
 from one_dragon.launcher.splash.output_hub import LauncherOutputHub
 from one_dragon.launcher.splash.renderer import SplashRendererFactory
-from one_dragon.launcher.splash.splash_window import (
-    Win32SplashWindow,
-    copy_text_to_clipboard,
-    open_log_path,
-)
 from one_dragon.launcher.splash.window_probe import (
     WindowProbeResult,
     wait_for_target_window,
 )
+
+
+def _default_copy_clipboard(text: str) -> bool:
+    if sys.platform != 'win32':
+        return False
+    from one_dragon.launcher.splash.win32.window import copy_text_to_clipboard
+
+    return copy_text_to_clipboard(text)
+
+
+def _default_open_log(log_file_path: Path | None) -> bool:
+    if sys.platform != 'win32':
+        return False
+    from one_dragon.launcher.splash.win32.window import open_log_path
+
+    return open_log_path(log_file_path)
 
 
 class SplashWindowLike(Protocol):
@@ -68,8 +79,8 @@ class LauncherSplashController:
         enabled: bool = True,
         renderer_factory: SplashRendererFactory | None = None,
         window_factory: WindowFactory | None = None,
-        on_copy_clipboard: Callable[[str], bool] = copy_text_to_clipboard,
-        on_open_log: Callable[[Path | None], bool] = open_log_path,
+        on_copy_clipboard: Callable[[str], bool] = _default_copy_clipboard,
+        on_open_log: Callable[[Path | None], bool] = _default_open_log,
         on_toggle_console: Callable[[], bool] = console_utils.toggle_console_window,
     ) -> None:
         self._config = config
@@ -111,6 +122,8 @@ class LauncherSplashController:
         on_scroll: Callable[[int], None],
         title: str,
     ) -> SplashWindowLike:
+        from one_dragon.launcher.splash.win32.window import Win32SplashWindow
+
         return Win32SplashWindow(
             get_snapshot,
             on_action,

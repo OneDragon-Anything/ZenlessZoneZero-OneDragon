@@ -10,17 +10,17 @@ from collections.abc import Callable
 from ctypes import wintypes
 from pathlib import Path
 
-from one_dragon.launcher.splash.gdiplus import (
-    BITMAPINFO,
-    BITMAPINFOHEADER,
-    BLENDFUNCTION,
-    GdiplusApi,
-)
 from one_dragon.launcher.splash.models import SplashSnapshot
 from one_dragon.launcher.splash.renderer import (
     DefaultSplashRenderer,
     SplashRenderer,
     SplashRendererFactory,
+)
+from one_dragon.launcher.splash.win32.canvas import Win32SplashSurface
+from one_dragon.launcher.splash.win32.gdiplus import (
+    BITMAPINFO,
+    BITMAPINFOHEADER,
+    BLENDFUNCTION,
 )
 
 _WS_POPUP = 0x80000000
@@ -65,12 +65,16 @@ _CF_UNICODETEXT = 13
 _GMEM_MOVEABLE = 0x0002
 _DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = ctypes.c_void_p(-4)
 
-_WNDPROC = ctypes.WINFUNCTYPE(
-    ctypes.c_ssize_t,
-    wintypes.HWND,
-    wintypes.UINT,
-    wintypes.WPARAM,
-    wintypes.LPARAM,
+_WNDPROC = (
+    ctypes.WINFUNCTYPE(
+        ctypes.c_ssize_t,
+        wintypes.HWND,
+        wintypes.UINT,
+        wintypes.WPARAM,
+        wintypes.LPARAM,
+    )
+    if sys.platform == 'win32'
+    else ctypes.CFUNCTYPE(ctypes.c_ssize_t, ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t)
 )
 
 
@@ -191,7 +195,7 @@ class Win32SplashWindow:
         self._dpi_scale: float = 1.0
         self._wndproc_ref: _WNDPROC | None = None
         self._renderer: SplashRenderer | None = None
-        self._api: GdiplusApi | None = None
+        self._surface: Win32SplashSurface | None = None
         self._mem_dc: int = 0
         self._hbmp: int = 0
         self._old_bmp: int = 0
@@ -399,11 +403,11 @@ class Win32SplashWindow:
         registered = False
 
         try:
-            self._api = GdiplusApi()
+            self._surface = Win32SplashSurface()
             try:
-                self._renderer = self._renderer_factory(self._api)
+                self._renderer = self._renderer_factory()
             except Exception:
-                self._renderer = DefaultSplashRenderer(self._api)
+                self._renderer = DefaultSplashRenderer()
             self._wndproc_ref = _WNDPROC(self._wnd_proc)
 
             wc = _WNDCLASSEXW()
@@ -464,14 +468,11 @@ class Win32SplashWindow:
         finally:
             self._hwnd = 0
             self._release_dib()
-            if self._renderer is not None:
+            self._renderer = None
+            if self._surface is not None:
                 with contextlib.suppress(Exception):
-                    self._renderer.dispose()
-                self._renderer = None
-            if self._api is not None:
-                with contextlib.suppress(Exception):
-                    self._api.shutdown()
-                self._api = None
+                    self._surface.dispose()
+                self._surface = None
             if registered:
                 with contextlib.suppress(Exception):
                     user32.UnregisterClassW(class_name, hinstance)
@@ -555,7 +556,7 @@ class Win32SplashWindow:
         self._dib_size = (0, 0)
 
     def _paint_frame(self, initial_pos: tuple[int, int] | None = None) -> None:
-        if not self._hwnd or self._renderer is None:
+        if not self._hwnd or self._renderer is None or self._surface is None:
             return
         user32 = ctypes.windll.user32
         now = time.monotonic()
@@ -590,7 +591,8 @@ class Win32SplashWindow:
         if not self._dib_bits.value:
             return
 
-        self._renderer.render_to_buffer(
+        self._surface.render_frame(
+            self._renderer,
             snap,
             self._dib_bits,
             pw,
