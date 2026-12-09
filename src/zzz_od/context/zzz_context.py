@@ -143,11 +143,15 @@ class ZContext(OneDragonContext):
         """
         App关闭后进行的操作 关闭一切可能资源操作
         """
-        if hasattr(self, 'telemetry') and self.telemetry:
+        self.request_shutdown()
+
+        # telemetry 和 withered_domain 为 @cached_property，查 __dict__ 避免关闭时触发懒加载
+        if 'telemetry' in self.__dict__ and self.telemetry:
             self.telemetry.shutdown()
 
         # 上层清理依赖框架服务(如 StateRecordService)，必须先于框架清理
-        self.withered_domain.after_app_shutdown()
+        if 'withered_domain' in self.__dict__:
+            self.withered_domain.after_app_shutdown()
         self.auto_battle_context.after_app_shutdown()
 
         from zzz_od.auto_battle.auto_battle_operator import AutoBattleOperator

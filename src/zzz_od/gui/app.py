@@ -1,7 +1,8 @@
 try:
     import sys
+    import threading
 
-    from PySide6.QtCore import Qt, QThread, QTimer, Signal
+    from PySide6.QtCore import QObject, Qt, QThread, QTimer, Signal
     from PySide6.QtGui import QCloseEvent
     from PySide6.QtWidgets import QApplication
     from qfluentwidgets import (
@@ -23,16 +24,30 @@ try:
     _init_error = None
 
 
-    class CtxInitRunner(QThread):
+    class CtxInitRunner(QObject):
         finished = Signal()
 
-        def __init__(self, ctx: ZContext, window: MainAppWindowBase, parent=None):
+        def __init__(self, ctx: ZContext, window: MainAppWindowBase, parent=None) -> None:
             super().__init__(parent)
-            self.ctx = ctx
-            self._window = window
+            self.ctx: ZContext = ctx
+            self._window: MainAppWindowBase = window
+            self._thread: threading.Thread | None = None
 
-        def run(self):
+        def start(self) -> None:
+            if self._thread is not None and self._thread.is_alive():
+                return
+            # 使用 daemon 线程，避免窗口立即关闭时初始化仍在执行触发 QThread 析构崩溃
+            self._thread = threading.Thread(
+                target=self._run,
+                name='od_ctx_init',
+                daemon=True,
+            )
+            self._thread.start()
+
+        def _run(self) -> None:
             self.ctx.init()
+            if self.ctx.is_shutdown:
+                return
             self._window.on_ctx_ready()
             self.finished.emit()
 
@@ -274,6 +289,8 @@ try:
             super().closeEvent(event)
             if not event.isAccepted():
                 return
+            self._launch_timer.stop()
+            self.ctx.request_shutdown()
             if hasattr(self, 'plugin_interface') and self.plugin_interface is not None:
                 self.plugin_interface.shutdown()
             if hasattr(self, 'pip_btn') and self.pip_btn:
