@@ -99,11 +99,13 @@ class TargetStateChecker:
                 log.error(f'状态 {state_def.state_name}: 缺少模板名称')
                 continue
             sub_dir, template_id = template_name.split('/')
-            match_result = self.ctx.tm.crop_and_match_template(
+            # 首领头像区域与模板同尺寸（126×47），落位恒为 (0,0)，不必滑窗
+            match_result = self.ctx.tm.crop_and_match_template_blackout(
                 screen,
                 area.rect,
                 sub_dir,
                 template_id,
+                (0, 0),
                 threshold=threshold,
             )
             if match_result.max is None:
