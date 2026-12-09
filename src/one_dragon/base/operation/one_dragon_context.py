@@ -429,61 +429,50 @@ class OneDragonContext(ContextEventBus, OneDragonEnvContext):
 
     #------------------- 以下是 初始化相关 -------------------#
 
+    def _init_basic(self) -> None:
+        """初始化语言、日志级别与应用注册。"""
+        if self.custom_config.ui_language == UILanguageEnum.AUTO.value.value:
+            i18_utils.detect_and_set_default_language()
+        else:
+            i18_utils.update_default_lang(self.custom_config.ui_language)
+
+        log_utils.set_log_level(logging.DEBUG if self.env_config.is_debug else logging.INFO)
+
+        if not self._application_registered:  # 只需要注册一次
+            self.register_application_factory()
+            self.app_group_manager.set_default_apps(self.run_context.default_group_apps)
+            self._application_registered = True
+
+    def _init_after_ready(self) -> None:
+        """应用就绪后的附加初始化（推送通道、代理地址）。"""
+        self.ready_for_application = True
+        self.push_service.init_push_channels()
+        if self.env_config.is_gh_proxy:
+            self.gh_proxy_service.update_proxy_url()
+
     def init(self) -> None:
         if not self._init_lock.acquire(blocking=False):
             return
 
         try:
-            if self.is_shutdown:
-                return
             self.ready_for_application = False
-
-            if self.custom_config.ui_language == UILanguageEnum.AUTO.value.value:
-                i18_utils.detect_and_set_default_language()
-            else:
-                i18_utils.update_default_lang(self.custom_config.ui_language)
-
-            log_utils.set_log_level(logging.DEBUG if self.env_config.is_debug else logging.INFO)
-
-            if not self._application_registered:  # 只需要注册一次
-                self.register_application_factory()
-                self.app_group_manager.set_default_apps(self.run_context.default_group_apps)
-                self._application_registered = True
-
-            if self.is_shutdown:
-                return
-            self.init_ocr()
-
-            if self.is_shutdown:
-                return
-            self.screen_loader.reload()
-            self._load_plugin_screens()
-
-            # 账号实例层级的配置 不是应用特有的配置
-            self.reload_instance_config()
-
-            # 初始化控制器
-            self.init_controller()
-
-            self.init_for_application()
-
-            self.run_context.check_and_update_all_run_record(self.current_instance_idx)
-
-            if self.is_shutdown:
-                return
-            self.ready_for_application = True
-
-            self.push_service.init_push_channels()
-
-            # 只有在配置了 ghproxy 代理时才更新代理地址
-            if self.env_config.is_gh_proxy:
-                self.gh_proxy_service.update_proxy_url()
-
-            if self.is_shutdown:
-                return
-            self.init_others()
-
-            self._start_btn_listener()
+            steps = (
+                self._init_basic,
+                self.init_ocr,
+                self.screen_loader.reload,
+                self._load_plugin_screens,
+                self.reload_instance_config,
+                self.init_controller,
+                self.init_for_application,
+                lambda: self.run_context.check_and_update_all_run_record(self.current_instance_idx),
+                self._init_after_ready,
+                self.init_others,
+                self._start_btn_listener,
+            )
+            for step in steps:
+                if self.is_shutdown:
+                    return
+                step()
         except Exception:
             log.error('初始化出错', exc_info=True)
         finally:
@@ -679,17 +668,16 @@ class OneDragonContext(ContextEventBus, OneDragonEnvContext):
         request = ContextDownloadRequestEvent(title=title, note=note)
         self._pending_download_request = request
         try:
-            if self.is_shutdown:
+            if not self.is_shutdown:
+                self.dispatch_event(ContextDownloadRequestEvent.EVENT_ID, request)
+                if not request.wait(timeout=300):
+                    log.warning('资源下载确认超时，已取消本次下载')
+                    return False
+            if self.is_shutdown or not request.confirmed:
                 return False
-            self.dispatch_event(ContextDownloadRequestEvent.EVENT_ID, request)
-            if not request.wait(timeout=300):
-                log.warning('资源下载确认超时，已取消本次下载')
-                return False
-            if self.is_shutdown:
-                return False
-            if request.confirmed and request.remember:
+            if request.remember:
                 self.env_config.resource_download_no_confirm = True
-            return request.confirmed
+            return True
         finally:
             self._pending_download_request = None
 
