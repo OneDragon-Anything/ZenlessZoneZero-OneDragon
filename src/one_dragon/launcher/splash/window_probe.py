@@ -38,6 +38,28 @@ def collect_process_tree_pids(tracked_pids: set[int]) -> tuple[set[int], bool]:
     return tracked_pids, alive
 
 
+_USER32: ctypes.WinDLL | None = None
+_ENUM_PROC_T: type | None = None
+
+
+def _get_user32() -> tuple[ctypes.WinDLL, type]:
+    """返回私有 user32 句柄，避免修改全局 ``ctypes.windll.user32`` 污染同进程第三方库（如 pygetwindow）。"""
+    global _USER32, _ENUM_PROC_T
+    if _USER32 is None or _ENUM_PROC_T is None:
+        u = ctypes.WinDLL('user32')
+        enum_t = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        u.EnumWindows.argtypes = [enum_t, wintypes.LPARAM]
+        u.EnumWindows.restype = wintypes.BOOL
+        u.IsWindowVisible.argtypes = [wintypes.HWND]
+        u.IsWindowVisible.restype = wintypes.BOOL
+        u.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+        u.GetWindowThreadProcessId.restype = wintypes.DWORD
+        u.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+        u.GetClassNameW.restype = ctypes.c_int
+        _USER32, _ENUM_PROC_T = u, enum_t
+    return _USER32, _ENUM_PROC_T
+
+
 def detect_visible_target_window(
     pids: set[int],
     exclude_hwnds: set[int] | None = None,
@@ -50,16 +72,7 @@ def detect_visible_target_window(
     if os.name != 'nt' or not pids:
         return None
 
-    user32 = ctypes.windll.user32
-    enum_proc_t = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-    user32.EnumWindows.argtypes = [enum_proc_t, wintypes.LPARAM]
-    user32.EnumWindows.restype = wintypes.BOOL
-    user32.IsWindowVisible.argtypes = [wintypes.HWND]
-    user32.IsWindowVisible.restype = wintypes.BOOL
-    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
-    user32.GetWindowThreadProcessId.restype = wintypes.DWORD
-    user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
-    user32.GetClassNameW.restype = ctypes.c_int
+    user32, enum_proc_t = _get_user32()
 
     excluded = exclude_hwnds or set()
     detected: WindowProbeResult | None = None

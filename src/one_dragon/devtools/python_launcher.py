@@ -214,7 +214,7 @@ def _run_process_in_job_object(
     watch_gui_splash: LauncherSplashController | None = None,
 ) -> int:
     """在 Windows Job Object 中同步运行子进程，共享当前控制台并支持 Ctrl+C 整树终止。"""
-    kernel32 = ctypes.windll.kernel32
+    kernel32 = ctypes.WinDLL('kernel32')
     JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
     JOB_OBJECT_LIMIT_BREAKAWAY_OK = 0x00000800
     JobObjectExtendedLimitInformation = 9

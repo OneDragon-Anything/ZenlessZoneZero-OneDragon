@@ -111,7 +111,7 @@ def copy_text_to_clipboard(text: str) -> bool:
     """用原生 Win32 Clipboard API 复制 UTF-16 文本。"""
     if sys.platform != 'win32':
         return False
-    u, k = ctypes.windll.user32, ctypes.windll.kernel32
+    u, k = ctypes.WinDLL('user32'), ctypes.WinDLL('kernel32')
     vp = ctypes.c_void_p
     _bind_dll(k, (
         ('GlobalAlloc', [wintypes.UINT, ctypes.c_size_t], vp),
@@ -203,6 +203,10 @@ class Win32SplashWindow:
         self._dib_bits = ctypes.c_void_p()
         self._dib_size: tuple[int, int] = (0, 0)
         self._dropped_topmost: bool = False
+        # 私有 WinDLL 实例，避免污染同进程内第三方库的全局 ctypes.windll.* 签名
+        self._u32: ctypes.WinDLL | None = None
+        self._g32: ctypes.WinDLL | None = None
+        self._k32: ctypes.WinDLL | None = None
 
     @property
     def hwnd(self) -> int:
@@ -230,20 +234,20 @@ class Win32SplashWindow:
         return self._hwnd != 0 and self._startup_error is None
 
     def notify_update(self) -> None:
-        if self._hwnd:
+        if self._hwnd and self._u32 is not None:
             with contextlib.suppress(Exception):
-                ctypes.windll.user32.PostMessageW(wintypes.HWND(self._hwnd), _WM_APP_REFRESH, 0, 0)
+                self._u32.PostMessageW(wintypes.HWND(self._hwnd), _WM_APP_REFRESH, 0, 0)
 
     def drop_topmost(self) -> None:
-        if self._hwnd and not self._dropped_topmost:
+        if self._hwnd and self._u32 is not None and not self._dropped_topmost:
             self._dropped_topmost = True
             with contextlib.suppress(Exception):
-                ctypes.windll.user32.PostMessageW(wintypes.HWND(self._hwnd), _WM_APP_DROP_TOPMOST, 0, 0)
+                self._u32.PostMessageW(wintypes.HWND(self._hwnd), _WM_APP_DROP_TOPMOST, 0, 0)
 
     def request_close(self, *, fade: bool = True) -> None:
-        if self._hwnd:
+        if self._hwnd and self._u32 is not None:
             with contextlib.suppress(Exception):
-                ctypes.windll.user32.PostMessageW(wintypes.HWND(self._hwnd), _WM_APP_CLOSE, 1 if fade else 0, 0)
+                self._u32.PostMessageW(wintypes.HWND(self._hwnd), _WM_APP_CLOSE, 1 if fade else 0, 0)
         else:
             self._closed_event.set()
 
@@ -251,7 +255,8 @@ class Win32SplashWindow:
         return self._closed_event.wait(timeout=timeout)
 
     def _configure_win32_apis(self) -> None:
-        u, g, k = ctypes.windll.user32, ctypes.windll.gdi32, ctypes.windll.kernel32
+        u, g, k = ctypes.WinDLL('user32'), ctypes.WinDLL('gdi32'), ctypes.WinDLL('kernel32')
+        self._u32, self._g32, self._k32 = u, g, k
         vp, ci, hw = ctypes.c_void_p, ctypes.c_int, wintypes.HWND
         dw, ui, bl, wstr = wintypes.DWORD, wintypes.UINT, wintypes.BOOL, wintypes.LPCWSTR
 
@@ -300,7 +305,8 @@ class Win32SplashWindow:
 
     def _run_loop(self) -> None:
         self._configure_win32_apis()
-        user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
+        assert self._u32 is not None and self._k32 is not None
+        user32, kernel32 = self._u32, self._k32
         prev_dpi_ctx = None
         if hasattr(user32, 'SetThreadDpiAwarenessContext'):
             user32.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
@@ -387,7 +393,8 @@ class Win32SplashWindow:
             self._closed_event.set()
 
     def _query_system_dpi(self) -> int:
-        user32, gdi32 = ctypes.windll.user32, ctypes.windll.gdi32
+        assert self._u32 is not None and self._g32 is not None
+        user32, gdi32 = self._u32, self._g32
         if hasattr(user32, 'GetDpiForSystem'):
             user32.GetDpiForSystem.restype = wintypes.UINT
             dpi = int(user32.GetDpiForSystem())
@@ -404,7 +411,8 @@ class Win32SplashWindow:
         return 96
 
     def _query_window_dpi(self, hwnd: int) -> int:
-        user32 = ctypes.windll.user32
+        assert self._u32 is not None
+        user32 = self._u32
         if hasattr(user32, 'GetDpiForWindow'):
             user32.GetDpiForWindow.argtypes = [wintypes.HWND]
             user32.GetDpiForWindow.restype = wintypes.UINT
@@ -417,7 +425,8 @@ class Win32SplashWindow:
         if self._dib_size == (pw, ph) and self._mem_dc and self._hbmp:
             return
         self._release_dib()
-        user32, gdi32 = ctypes.windll.user32, ctypes.windll.gdi32
+        assert self._u32 is not None and self._g32 is not None
+        user32, gdi32 = self._u32, self._g32
         screen_dc = user32.GetDC(None)
         try:
             self._mem_dc = gdi32.CreateCompatibleDC(screen_dc)
@@ -437,7 +446,9 @@ class Win32SplashWindow:
             user32.ReleaseDC(None, screen_dc)
 
     def _release_dib(self) -> None:
-        gdi32 = ctypes.windll.gdi32
+        gdi32 = self._g32
+        if gdi32 is None:
+            return
         if self._mem_dc and self._old_bmp:
             with contextlib.suppress(Exception):
                 gdi32.SelectObject(self._mem_dc, self._old_bmp)
@@ -453,17 +464,17 @@ class Win32SplashWindow:
         self._dib_bits = ctypes.c_void_p()
         self._dib_size = (0, 0)
 
-    @staticmethod
-    def _clear_topmost(hwnd: int) -> None:
-        ctypes.windll.user32.SetWindowPos(
-            wintypes.HWND(hwnd), wintypes.HWND(_HWND_NOTOPMOST),
-            0, 0, 0, 0, _SWP_NOMOVE | _SWP_NOSIZE | _SWP_NOACTIVATE,
-        )
+    def _clear_topmost(self, hwnd: int) -> None:
+        if self._u32 is not None:
+            self._u32.SetWindowPos(
+                wintypes.HWND(hwnd), wintypes.HWND(_HWND_NOTOPMOST),
+                0, 0, 0, 0, _SWP_NOMOVE | _SWP_NOSIZE | _SWP_NOACTIVATE,
+            )
 
     def _paint_frame(self, initial_pos: tuple[int, int] | None = None) -> None:
-        if not self._hwnd or self._renderer is None or self._surface is None:
+        if not self._hwnd or self._renderer is None or self._surface is None or self._u32 is None:
             return
-        user32 = ctypes.windll.user32
+        user32 = self._u32
         now = time.monotonic()
         elapsed = max(0.0, now - self._start_mono)
         snap = self._get_snapshot()
@@ -516,7 +527,8 @@ class Win32SplashWindow:
         return (cx / self._dpi_scale) - margin, (cy / self._dpi_scale) - margin
 
     def _wnd_proc(self, hwnd: int, msg: int, wparam: int, lparam: int) -> int:
-        user32 = ctypes.windll.user32
+        assert self._u32 is not None
+        user32 = self._u32
         try:
             if msg in (_WM_TIMER, _WM_APP_REFRESH):
                 if msg == _WM_APP_REFRESH or wparam == _TIMER_ANIM_ID:

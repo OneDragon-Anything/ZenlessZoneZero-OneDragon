@@ -88,7 +88,7 @@ class GdiplusApi:
     def __init__(self) -> None:
         if sys.platform != 'win32':
             raise RuntimeError('GDI+ 仅支持 Windows 平台')
-        self.dll = ctypes.windll.gdiplus
+        self.dll = ctypes.WinDLL('gdiplus')
         self._configure_signatures()
         self._token = ctypes.c_void_p()
         startup_input = GdiplusStartupInput(1, None, False, False)

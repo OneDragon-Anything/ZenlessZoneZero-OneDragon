@@ -125,7 +125,7 @@ class DirectWriteTextEngine:
     def __init__(self) -> None:
         if sys.platform != 'win32':
             raise RuntimeError('DirectWrite 仅支持 Windows 平台')
-        d2d1, dwrite = ctypes.windll.d2d1, ctypes.windll.dwrite
+        d2d1, dwrite = ctypes.WinDLL('d2d1'), ctypes.WinDLL('dwrite')
         p_guid, pvp = ctypes.POINTER(_GUID), ctypes.POINTER(ctypes.c_void_p)
         d2d1.D2D1CreateFactory.argtypes = [ctypes.c_uint, p_guid, ctypes.c_void_p, pvp]
         d2d1.D2D1CreateFactory.restype = ctypes.c_long
