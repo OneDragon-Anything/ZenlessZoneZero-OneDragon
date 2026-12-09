@@ -31,22 +31,22 @@ try:
             super().__init__(parent)
             self.ctx: ZContext = ctx
             self._window: MainAppWindowBase = window
-            self._thread: threading.Thread | None = None
+            self._stopped: bool = False
 
         def start(self) -> None:
-            if self._thread is not None and self._thread.is_alive():
-                return
-            # 使用 daemon 线程，避免窗口立即关闭时初始化仍在执行触发 QThread 析构崩溃
-            self._thread = threading.Thread(
+            # daemon 线程，避免窗口立即关闭时初始化仍在执行触发 QThread 析构崩溃
+            threading.Thread(
                 target=self._run,
                 name='od_ctx_init',
                 daemon=True,
-            )
-            self._thread.start()
+            ).start()
+
+        def stop(self) -> None:
+            self._stopped = True
 
         def _run(self) -> None:
             self.ctx.init()
-            if self.ctx.is_shutdown:
+            if self._stopped:
                 return
             self._window.on_ctx_ready()
             self.finished.emit()
@@ -290,7 +290,6 @@ try:
             if not event.isAccepted():
                 return
             self._launch_timer.stop()
-            self.ctx.request_shutdown()
             if hasattr(self, 'plugin_interface') and self.plugin_interface is not None:
                 self.plugin_interface.shutdown()
             if hasattr(self, 'pip_btn') and self.pip_btn:
@@ -347,6 +346,7 @@ def main() -> None:
     # 启动应用程序事件循环
     quit_code = app.exec()
 
+    init_runner.stop()
     _ctx.after_app_shutdown()
 
     sys.exit(quit_code)

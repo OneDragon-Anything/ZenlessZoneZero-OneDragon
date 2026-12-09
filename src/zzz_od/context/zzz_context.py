@@ -143,8 +143,6 @@ class ZContext(OneDragonContext):
         """
         App关闭后进行的操作 关闭一切可能资源操作
         """
-        self.request_shutdown()
-
         # telemetry 和 withered_domain 为 @cached_property，查 __dict__ 避免关闭时触发懒加载
         if 'telemetry' in self.__dict__ and self.telemetry:
             self.telemetry.shutdown()
