@@ -107,11 +107,18 @@ class BackToNormalWorld(ZOperation):
         # 返回大世界要点「暂离」 点「确定」只会进入下一层 所以这里不点确定
         # 点「暂离」后游戏会弹「是否确认暂停空洞探索，返回街区？」确认框 必须再点一次「确认」页面才会动
         # 不处理会落到下面的兜底 反复点左上角空白区域 页面一直退不出去
-        # 标题会被暂停遮罩压暗 光靠标题当锚点会漏判 标题或两个按钮任一命中就按本页处理
+        # 标题会被暂停遮罩压暗 光靠标题当锚点会漏判 标题或暂离任一命中就按本页处理
+        # 「完成」不能单独当入口: 它和 画面-通用/完成 是同一个按钮
+        # 丽都城募已购大月卡时这里显示「已完成购买」 LCS 也能命中 见 issue #2005
+        # 所以只有整页找不到 画面-通用/返回 时才认为这个「完成」属于结算页
+        # 有返回入口的页面一律交给下面的通用返回 那份顺序是 #2005 的修复
         is_challenge_result = (
             self.round_by_find_area(self.last_screenshot, '迷失之地-挑战结果', '标题-挑战结果').is_success
             or self.round_by_find_area(self.last_screenshot, '迷失之地-挑战结果', '按钮-暂离').is_success
-            or self.round_by_find_area(self.last_screenshot, '迷失之地-挑战结果', '按钮-完成').is_success
+            or (
+                self.round_by_find_area(self.last_screenshot, '迷失之地-挑战结果', '按钮-完成').is_success
+                and not self.round_by_find_area(self.last_screenshot, '画面-通用', '返回').is_success
+            )
         )
         if is_challenge_result:
             if self.clicked_leave_challenge_result:
