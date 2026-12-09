@@ -128,7 +128,8 @@ class BackToNormalWorld(ZOperation):
                     # 等了几轮都没有确认框 说明上一次「暂离」没点中 重置状态重新点
                     self.clicked_leave_challenge_result = False
                     self.leave_confirm_wait_rounds = 0
-                return self.round_wait('等待暂离确认框', wait=0.3)
+                # 用 RETRY 而不是 WAIT: WAIT 会把 node_retry_times 清零 确认框一直不出时会无限等
+                return self.round_retry('等待暂离确认框', wait=0.3)
 
             click_result = self.round_by_find_and_click_area(
                 self.last_screenshot, '迷失之地-挑战结果', '按钮-暂离',
@@ -141,15 +142,23 @@ class BackToNormalWorld(ZOperation):
                 return self.round_retry(click_result.status, wait=1)
 
             # 周期奖励已领完时只有「完成」
+            # 退出证据要和入口一致: 标题被遮罩压暗时识别不到 只看标题会误判成已退出
+            # 所以标题 / 暂离 / 完成 三个锚点全部消失才认为离开了本页
             click_result = self.round_by_find_and_click_area(
                 self.last_screenshot, '迷失之地-挑战结果', '按钮-完成',
-                until_not_find_all=[('迷失之地-挑战结果', '标题-挑战结果')],
+                until_not_find_all=[
+                    ('迷失之地-挑战结果', '标题-挑战结果'),
+                    ('迷失之地-挑战结果', '按钮-暂离'),
+                    ('迷失之地-挑战结果', '按钮-完成'),
+                ],
                 success_wait=1, retry_wait=0.5,
             )
             if click_result.is_success:
                 return self.round_retry(click_result.status, wait=1)
             if click_result.result == OperationRoundResultEnum.WAIT:
-                return click_result
+                # 带 until 的点击成功后返回的是等待态 本轮不能再点别的按钮
+                # 同样用 RETRY 让它消耗重试预算 避免页面一直不退出时无限循环
+                return self.round_retry(click_result.status, wait=0.5)
 
             # 按钮还没渲染出来时识别不到任何按钮 按「暂离」的位置点一下 让页面能推进
             # 盲点不校验按钮是否存在 一定返回成功 只能放在两个按钮识别之后 否则会挡住它们
