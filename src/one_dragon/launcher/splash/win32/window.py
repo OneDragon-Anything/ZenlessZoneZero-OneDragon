@@ -6,7 +6,7 @@ import os
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from ctypes import wintypes
 from pathlib import Path
 
@@ -66,13 +66,7 @@ _GMEM_MOVEABLE = 0x0002
 _DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = ctypes.c_void_p(-4)
 
 _WNDPROC = (
-    ctypes.WINFUNCTYPE(
-        ctypes.c_ssize_t,
-        wintypes.HWND,
-        wintypes.UINT,
-        wintypes.WPARAM,
-        wintypes.LPARAM,
-    )
+    ctypes.WINFUNCTYPE(ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
     if sys.platform == 'win32'
     else ctypes.CFUNCTYPE(ctypes.c_ssize_t, ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t)
 )
@@ -104,49 +98,56 @@ class _TRACKMOUSEEVENT(ctypes.Structure):
     ]
 
 
+def _bind_dll(dll: object, specs: Sequence[tuple[str, list[object] | None, object]]) -> None:
+    for name, argtypes, restype in specs:
+        fn = getattr(dll, name)
+        if argtypes is not None:
+            fn.argtypes = argtypes
+        if restype is not None:
+            fn.restype = restype
+
+
 def copy_text_to_clipboard(text: str) -> bool:
     """用原生 Win32 Clipboard API 复制 UTF-16 文本。"""
     if sys.platform != 'win32':
         return False
-    user32 = ctypes.windll.user32
-    kernel32 = ctypes.windll.kernel32
-    kernel32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
-    kernel32.GlobalAlloc.restype = ctypes.c_void_p
-    kernel32.GlobalLock.argtypes = [ctypes.c_void_p]
-    kernel32.GlobalLock.restype = ctypes.c_void_p
-    kernel32.GlobalUnlock.argtypes = [ctypes.c_void_p]
-    kernel32.GlobalUnlock.restype = wintypes.BOOL
-    kernel32.GlobalFree.argtypes = [ctypes.c_void_p]
-    kernel32.GlobalFree.restype = ctypes.c_void_p
-    user32.OpenClipboard.argtypes = [wintypes.HWND]
-    user32.OpenClipboard.restype = wintypes.BOOL
-    user32.EmptyClipboard.restype = wintypes.BOOL
-    user32.SetClipboardData.argtypes = [wintypes.UINT, ctypes.c_void_p]
-    user32.SetClipboardData.restype = ctypes.c_void_p
-    user32.CloseClipboard.restype = wintypes.BOOL
+    u, k = ctypes.windll.user32, ctypes.windll.kernel32
+    vp = ctypes.c_void_p
+    _bind_dll(k, (
+        ('GlobalAlloc', [wintypes.UINT, ctypes.c_size_t], vp),
+        ('GlobalLock', [vp], vp),
+        ('GlobalUnlock', [vp], wintypes.BOOL),
+        ('GlobalFree', [vp], vp),
+    ))
+    _bind_dll(u, (
+        ('OpenClipboard', [wintypes.HWND], wintypes.BOOL),
+        ('EmptyClipboard', None, wintypes.BOOL),
+        ('SetClipboardData', [wintypes.UINT, vp], vp),
+        ('CloseClipboard', None, wintypes.BOOL),
+    ))
 
     raw = (text + '\x00').encode('utf-16-le')
-    h_mem = kernel32.GlobalAlloc(_GMEM_MOVEABLE, len(raw))
+    h_mem = k.GlobalAlloc(_GMEM_MOVEABLE, len(raw))
     if not h_mem:
         return False
-    ptr = kernel32.GlobalLock(h_mem)
+    ptr = k.GlobalLock(h_mem)
     if not ptr:
-        kernel32.GlobalFree(h_mem)
+        k.GlobalFree(h_mem)
         return False
     ctypes.memmove(ptr, raw, len(raw))
-    kernel32.GlobalUnlock(h_mem)
+    k.GlobalUnlock(h_mem)
 
-    if not user32.OpenClipboard(None):
-        kernel32.GlobalFree(h_mem)
+    if not u.OpenClipboard(None):
+        k.GlobalFree(h_mem)
         return False
     try:
-        user32.EmptyClipboard()
-        if not user32.SetClipboardData(_CF_UNICODETEXT, h_mem):
-            kernel32.GlobalFree(h_mem)
+        u.EmptyClipboard()
+        if not u.SetClipboardData(_CF_UNICODETEXT, h_mem):
+            k.GlobalFree(h_mem)
             return False
         return True
     finally:
-        user32.CloseClipboard()
+        u.CloseClipboard()
 
 
 def open_log_path(log_file_path: Path | None) -> bool:
@@ -162,7 +163,7 @@ def open_log_path(log_file_path: Path | None) -> bool:
 
 
 class Win32SplashWindow:
-    """独立线程运行的游戏无关 Win32 分层透明加载窗口宿主。
+    """独立线程运行的 Win32 分层透明加载窗口宿主。
 
     仅在自身 UI 线程设置 ``SetThreadDpiAwarenessContext(PER_MONITOR_AWARE_V2)``，
     不修改进程级 DPI 状态，与集成启动器同进程内的 PySide6 ``QApplication`` 零冲突。
@@ -209,11 +210,7 @@ class Win32SplashWindow:
 
     @property
     def is_running(self) -> bool:
-        return (
-            self._thread is not None
-            and self._thread.is_alive()
-            and not self._closed_event.is_set()
-        )
+        return self._thread is not None and self._thread.is_alive() and not self._closed_event.is_set()
 
     @property
     def expanded_log_rows(self) -> int:
@@ -227,11 +224,7 @@ class Win32SplashWindow:
         self._ready_event.clear()
         self._closed_event.clear()
         self._startup_error = None
-        self._thread = threading.Thread(
-            target=self._run_loop,
-            daemon=True,
-            name='launcher-splash-ui',
-        )
+        self._thread = threading.Thread(target=self._run_loop, daemon=True, name='launcher-splash-ui')
         self._thread.start()
         self._ready_event.wait(timeout=ready_timeout)
         return self._hwnd != 0 and self._startup_error is None
@@ -239,24 +232,18 @@ class Win32SplashWindow:
     def notify_update(self) -> None:
         if self._hwnd:
             with contextlib.suppress(Exception):
-                ctypes.windll.user32.PostMessageW(
-                    wintypes.HWND(self._hwnd), _WM_APP_REFRESH, 0, 0
-                )
+                ctypes.windll.user32.PostMessageW(wintypes.HWND(self._hwnd), _WM_APP_REFRESH, 0, 0)
 
     def drop_topmost(self) -> None:
         if self._hwnd and not self._dropped_topmost:
             self._dropped_topmost = True
             with contextlib.suppress(Exception):
-                ctypes.windll.user32.PostMessageW(
-                    wintypes.HWND(self._hwnd), _WM_APP_DROP_TOPMOST, 0, 0
-                )
+                ctypes.windll.user32.PostMessageW(wintypes.HWND(self._hwnd), _WM_APP_DROP_TOPMOST, 0, 0)
 
     def request_close(self, *, fade: bool = True) -> None:
         if self._hwnd:
             with contextlib.suppress(Exception):
-                ctypes.windll.user32.PostMessageW(
-                    wintypes.HWND(self._hwnd), _WM_APP_CLOSE, 1 if fade else 0, 0
-                )
+                ctypes.windll.user32.PostMessageW(wintypes.HWND(self._hwnd), _WM_APP_CLOSE, 1 if fade else 0, 0)
         else:
             self._closed_event.set()
 
@@ -264,139 +251,62 @@ class Win32SplashWindow:
         return self._closed_event.wait(timeout=timeout)
 
     def _configure_win32_apis(self) -> None:
-        u = ctypes.windll.user32
-        g = ctypes.windll.gdi32
-        k = ctypes.windll.kernel32
-        vp = ctypes.c_void_p
+        u, g, k = ctypes.windll.user32, ctypes.windll.gdi32, ctypes.windll.kernel32
+        vp, ci, hw = ctypes.c_void_p, ctypes.c_int, wintypes.HWND
+        dw, ui, bl, wstr = wintypes.DWORD, wintypes.UINT, wintypes.BOOL, wintypes.LPCWSTR
 
-        k.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
-        k.GetModuleHandleW.restype = vp
-        u.RegisterClassExW.argtypes = [ctypes.POINTER(_WNDCLASSEXW)]
-        u.RegisterClassExW.restype = wintypes.ATOM
-        u.UnregisterClassW.argtypes = [wintypes.LPCWSTR, vp]
-        u.UnregisterClassW.restype = wintypes.BOOL
-        u.CreateWindowExW.argtypes = [
-            wintypes.DWORD,
-            wintypes.LPCWSTR,
-            wintypes.LPCWSTR,
-            wintypes.DWORD,
-            ctypes.c_int,
-            ctypes.c_int,
-            ctypes.c_int,
-            ctypes.c_int,
-            wintypes.HWND,
-            wintypes.HMENU,
-            wintypes.HINSTANCE,
-            vp,
-        ]
-        u.CreateWindowExW.restype = wintypes.HWND
-        u.DestroyWindow.argtypes = [wintypes.HWND]
-        u.DestroyWindow.restype = wintypes.BOOL
-        u.DefWindowProcW.argtypes = [
-            wintypes.HWND,
-            wintypes.UINT,
-            wintypes.WPARAM,
-            wintypes.LPARAM,
-        ]
-        u.DefWindowProcW.restype = ctypes.c_ssize_t
-        u.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
-        u.ShowWindow.restype = wintypes.BOOL
-        u.SetWindowPos.argtypes = [
-            wintypes.HWND,
-            wintypes.HWND,
-            ctypes.c_int,
-            ctypes.c_int,
-            ctypes.c_int,
-            ctypes.c_int,
-            wintypes.UINT,
-        ]
-        u.SetWindowPos.restype = wintypes.BOOL
-        u.SetTimer.argtypes = [wintypes.HWND, ctypes.c_size_t, wintypes.UINT, vp]
-        u.SetTimer.restype = ctypes.c_size_t
-        u.KillTimer.argtypes = [wintypes.HWND, ctypes.c_size_t]
-        u.KillTimer.restype = wintypes.BOOL
-        u.GetMessageW.argtypes = [
-            ctypes.POINTER(wintypes.MSG),
-            wintypes.HWND,
-            wintypes.UINT,
-            wintypes.UINT,
-        ]
-        u.GetMessageW.restype = wintypes.BOOL
-        u.TranslateMessage.argtypes = [ctypes.POINTER(wintypes.MSG)]
-        u.DispatchMessageW.argtypes = [ctypes.POINTER(wintypes.MSG)]
-        u.PostQuitMessage.argtypes = [ctypes.c_int]
-        u.PostMessageW.argtypes = [
-            wintypes.HWND,
-            wintypes.UINT,
-            wintypes.WPARAM,
-            wintypes.LPARAM,
-        ]
-        u.SendMessageW.argtypes = [
-            wintypes.HWND,
-            wintypes.UINT,
-            wintypes.WPARAM,
-            wintypes.LPARAM,
-        ]
-        u.ReleaseCapture.restype = wintypes.BOOL
-        u.LoadCursorW.argtypes = [wintypes.HINSTANCE, vp]
-        u.LoadCursorW.restype = vp
-        u.SetCursor.argtypes = [vp]
-        u.SetCursor.restype = vp
-        u.TrackMouseEvent.argtypes = [ctypes.POINTER(_TRACKMOUSEEVENT)]
-        u.TrackMouseEvent.restype = wintypes.BOOL
-        u.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
-        u.GetWindowRect.restype = wintypes.BOOL
-        u.GetDC.argtypes = [wintypes.HWND]
-        u.GetDC.restype = vp
-        u.ReleaseDC.argtypes = [wintypes.HWND, vp]
-        u.ReleaseDC.restype = ctypes.c_int
-        u.UpdateLayeredWindow.argtypes = [
-            wintypes.HWND,
-            vp,
-            ctypes.POINTER(wintypes.POINT),
-            ctypes.POINTER(wintypes.SIZE),
-            vp,
-            ctypes.POINTER(wintypes.POINT),
-            wintypes.COLORREF,
-            ctypes.POINTER(BLENDFUNCTION),
-            wintypes.DWORD,
-        ]
-        u.UpdateLayeredWindow.restype = wintypes.BOOL
-        u.SystemParametersInfoW.argtypes = [wintypes.UINT, wintypes.UINT, vp, wintypes.UINT]
-        u.SystemParametersInfoW.restype = wintypes.BOOL
-
-        g.CreateCompatibleDC.argtypes = [vp]
-        g.CreateCompatibleDC.restype = vp
-        g.DeleteDC.argtypes = [vp]
-        g.DeleteDC.restype = wintypes.BOOL
-        g.CreateDIBSection.argtypes = [
-            vp,
-            ctypes.POINTER(BITMAPINFO),
-            wintypes.UINT,
-            ctypes.POINTER(vp),
-            vp,
-            wintypes.DWORD,
-        ]
-        g.CreateDIBSection.restype = vp
-        g.SelectObject.argtypes = [vp, vp]
-        g.SelectObject.restype = vp
-        g.DeleteObject.argtypes = [vp]
-        g.DeleteObject.restype = wintypes.BOOL
-        g.GetDeviceCaps.argtypes = [vp, ctypes.c_int]
-        g.GetDeviceCaps.restype = ctypes.c_int
+        _bind_dll(k, (('GetModuleHandleW', [wstr], vp),))
+        _bind_dll(u, (
+            ('RegisterClassExW', [ctypes.POINTER(_WNDCLASSEXW)], wintypes.ATOM),
+            ('UnregisterClassW', [wstr, vp], bl),
+            ('CreateWindowExW', [dw, wstr, wstr, dw, ci, ci, ci, ci, hw, wintypes.HMENU, wintypes.HINSTANCE, vp], hw),
+            ('DestroyWindow', [hw], bl),
+            ('DefWindowProcW', [hw, ui, wintypes.WPARAM, wintypes.LPARAM], ctypes.c_ssize_t),
+            ('ShowWindow', [hw, ci], bl),
+            ('SetWindowPos', [hw, hw, ci, ci, ci, ci, ui], bl),
+            ('SetTimer', [hw, ctypes.c_size_t, ui, vp], ctypes.c_size_t),
+            ('KillTimer', [hw, ctypes.c_size_t], bl),
+            ('GetMessageW', [ctypes.POINTER(wintypes.MSG), hw, ui, ui], bl),
+            ('TranslateMessage', [ctypes.POINTER(wintypes.MSG)], None),
+            ('DispatchMessageW', [ctypes.POINTER(wintypes.MSG)], None),
+            ('PostQuitMessage', [ci], None),
+            ('PostMessageW', [hw, ui, wintypes.WPARAM, wintypes.LPARAM], None),
+            ('SendMessageW', [hw, ui, wintypes.WPARAM, wintypes.LPARAM], None),
+            ('ReleaseCapture', None, bl),
+            ('LoadCursorW', [wintypes.HINSTANCE, vp], vp),
+            ('SetCursor', [vp], vp),
+            ('TrackMouseEvent', [ctypes.POINTER(_TRACKMOUSEEVENT)], bl),
+            ('GetWindowRect', [hw, ctypes.POINTER(wintypes.RECT)], bl),
+            ('GetDC', [hw], vp),
+            ('ReleaseDC', [hw, vp], ci),
+            (
+                'UpdateLayeredWindow',
+                [
+                    hw, vp, ctypes.POINTER(wintypes.POINT), ctypes.POINTER(wintypes.SIZE), vp,
+                    ctypes.POINTER(wintypes.POINT), wintypes.COLORREF, ctypes.POINTER(BLENDFUNCTION), dw,
+                ],
+                bl,
+            ),
+            ('SystemParametersInfoW', [ui, ui, vp, ui], bl),
+        ))
+        _bind_dll(g, (
+            ('CreateCompatibleDC', [vp], vp),
+            ('DeleteDC', [vp], bl),
+            ('CreateDIBSection', [vp, ctypes.POINTER(BITMAPINFO), ui, ctypes.POINTER(vp), vp, dw], vp),
+            ('SelectObject', [vp, vp], vp),
+            ('DeleteObject', [vp], bl),
+            ('GetDeviceCaps', [vp, ci], ci),
+        ))
 
     def _run_loop(self) -> None:
         self._configure_win32_apis()
-        user32 = ctypes.windll.user32
-        kernel32 = ctypes.windll.kernel32
+        user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
         prev_dpi_ctx = None
         if hasattr(user32, 'SetThreadDpiAwarenessContext'):
             user32.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
             user32.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
             with contextlib.suppress(Exception):
-                prev_dpi_ctx = user32.SetThreadDpiAwarenessContext(
-                    _DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
-                )
+                prev_dpi_ctx = user32.SetThreadDpiAwarenessContext(_DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
 
         class_name = f'OneDragonSplash_{os.getpid()}_{threading.get_ident()}'
         hinstance = kernel32.GetModuleHandleW(None)
@@ -410,47 +320,42 @@ class Win32SplashWindow:
                 self._renderer = DefaultSplashRenderer()
             self._wndproc_ref = _WNDPROC(self._wnd_proc)
 
-            wc = _WNDCLASSEXW()
-            wc.cbSize = ctypes.sizeof(_WNDCLASSEXW)
-            wc.lpfnWndProc = self._wndproc_ref
-            wc.hInstance = hinstance
-            wc.hCursor = user32.LoadCursorW(None, ctypes.c_void_p(_IDC_ARROW))
-            wc.lpszClassName = class_name
+            wc = _WNDCLASSEXW(
+                cbSize=ctypes.sizeof(_WNDCLASSEXW),
+                lpfnWndProc=self._wndproc_ref,
+                hInstance=hinstance,
+                hCursor=user32.LoadCursorW(None, ctypes.c_void_p(_IDC_ARROW)),
+                lpszClassName=class_name,
+            )
             if not user32.RegisterClassExW(ctypes.byref(wc)):
                 raise RuntimeError('RegisterClassExW 失败')
             registered = True
 
             work_rect = wintypes.RECT()
             user32.SystemParametersInfoW(_SPI_GETWORKAREA, 0, ctypes.byref(work_rect), 0)
-            self._dpi_scale = self._query_system_dpi() / 96.0
             lw, lh = self._renderer.canvas_size(False)
-            pw = round(lw * self._dpi_scale)
-            ph = round(lh * self._dpi_scale)
-            x = work_rect.left + ((work_rect.right - work_rect.left) - pw) // 2
-            y = work_rect.top + ((work_rect.bottom - work_rect.top) - ph) // 2
 
+            def _centered(scale: float) -> tuple[int, int, int, int]:
+                w, h = round(lw * scale), round(lh * scale)
+                return (
+                    work_rect.left + ((work_rect.right - work_rect.left) - w) // 2,
+                    work_rect.top + ((work_rect.bottom - work_rect.top) - h) // 2,
+                    w,
+                    h,
+                )
+
+            self._dpi_scale = self._query_system_dpi() / 96.0
+            x, y, pw, ph = _centered(self._dpi_scale)
             hwnd = user32.CreateWindowExW(
                 _WS_EX_LAYERED | _WS_EX_TOPMOST | _WS_EX_APPWINDOW,
-                class_name,
-                self._window_title,
-                _WS_POPUP,
-                x,
-                y,
-                pw,
-                ph,
-                None,
-                None,
-                hinstance,
-                None,
+                class_name, self._window_title, _WS_POPUP,
+                x, y, pw, ph, None, None, hinstance, None,
             )
             if not hwnd:
                 raise RuntimeError('CreateWindowExW 失败')
             self._hwnd = int(hwnd)
             self._dpi_scale = self._query_window_dpi(self._hwnd) / 96.0
-            pw = round(lw * self._dpi_scale)
-            ph = round(lh * self._dpi_scale)
-            x = work_rect.left + ((work_rect.right - work_rect.left) - pw) // 2
-            y = work_rect.top + ((work_rect.bottom - work_rect.top) - ph) // 2
+            x, y, _, _ = _centered(self._dpi_scale)
             self._start_mono = time.monotonic()
 
             self._paint_frame(initial_pos=(x, y))
@@ -482,8 +387,7 @@ class Win32SplashWindow:
             self._closed_event.set()
 
     def _query_system_dpi(self) -> int:
-        user32 = ctypes.windll.user32
-        gdi32 = ctypes.windll.gdi32
+        user32, gdi32 = ctypes.windll.user32, ctypes.windll.gdi32
         if hasattr(user32, 'GetDpiForSystem'):
             user32.GetDpiForSystem.restype = wintypes.UINT
             dpi = int(user32.GetDpiForSystem())
@@ -513,8 +417,7 @@ class Win32SplashWindow:
         if self._dib_size == (pw, ph) and self._mem_dc and self._hbmp:
             return
         self._release_dib()
-        user32 = ctypes.windll.user32
-        gdi32 = ctypes.windll.gdi32
+        user32, gdi32 = ctypes.windll.user32, ctypes.windll.gdi32
         screen_dc = user32.GetDC(None)
         try:
             self._mem_dc = gdi32.CreateCompatibleDC(screen_dc)
@@ -526,12 +429,7 @@ class Win32SplashWindow:
             bmi.bmiHeader.biBitCount = 32
             self._dib_bits = ctypes.c_void_p()
             self._hbmp = gdi32.CreateDIBSection(
-                self._mem_dc,
-                ctypes.byref(bmi),
-                _DIB_RGB_COLORS,
-                ctypes.byref(self._dib_bits),
-                None,
-                0,
+                self._mem_dc, ctypes.byref(bmi), _DIB_RGB_COLORS, ctypes.byref(self._dib_bits), None, 0
             )
             self._old_bmp = gdi32.SelectObject(self._mem_dc, self._hbmp)
             self._dib_size = (pw, ph)
@@ -555,6 +453,13 @@ class Win32SplashWindow:
         self._dib_bits = ctypes.c_void_p()
         self._dib_size = (0, 0)
 
+    @staticmethod
+    def _clear_topmost(hwnd: int) -> None:
+        ctypes.windll.user32.SetWindowPos(
+            wintypes.HWND(hwnd), wintypes.HWND(_HWND_NOTOPMOST),
+            0, 0, 0, 0, _SWP_NOMOVE | _SWP_NOSIZE | _SWP_NOACTIVATE,
+        )
+
     def _paint_frame(self, initial_pos: tuple[int, int] | None = None) -> None:
         if not self._hwnd or self._renderer is None or self._surface is None:
             return
@@ -565,15 +470,7 @@ class Win32SplashWindow:
 
         if snap.is_error and not self._dropped_topmost:
             self._dropped_topmost = True
-            user32.SetWindowPos(
-                wintypes.HWND(self._hwnd),
-                wintypes.HWND(_HWND_NOTOPMOST),
-                0,
-                0,
-                0,
-                0,
-                _SWP_NOMOVE | _SWP_NOSIZE | _SWP_NOACTIVATE,
-            )
+            self._clear_topmost(self._hwnd)
 
         alpha_ratio = min(1.0, elapsed / 0.14) if elapsed < 0.14 else 1.0
         if self._fade_out_start is not None:
@@ -583,24 +480,15 @@ class Win32SplashWindow:
                 return
             alpha_ratio *= max(0.0, 1.0 - fade_elapsed / 0.22)
 
-        show_expanded = snap.expanded or snap.is_error
-        lw, lh = self._renderer.canvas_size(show_expanded)
-        pw = max(1, round(lw * self._dpi_scale))
-        ph = max(1, round(lh * self._dpi_scale))
+        lw, lh = self._renderer.canvas_size(snap.expanded or snap.is_error)
+        pw, ph = max(1, round(lw * self._dpi_scale)), max(1, round(lh * self._dpi_scale))
         self._ensure_dib(pw, ph)
         if not self._dib_bits.value:
             return
 
         self._surface.render_frame(
-            self._renderer,
-            snap,
-            self._dib_bits,
-            pw,
-            ph,
-            self._dpi_scale,
-            elapsed,
-            hovered_action=self._hovered_action,
-            hdc=self._mem_dc,
+            self._renderer, snap, self._dib_bits, pw, ph, self._dpi_scale, elapsed,
+            hovered_action=self._hovered_action, hdc=self._mem_dc,
         )
 
         if initial_pos is not None:
@@ -610,27 +498,13 @@ class Win32SplashWindow:
             user32.GetWindowRect(wintypes.HWND(self._hwnd), ctypes.byref(rect))
             dst_x, dst_y = rect.left, rect.top
 
-        pt_dst = wintypes.POINT(dst_x, dst_y)
-        pt_src = wintypes.POINT(0, 0)
-        size = wintypes.SIZE(pw, ph)
-        blend = BLENDFUNCTION(
-            _AC_SRC_OVER,
-            0,
-            max(0, min(255, round(255 * alpha_ratio))),
-            _AC_SRC_ALPHA,
-        )
+        pt_dst, pt_src, size = wintypes.POINT(dst_x, dst_y), wintypes.POINT(0, 0), wintypes.SIZE(pw, ph)
+        blend = BLENDFUNCTION(_AC_SRC_OVER, 0, max(0, min(255, round(255 * alpha_ratio))), _AC_SRC_ALPHA)
         screen_dc = user32.GetDC(None)
         try:
             user32.UpdateLayeredWindow(
-                wintypes.HWND(self._hwnd),
-                screen_dc,
-                ctypes.byref(pt_dst),
-                ctypes.byref(size),
-                self._mem_dc,
-                ctypes.byref(pt_src),
-                0,
-                ctypes.byref(blend),
-                _ULW_ALPHA,
+                wintypes.HWND(self._hwnd), screen_dc, ctypes.byref(pt_dst), ctypes.byref(size),
+                self._mem_dc, ctypes.byref(pt_src), 0, ctypes.byref(blend), _ULW_ALPHA,
             )
         finally:
             user32.ReleaseDC(None, screen_dc)
@@ -649,15 +523,7 @@ class Win32SplashWindow:
                     self._paint_frame()
                 return 0
             if msg == _WM_APP_DROP_TOPMOST:
-                user32.SetWindowPos(
-                    wintypes.HWND(hwnd),
-                    wintypes.HWND(_HWND_NOTOPMOST),
-                    0,
-                    0,
-                    0,
-                    0,
-                    _SWP_NOMOVE | _SWP_NOSIZE | _SWP_NOACTIVATE,
-                )
+                self._clear_topmost(hwnd)
                 return 0
             if msg == _WM_APP_CLOSE:
                 if wparam and self._fade_out_start is None:

@@ -39,8 +39,8 @@ class ZLauncher(ExeLauncher):
         python_launcher.run_python(
             ["zzz_od", "gui", "app"],
             no_windows=True,
-            show_splash=self.should_show_splash(),
-            attach_console=self.should_attach_console(),
+            show_splash=self.splash_enabled,
+            attach_console=self.attach_console,
             splash_title=self.get_splash_title(),
             splash_renderer_factory=self.create_splash_renderer_factory(),
         )

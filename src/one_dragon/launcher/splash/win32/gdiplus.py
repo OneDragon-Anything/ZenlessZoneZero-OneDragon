@@ -5,17 +5,17 @@ import ctypes
 import sys
 from ctypes import wintypes
 
+from one_dragon.launcher.splash.canvas import CornerRadius, expand_radii
 from one_dragon.launcher.splash.win32.dwrite_text import (
     DirectWriteTextEngine,
     QueuedTextDraw,
 )
 
-# GDI+ 常量（Windows 内置 gdiplus.dll Flat C API）
+# GDI+ Flat C API 常量（Windows 内置 gdiplus.dll）
 PIXEL_FORMAT_32BPP_PARGB = 0x000E200B
 SMOOTHING_MODE_ANTIALIAS = 4
 PIXEL_OFFSET_MODE_HIGH_QUALITY = 2
-# TextRenderingHintAntiAlias(4): 纯灰度子像素抗锯齿，不做整数网格强制对齐；
-# 与物理像素字号配合可避免 AntiAliasGridFit(3) 在高 DPI 缩放下中文笔画粗细不均。
+# TextRenderingHintAntiAlias(4): 纯灰度抗锯齿不做整数网格对齐，避免高 DPI 下中文笔画粗细不均
 TEXT_RENDERING_HINT_ANTIALIAS = 4
 INTERPOLATION_MODE_HIGH_QUALITY_BICUBIC = 7
 UNIT_PIXEL = 2
@@ -26,29 +26,9 @@ LINE_CAP_ROUND = 2
 LINE_JOIN_ROUND = 2
 WRAP_MODE_TILE_FLIP_XY = 3
 STRING_ALIGNMENT_NEAR = 0
-STRING_ALIGNMENT_CENTER = 1
-STRING_ALIGNMENT_FAR = 2
 STRING_FORMAT_FLAG_NO_WRAP = 0x00001000
 COMBINE_MODE_REPLACE = 0
 MATRIX_ORDER_PREPEND = 0
-
-
-class GUID(ctypes.Structure):
-    _fields_ = [
-        ('Data1', wintypes.DWORD),
-        ('Data2', wintypes.WORD),
-        ('Data3', wintypes.WORD),
-        ('Data4', ctypes.c_ubyte * 8),
-    ]
-
-
-# GDI+ 内置 PNG 编码器 CLSID: {557CF406-1A04-11D3-9A73-0000F81EF32E}
-CLSID_ENCODER_PNG = GUID(
-    0x557CF406,
-    0x1A04,
-    0x11D3,
-    (ctypes.c_ubyte * 8)(0x9A, 0x73, 0x00, 0x00, 0xF8, 0x1E, 0xF3, 0x2E),
-)
 
 
 class GdiplusStartupInput(ctypes.Structure):
@@ -61,10 +41,7 @@ class GdiplusStartupInput(ctypes.Structure):
 
 
 class PointF(ctypes.Structure):
-    _fields_ = [
-        ('X', ctypes.c_float),
-        ('Y', ctypes.c_float),
-    ]
+    _fields_ = [('X', ctypes.c_float), ('Y', ctypes.c_float)]
 
 
 class RectF(ctypes.Structure):
@@ -93,10 +70,7 @@ class BITMAPINFOHEADER(ctypes.Structure):
 
 
 class BITMAPINFO(ctypes.Structure):
-    _fields_ = [
-        ('bmiHeader', BITMAPINFOHEADER),
-        ('bmiColors', wintypes.DWORD * 3),
-    ]
+    _fields_ = [('bmiHeader', BITMAPINFOHEADER), ('bmiColors', wintypes.DWORD * 3)]
 
 
 class BLENDFUNCTION(ctypes.Structure):
@@ -109,7 +83,7 @@ class BLENDFUNCTION(ctypes.Structure):
 
 
 class GdiplusApi:
-    """GDI+ Flat C API 封装与公共绘制/字体缓存工具，供默认和各游戏渲染器复用。"""
+    """GDI+ Flat C API 封装与字体/文本合批管理器，供 Win32SplashCanvas 复用。"""
 
     def __init__(self) -> None:
         if sys.platform != 'win32':
@@ -118,11 +92,7 @@ class GdiplusApi:
         self._configure_signatures()
         self._token = ctypes.c_void_p()
         startup_input = GdiplusStartupInput(1, None, False, False)
-        status = self.dll.GdiplusStartup(
-            ctypes.byref(self._token),
-            ctypes.byref(startup_input),
-            None,
-        )
+        status = self.dll.GdiplusStartup(ctypes.byref(self._token), ctypes.byref(startup_input), None)
         if status != 0:
             raise RuntimeError(f'GdiplusStartup 失败，状态码: {status}')
         self._font_families: dict[str, ctypes.c_void_p] = {}
@@ -139,12 +109,12 @@ class GdiplusApi:
         return self._dwrite is not None
 
     def begin_text_pass(self, *, use_dwrite: bool) -> None:
-        """开启一帧文本收集；当存在目标 DIB DC 且 DirectWrite 可用时合批延后绘制。"""
+        """开启一帧文本收集；存在 DIB DC 且 DirectWrite 可用时合批延后绘制。"""
         self._queued_texts.clear()
         self._defer_dwrite_text = bool(use_dwrite and self._dwrite is not None)
 
     def flush_text_pass(self, hdc: int, pixel_width: int, pixel_height: int) -> bool:
-        """在 GdipDeleteGraphics 释放图形上下文后，将已收集的文本经 DirectWrite 绘制到同一 DIB。"""
+        """在 GdipDeleteGraphics 后，将已收集的文本经 DirectWrite 绘制到同一 DIB。"""
         items = self._queued_texts
         self._queued_texts = []
         self._defer_dwrite_text = False
@@ -173,174 +143,77 @@ class GdiplusApi:
 
     def _configure_signatures(self) -> None:
         d = self.dll
-        vp = ctypes.c_void_p
-        pvp = ctypes.POINTER(ctypes.c_void_p)
-        cf = ctypes.c_float
-        ci = ctypes.c_int
-        cu = ctypes.c_uint32
+        vp, pvp = ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)
+        cf, ci, cu = ctypes.c_float, ctypes.c_int, ctypes.c_uint32
+        p_pt, p_rc = ctypes.POINTER(PointF), ctypes.POINTER(RectF)
+        wstr = wintypes.LPCWSTR
 
-        d.GdiplusStartup.argtypes = [pvp, ctypes.POINTER(GdiplusStartupInput), vp]
-        d.GdiplusStartup.restype = ci
+        specs: tuple[tuple[str, list[object]], ...] = (
+            ('GdiplusStartup', [pvp, ctypes.POINTER(GdiplusStartupInput), vp]),
+            ('GdipCreateBitmapFromScan0', [ci, ci, ci, ci, vp, pvp]),
+            ('GdipDisposeImage', [vp]),
+            ('GdipGetImageGraphicsContext', [vp, pvp]),
+            ('GdipDeleteGraphics', [vp]),
+            ('GdipGraphicsClear', [vp, cu]),
+            ('GdipSetSmoothingMode', [vp, ci]),
+            ('GdipSetPixelOffsetMode', [vp, ci]),
+            ('GdipSetTextRenderingHint', [vp, ci]),
+            ('GdipSetTextContrast', [vp, ctypes.c_uint]),
+            ('GdipSetInterpolationMode', [vp, ci]),
+            ('GdipSaveGraphics', [vp, ctypes.POINTER(cu)]),
+            ('GdipRestoreGraphics', [vp, cu]),
+            ('GdipTranslateWorldTransform', [vp, cf, cf, ci]),
+            ('GdipRotateWorldTransform', [vp, cf, ci]),
+            ('GdipScaleWorldTransform', [vp, cf, cf, ci]),
+            ('GdipResetWorldTransform', [vp]),
+            ('GdipSetClipPath', [vp, vp, ci]),
+            ('GdipDrawImageRectI', [vp, vp, ci, ci, ci, ci]),
+            ('GdipCreateSolidFill', [cu, pvp]),
+            ('GdipCreateLineBrush', [p_pt, p_pt, cu, cu, ci, pvp]),
+            ('GdipCreatePathGradientFromPath', [vp, pvp]),
+            ('GdipSetPathGradientPresetBlend', [vp, ctypes.POINTER(cu), ctypes.POINTER(cf), ci]),
+            ('GdipSetPathGradientCenterPoint', [vp, p_pt]),
+            ('GdipDeleteBrush', [vp]),
+            ('GdipCreatePen1', [cu, cf, ci, pvp]),
+            ('GdipSetPenStartCap', [vp, ci]),
+            ('GdipSetPenEndCap', [vp, ci]),
+            ('GdipSetPenLineJoin', [vp, ci]),
+            ('GdipDeletePen', [vp]),
+            ('GdipCreatePath', [ci, pvp]),
+            ('GdipDeletePath', [vp]),
+            ('GdipAddPathArc', [vp, cf, cf, cf, cf, cf, cf]),
+            ('GdipAddPathEllipse', [vp, cf, cf, cf, cf]),
+            ('GdipAddPathLine', [vp, cf, cf, cf, cf]),
+            ('GdipClosePathFigure', [vp]),
+            ('GdipFillPath', [vp, vp, vp]),
+            ('GdipDrawPath', [vp, vp, vp]),
+            ('GdipFillRectangle', [vp, vp, cf, cf, cf, cf]),
+            ('GdipFillEllipse', [vp, vp, cf, cf, cf, cf]),
+            ('GdipDrawEllipse', [vp, vp, cf, cf, cf, cf]),
+            ('GdipFillPolygon', [vp, vp, p_pt, ci, ci]),
+            ('GdipDrawPolygon', [vp, vp, p_pt, ci]),
+            ('GdipDrawLine', [vp, vp, cf, cf, cf, cf]),
+            ('GdipDrawLines', [vp, vp, p_pt, ci]),
+            ('GdipCreateFontFamilyFromName', [wstr, vp, pvp]),
+            ('GdipGetGenericFontFamilySansSerif', [pvp]),
+            ('GdipDeleteFontFamily', [vp]),
+            ('GdipCreateFont', [vp, cf, ci, ci, pvp]),
+            ('GdipDeleteFont', [vp]),
+            ('GdipStringFormatGetGenericTypographic', [pvp]),
+            ('GdipCloneStringFormat', [vp, pvp]),
+            ('GdipSetStringFormatAlign', [vp, ci]),
+            ('GdipSetStringFormatLineAlign', [vp, ci]),
+            ('GdipSetStringFormatFlags', [vp, ci]),
+            ('GdipDeleteStringFormat', [vp]),
+            ('GdipDrawString', [vp, wstr, ci, vp, p_rc, vp, vp]),
+            ('GdipMeasureString', [vp, wstr, ci, vp, p_rc, vp, p_rc, ctypes.POINTER(ci), ctypes.POINTER(ci)]),
+        )
+        for name, argtypes in specs:
+            fn = getattr(d, name)
+            fn.argtypes = argtypes
+            fn.restype = ci
         d.GdiplusShutdown.argtypes = [vp]
         d.GdiplusShutdown.restype = None
-
-        d.GdipCreateBitmapFromScan0.argtypes = [ci, ci, ci, ci, vp, pvp]
-        d.GdipCreateBitmapFromScan0.restype = ci
-        d.GdipDisposeImage.argtypes = [vp]
-        d.GdipDisposeImage.restype = ci
-        d.GdipSaveImageToFile.argtypes = [vp, wintypes.LPCWSTR, ctypes.POINTER(GUID), vp]
-        d.GdipSaveImageToFile.restype = ci
-
-        d.GdipGetImageGraphicsContext.argtypes = [vp, pvp]
-        d.GdipGetImageGraphicsContext.restype = ci
-        d.GdipDeleteGraphics.argtypes = [vp]
-        d.GdipDeleteGraphics.restype = ci
-        d.GdipGraphicsClear.argtypes = [vp, cu]
-        d.GdipGraphicsClear.restype = ci
-        d.GdipSetSmoothingMode.argtypes = [vp, ci]
-        d.GdipSetSmoothingMode.restype = ci
-        d.GdipSetPixelOffsetMode.argtypes = [vp, ci]
-        d.GdipSetPixelOffsetMode.restype = ci
-        d.GdipSetTextRenderingHint.argtypes = [vp, ci]
-        d.GdipSetTextRenderingHint.restype = ci
-        d.GdipSetTextContrast.argtypes = [vp, ctypes.c_uint]
-        d.GdipSetTextContrast.restype = ci
-        d.GdipSetInterpolationMode.argtypes = [vp, ci]
-        d.GdipSetInterpolationMode.restype = ci
-
-        d.GdipSaveGraphics.argtypes = [vp, ctypes.POINTER(cu)]
-        d.GdipSaveGraphics.restype = ci
-        d.GdipRestoreGraphics.argtypes = [vp, cu]
-        d.GdipRestoreGraphics.restype = ci
-        d.GdipTranslateWorldTransform.argtypes = [vp, cf, cf, ci]
-        d.GdipTranslateWorldTransform.restype = ci
-        d.GdipRotateWorldTransform.argtypes = [vp, cf, ci]
-        d.GdipRotateWorldTransform.restype = ci
-        d.GdipScaleWorldTransform.argtypes = [vp, cf, cf, ci]
-        d.GdipScaleWorldTransform.restype = ci
-        d.GdipResetWorldTransform.argtypes = [vp]
-        d.GdipResetWorldTransform.restype = ci
-
-        d.GdipSetClipPath.argtypes = [vp, vp, ci]
-        d.GdipSetClipPath.restype = ci
-        d.GdipDrawImageRectI.argtypes = [vp, vp, ci, ci, ci, ci]
-        d.GdipDrawImageRectI.restype = ci
-
-        d.GdipCreateSolidFill.argtypes = [cu, pvp]
-        d.GdipCreateSolidFill.restype = ci
-        d.GdipCreateLineBrush.argtypes = [
-            ctypes.POINTER(PointF),
-            ctypes.POINTER(PointF),
-            cu,
-            cu,
-            ci,
-            pvp,
-        ]
-        d.GdipCreateLineBrush.restype = ci
-        d.GdipCreatePathGradientFromPath.argtypes = [vp, pvp]
-        d.GdipCreatePathGradientFromPath.restype = ci
-        d.GdipSetPathGradientPresetBlend.argtypes = [
-            vp,
-            ctypes.POINTER(cu),
-            ctypes.POINTER(cf),
-            ci,
-        ]
-        d.GdipSetPathGradientPresetBlend.restype = ci
-        d.GdipSetPathGradientCenterPoint.argtypes = [vp, ctypes.POINTER(PointF)]
-        d.GdipSetPathGradientCenterPoint.restype = ci
-        d.GdipDeleteBrush.argtypes = [vp]
-        d.GdipDeleteBrush.restype = ci
-
-        d.GdipCreatePen1.argtypes = [cu, cf, ci, pvp]
-        d.GdipCreatePen1.restype = ci
-        d.GdipSetPenStartCap.argtypes = [vp, ci]
-        d.GdipSetPenStartCap.restype = ci
-        d.GdipSetPenEndCap.argtypes = [vp, ci]
-        d.GdipSetPenEndCap.restype = ci
-        d.GdipSetPenLineJoin.argtypes = [vp, ci]
-        d.GdipSetPenLineJoin.restype = ci
-        d.GdipDeletePen.argtypes = [vp]
-        d.GdipDeletePen.restype = ci
-
-        d.GdipCreatePath.argtypes = [ci, pvp]
-        d.GdipCreatePath.restype = ci
-        d.GdipDeletePath.argtypes = [vp]
-        d.GdipDeletePath.restype = ci
-        d.GdipAddPathArc.argtypes = [vp, cf, cf, cf, cf, cf, cf]
-        d.GdipAddPathArc.restype = ci
-        d.GdipAddPathEllipse.argtypes = [vp, cf, cf, cf, cf]
-        d.GdipAddPathEllipse.restype = ci
-        d.GdipAddPathLine.argtypes = [vp, cf, cf, cf, cf]
-        d.GdipAddPathLine.restype = ci
-        d.GdipClosePathFigure.argtypes = [vp]
-        d.GdipClosePathFigure.restype = ci
-
-        d.GdipFillPath.argtypes = [vp, vp, vp]
-        d.GdipFillPath.restype = ci
-        d.GdipDrawPath.argtypes = [vp, vp, vp]
-        d.GdipDrawPath.restype = ci
-        d.GdipFillRectangle.argtypes = [vp, vp, cf, cf, cf, cf]
-        d.GdipFillRectangle.restype = ci
-        d.GdipFillEllipse.argtypes = [vp, vp, cf, cf, cf, cf]
-        d.GdipFillEllipse.restype = ci
-        d.GdipDrawEllipse.argtypes = [vp, vp, cf, cf, cf, cf]
-        d.GdipDrawEllipse.restype = ci
-        d.GdipFillPolygon.argtypes = [vp, vp, ctypes.POINTER(PointF), ci, ci]
-        d.GdipFillPolygon.restype = ci
-        d.GdipDrawPolygon.argtypes = [vp, vp, ctypes.POINTER(PointF), ci]
-        d.GdipDrawPolygon.restype = ci
-        d.GdipDrawLine.argtypes = [vp, vp, cf, cf, cf, cf]
-        d.GdipDrawLine.restype = ci
-        d.GdipDrawLines.argtypes = [vp, vp, ctypes.POINTER(PointF), ci]
-        d.GdipDrawLines.restype = ci
-
-        d.GdipCreateFontFamilyFromName.argtypes = [wintypes.LPCWSTR, vp, pvp]
-        d.GdipCreateFontFamilyFromName.restype = ci
-        d.GdipGetGenericFontFamilySansSerif.argtypes = [pvp]
-        d.GdipGetGenericFontFamilySansSerif.restype = ci
-        d.GdipDeleteFontFamily.argtypes = [vp]
-        d.GdipDeleteFontFamily.restype = ci
-
-        d.GdipCreateFont.argtypes = [vp, cf, ci, ci, pvp]
-        d.GdipCreateFont.restype = ci
-        d.GdipDeleteFont.argtypes = [vp]
-        d.GdipDeleteFont.restype = ci
-
-        d.GdipStringFormatGetGenericTypographic.argtypes = [pvp]
-        d.GdipStringFormatGetGenericTypographic.restype = ci
-        d.GdipCloneStringFormat.argtypes = [vp, pvp]
-        d.GdipCloneStringFormat.restype = ci
-        d.GdipSetStringFormatAlign.argtypes = [vp, ci]
-        d.GdipSetStringFormatAlign.restype = ci
-        d.GdipSetStringFormatLineAlign.argtypes = [vp, ci]
-        d.GdipSetStringFormatLineAlign.restype = ci
-        d.GdipSetStringFormatFlags.argtypes = [vp, ci]
-        d.GdipSetStringFormatFlags.restype = ci
-        d.GdipDeleteStringFormat.argtypes = [vp]
-        d.GdipDeleteStringFormat.restype = ci
-
-        d.GdipDrawString.argtypes = [
-            vp,
-            wintypes.LPCWSTR,
-            ci,
-            vp,
-            ctypes.POINTER(RectF),
-            vp,
-            vp,
-        ]
-        d.GdipDrawString.restype = ci
-        d.GdipMeasureString.argtypes = [
-            vp,
-            wintypes.LPCWSTR,
-            ci,
-            vp,
-            ctypes.POINTER(RectF),
-            vp,
-            ctypes.POINTER(RectF),
-            ctypes.POINTER(ci),
-            ctypes.POINTER(ci),
-        ]
-        d.GdipMeasureString.restype = ci
 
     def configure_high_quality(self, gfx: ctypes.c_void_p) -> None:
         self.dll.GdipSetSmoothingMode(gfx, SMOOTHING_MODE_ANTIALIAS)
@@ -364,45 +237,23 @@ class GdiplusApi:
         return p
 
     def rounded_rect_path(
-        self,
-        x: float,
-        y: float,
-        w: float,
-        h: float,
-        r_tl: float,
-        r_tr: float | None = None,
-        r_br: float | None = None,
-        r_bl: float | None = None,
+        self, x: float, y: float, w: float, h: float, radius: CornerRadius
     ) -> ctypes.c_void_p:
-        r_tr = r_tl if r_tr is None else r_tr
-        r_br = r_tl if r_br is None else r_br
-        r_bl = r_tl if r_bl is None else r_bl
         max_r = min(w, h) / 2.0
-        r_tl = max(0.0, min(r_tl, max_r))
-        r_tr = max(0.0, min(r_tr, max_r))
-        r_br = max(0.0, min(r_br, max_r))
-        r_bl = max(0.0, min(r_bl, max_r))
-
+        r_tl, r_tr, r_br, r_bl = (max(0.0, min(r, max_r)) for r in expand_radii(radius))
         path = ctypes.c_void_p()
         self.dll.GdipCreatePath(0, ctypes.byref(path))
-        if r_tl > 0:
-            self.dll.GdipAddPathArc(path, x, y, r_tl * 2, r_tl * 2, 180.0, 90.0)
-        else:
-            self.dll.GdipAddPathLine(path, x, y, x, y)
-        if r_tr > 0:
-            self.dll.GdipAddPathArc(path, x + w - r_tr * 2, y, r_tr * 2, r_tr * 2, 270.0, 90.0)
-        else:
-            self.dll.GdipAddPathLine(path, x + w, y, x + w, y)
-        if r_br > 0:
-            self.dll.GdipAddPathArc(
-                path, x + w - r_br * 2, y + h - r_br * 2, r_br * 2, r_br * 2, 0.0, 90.0
-            )
-        else:
-            self.dll.GdipAddPathLine(path, x + w, y + h, x + w, y + h)
-        if r_bl > 0:
-            self.dll.GdipAddPathArc(path, x, y + h - r_bl * 2, r_bl * 2, r_bl * 2, 90.0, 90.0)
-        else:
-            self.dll.GdipAddPathLine(path, x, y + h, x, y + h)
+        corners = (
+            (r_tl, x, y, x, y, 180.0),
+            (r_tr, x + w - r_tr * 2, y, x + w, y, 270.0),
+            (r_br, x + w - r_br * 2, y + h - r_br * 2, x + w, y + h, 0.0),
+            (r_bl, x, y + h - r_bl * 2, x, y + h, 90.0),
+        )
+        for r, ax, ay, lx, ly, start_angle in corners:
+            if r > 0:
+                self.dll.GdipAddPathArc(path, ax, ay, r * 2, r * 2, start_angle, 90.0)
+            else:
+                self.dll.GdipAddPathLine(path, lx, ly, lx, ly)
         self.dll.GdipClosePathFigure(path)
         return path
 
@@ -426,8 +277,7 @@ class GdiplusApi:
         key = (h_align, v_align)
         if key in self._formats:
             return self._formats[key]
-        generic = ctypes.c_void_p()
-        fmt = ctypes.c_void_p()
+        generic, fmt = ctypes.c_void_p(), ctypes.c_void_p()
         self.dll.GdipStringFormatGetGenericTypographic(ctypes.byref(generic))
         self.dll.GdipCloneStringFormat(generic, ctypes.byref(fmt))
         self.dll.GdipSetStringFormatAlign(fmt, h_align)
@@ -444,31 +294,21 @@ class GdiplusApi:
         size_px: float,
         style: int = FONT_STYLE_REGULAR,
     ) -> float:
-        """按物理像素字号测量文本宽度；优先使用 DirectWrite 以与渲染字形严格一致。"""
+        """按物理像素字号测宽；优先走 DirectWrite 与渲染字形保持一致。"""
         if not text:
             return 0.0
         if self._dwrite is not None:
             with contextlib.suppress(Exception):
                 return self._dwrite.measure_text(
-                    text,
-                    family_name,
-                    size_px,
-                    bold=bool(style & FONT_STYLE_BOLD),
-                    italic=bool(style & FONT_STYLE_ITALIC),
+                    text, family_name, size_px,
+                    bold=bool(style & FONT_STYLE_BOLD), italic=bool(style & FONT_STYLE_ITALIC),
                 )
-        font = self.get_font(family_name, size_px, style)
-        fmt = self.get_format(STRING_ALIGNMENT_NEAR, STRING_ALIGNMENT_NEAR)
         bounds = RectF()
         self.dll.GdipMeasureString(
-            gfx,
-            text,
-            -1,
-            font,
+            gfx, text, -1, self.get_font(family_name, size_px, style),
             ctypes.byref(RectF(0.0, 0.0, 6000.0, 300.0)),
-            fmt,
-            ctypes.byref(bounds),
-            None,
-            None,
+            self.get_format(STRING_ALIGNMENT_NEAR, STRING_ALIGNMENT_NEAR),
+            ctypes.byref(bounds), None, None,
         )
         return float(bounds.Width)
 
@@ -489,37 +329,22 @@ class GdiplusApi:
         v_align: int = STRING_ALIGNMENT_NEAR,
         allow_dwrite: bool = True,
     ) -> None:
-        """按物理像素坐标与字号绘制抗锯齿文本；默认优先排队交由 DirectWrite 合批渲染。"""
         if not text:
             return
         if allow_dwrite and self._defer_dwrite_text and self._dwrite is not None:
             self._queued_texts.append(
                 QueuedTextDraw(
-                    text=text,
-                    family_name=family_name,
-                    size_px=size_px,
-                    color_argb=color,
-                    x=x,
-                    y=y,
-                    w=w,
-                    h=h,
-                    bold=bool(style & FONT_STYLE_BOLD),
-                    italic=bool(style & FONT_STYLE_ITALIC),
-                    h_align=h_align,
-                    v_align=v_align,
+                    text=text, family_name=family_name, size_px=size_px, color_argb=color,
+                    x=x, y=y, w=w, h=h,
+                    bold=bool(style & FONT_STYLE_BOLD), italic=bool(style & FONT_STYLE_ITALIC),
+                    h_align=h_align, v_align=v_align,
                 )
             )
             return
-        font = self.get_font(family_name, size_px, style)
-        fmt = self.get_format(h_align, v_align)
         brush = self.solid_brush(color)
         self.dll.GdipDrawString(
-            gfx,
-            text,
-            -1,
-            font,
+            gfx, text, -1, self.get_font(family_name, size_px, style),
             ctypes.byref(RectF(x, y, max(1.0, w), max(1.0, h))),
-            fmt,
-            brush,
+            self.get_format(h_align, v_align), brush,
         )
         self.dll.GdipDeleteBrush(brush)

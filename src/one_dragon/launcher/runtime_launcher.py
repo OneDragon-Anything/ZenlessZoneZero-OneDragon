@@ -49,7 +49,7 @@ class RuntimeLauncher(ExeLauncher):
         )
         return LauncherSplashController(
             cfg,
-            enabled=self.should_show_splash(),
+            enabled=self.splash_enabled,
             renderer_factory=self.create_splash_renderer_factory(),
         )
 
@@ -183,7 +183,7 @@ class RuntimeLauncher(ExeLauncher):
         splash_started = splash.start()
         try:
             self._sync_code(splash=splash)
-            if not self.should_attach_console():
+            if not self.attach_console:
                 self._hide_console()
             else:
                 # 终端启动同进程 GUI 时恢复 SIGINT 默认处理，确保 Ctrl+C 可直接打断 Qt 事件循环

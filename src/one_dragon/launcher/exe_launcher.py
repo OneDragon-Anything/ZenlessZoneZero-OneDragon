@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import argparse
-import os
 import sys
 from typing import TYPE_CHECKING
 
@@ -11,8 +10,6 @@ from one_dragon.launcher.splash import console_utils
 if TYPE_CHECKING:
     from one_dragon.launcher.splash.renderer import SplashRendererFactory
 
-_SKIP_UAC_ENV = 'ONE_DRAGON_SKIP_UAC'
-
 
 class ExeLauncher(LauncherBase):
     """EXE启动器基类"""
@@ -20,8 +17,8 @@ class ExeLauncher(LauncherBase):
     def __init__(self, description: str, version: str):
         LauncherBase.__init__(self, description)
         self.version = version
-        self._splash_enabled: bool = True
-        self._attach_console: bool = False
+        self.splash_enabled: bool = True
+        self.attach_console: bool = False
 
     def add_custom_arguments(self, parser: argparse.ArgumentParser) -> None:
         """添加自定义参数"""
@@ -34,12 +31,6 @@ class ExeLauncher(LauncherBase):
             action="store_true",
             help="仅使用命令行输出，不显示启动加载窗口",
         )
-
-    def should_show_splash(self) -> bool:
-        return self._splash_enabled
-
-    def should_attach_console(self) -> bool:
-        return self._attach_console
 
     def get_splash_title(self) -> str:
         """加载窗标题，具体游戏子类可覆写为品牌名。"""
@@ -90,7 +81,7 @@ class ExeLauncher(LauncherBase):
             print("错误：参数 --close-game, --shutdown, --hibernate, --sleep, --instance 只能在指定 --onedragon 时使用")
             sys.exit(1)
 
-        if os.environ.get(_SKIP_UAC_ENV) != '1' and not console_utils.is_user_admin():
+        if not console_utils.is_user_admin():
             hide_elevated = not args.onedragon and not args.console
             if not console_utils.elevate_self(sys.argv, hide_window=hide_elevated):
                 print("已取消管理员权限申请，启动中止")
@@ -106,9 +97,9 @@ class ExeLauncher(LauncherBase):
 
         owns = console_utils.owns_console()
         inherited_console = console_utils.get_console_hwnd() != 0 and not owns
-        self._attach_console = bool(args.console or inherited_console)
-        self._splash_enabled = not args.console
-        if not self._splash_enabled:
+        self.attach_console = bool(args.console or inherited_console)
+        self.splash_enabled = not args.console
+        if not self.splash_enabled:
             if owns:
                 console_utils.show_console_window()
         elif owns:
