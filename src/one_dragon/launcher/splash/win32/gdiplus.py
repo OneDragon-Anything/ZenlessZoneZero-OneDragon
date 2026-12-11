@@ -98,6 +98,7 @@ class GdiplusApi:
         self._font_families: dict[str, ctypes.c_void_p] = {}
         self._fonts: dict[tuple[str, float, int], ctypes.c_void_p] = {}
         self._formats: dict[tuple[int, int], ctypes.c_void_p] = {}
+        self._images: dict[str, ctypes.c_void_p] = {}
         self._dwrite: DirectWriteTextEngine | None = None
         self._defer_dwrite_text: bool = False
         self._queued_texts: list[QueuedTextDraw] = []
@@ -137,9 +138,23 @@ class GdiplusApi:
         for fam in self._font_families.values():
             self.dll.GdipDeleteFontFamily(fam)
         self._font_families.clear()
+        for image in self._images.values():
+            self.dll.GdipDisposeImage(image)
+        self._images.clear()
         if self._token.value:
             self.dll.GdiplusShutdown(self._token)
             self._token = ctypes.c_void_p()
+
+    def load_image(self, path: str) -> ctypes.c_void_p | None:
+        """按路径加载并缓存位图，加载失败返回 None。"""
+        cached = self._images.get(path)
+        if cached is not None:
+            return cached
+        bmp = ctypes.c_void_p()
+        if self.dll.GdipCreateBitmapFromFile(path, ctypes.byref(bmp)) != 0:
+            return None
+        self._images[path] = bmp
+        return bmp
 
     def _configure_signatures(self) -> None:
         d = self.dll
@@ -151,6 +166,7 @@ class GdiplusApi:
         specs: tuple[tuple[str, list[object]], ...] = (
             ('GdiplusStartup', [pvp, ctypes.POINTER(GdiplusStartupInput), vp]),
             ('GdipCreateBitmapFromScan0', [ci, ci, ci, ci, vp, pvp]),
+            ('GdipCreateBitmapFromFile', [wstr, pvp]),
             ('GdipDisposeImage', [vp]),
             ('GdipGetImageGraphicsContext', [vp, pvp]),
             ('GdipDeleteGraphics', [vp]),

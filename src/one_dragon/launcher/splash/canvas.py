@@ -148,6 +148,15 @@ class SplashCanvas(Protocol):
         round_cap: bool = False,
     ) -> None: ...
 
+    def draw_image(
+        self,
+        path: str,
+        x: float,
+        y: float,
+        w: float,
+        h: float,
+    ) -> None: ...
+
     def measure_text(
         self,
         text: str,
@@ -298,6 +307,9 @@ class DisplayListCanvas:
         round_cap: bool = False,
     ) -> None:
         self._emit('draw_polyline', tuple(points), color, width, round_cap=round_cap)
+
+    def draw_image(self, path: str, x: float, y: float, w: float, h: float) -> None:
+        self._emit('draw_image', path, x, y, w, h)
 
     def measure_text(
         self,

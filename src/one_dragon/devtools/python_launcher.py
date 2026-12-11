@@ -9,6 +9,7 @@ import signal
 import subprocess
 import sys
 import time
+import traceback
 from ctypes import wintypes
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -17,7 +18,7 @@ from colorama import Fore, Style, init
 
 from one_dragon.launcher.splash import console_utils
 from one_dragon.launcher.splash.controller import LauncherSplashController
-from one_dragon.launcher.splash.models import SplashConfig, SplashMode
+from one_dragon.launcher.splash.models import SplashConfig, SplashLogLevel, SplashMode
 from one_dragon.launcher.splash.window_probe import (
     WindowProbeResult,
     collect_process_tree_pids,
@@ -39,6 +40,7 @@ if TYPE_CHECKING:
 
 PYTHON_LAUNCHER_FRAMEWORK_LOG_FILE_NAME = 'python_launcher_framework.log'
 _GUI_BOOT_LOG_FILE_NAME = 'gui_boot.log'
+_MAX_REASON_CHARS = 160
 _SOURCE_STAGES: tuple[str, ...] = (
     '01 环境核验',
     '02 代码同步',
@@ -83,6 +85,33 @@ def print_message(message: str, level: str = "INFO", flush: bool = False) -> Non
 
     if _active_splash is not None:
         _active_splash.log(message, level=level, replace_last=flush)
+
+
+def _last_error_reason(splash: LauncherSplashController | None) -> str:
+    """取最近一条 ERROR 日志，作为退出码之外的真正失败原因。"""
+    if splash is None:
+        return ''
+    try:
+        entries = splash.output_hub.snapshot_entries()
+    except Exception:
+        return ''
+    for entry in reversed(entries):
+        if entry.level is not SplashLogLevel.ERROR:
+            continue
+        text = entry.compact_text.strip()
+        if not text:
+            continue
+        return text if len(text) <= _MAX_REASON_CHARS else text[:_MAX_REASON_CHARS] + '…'
+    return ''
+
+
+def _exception_brief() -> str:
+    """取当前异常的最后一环（类型与消息），窗口只来得及显示这一行。"""
+    lines = [ln.strip() for ln in traceback.format_exc().strip().splitlines() if ln.strip()]
+    if not lines:
+        return '未知异常'
+    last = lines[-1]
+    return last if len(last) <= _MAX_REASON_CHARS else last[:_MAX_REASON_CHARS] + '…'
 
 
 def create_git_progress_callback():
@@ -498,7 +527,7 @@ def sync_dependencies(ctx: OneDragonEnvContext) -> None:
         if _active_splash is not None and _active_splash.active:
             raise _SplashFatalError(
                 '运行环境检查未通过',
-                '请重新启动程序；若问题仍然存在，请下载最新安装器重新配置运行环境。',
+                msg or '请重新启动程序；若问题仍然存在，请下载最新安装器重新配置运行环境。',
             )
         with contextlib.suppress(EOFError):
             input("请重新启动程序；若问题仍然存在，请下载最新安装器重新配置运行环境。按回车键退出...")
@@ -572,22 +601,25 @@ def run_python(
             splash.mark_done('主界面已弹出')
             time.sleep(0.18)
     except _SplashFatalError as e:
+        reason = _last_error_reason(splash)
         print_message(e.title, "ERROR")
         if splash is not None and splash.active:
-            splash.show_error(e.title, e.detail, wait_for_close=True)
+            detail = reason if reason and reason != e.title else e.detail
+            splash.show_error(e.title, detail, wait_for_close=True)
             window_detected = True
         sys.exit(1)
     except SystemExit as e:
+        reason = _last_error_reason(splash)
         print_message(f"程序已退出，状态码：{e.code}", "ERROR")
         if e.code not in (None, 0) and splash is not None and splash.active:
-            splash.show_error('启动未能完成', f'程序已退出，状态码：{e.code}', wait_for_close=True)
+            detail = f'{reason}（退出码 {e.code}）' if reason else f'程序已退出，状态码：{e.code}'
+            splash.show_error('启动未能完成', detail, wait_for_close=True)
             window_detected = True
         raise
     except Exception as e:
         print_message(f"出现未处理的异常：{e}", "ERROR")
         if splash is not None and splash.active:
-            import traceback
-            splash.show_error('启动出现未处理异常', traceback.format_exc(), wait_for_close=True)
+            splash.show_error('启动出现未处理异常', _exception_brief(), wait_for_close=True)
             window_detected = True
     finally:
         if splash is not None:

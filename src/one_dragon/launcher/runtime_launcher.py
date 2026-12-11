@@ -10,7 +10,7 @@ from pathlib import Path
 from one_dragon.launcher.exe_launcher import ExeLauncher
 from one_dragon.launcher.splash import console_utils
 from one_dragon.launcher.splash.controller import LauncherSplashController
-from one_dragon.launcher.splash.models import SplashConfig, SplashMode
+from one_dragon.launcher.splash.models import SplashConfig, SplashLogLevel, SplashMode
 
 _RUNTIME_STAGES: tuple[str, ...] = (
     '01 启动自检',
@@ -18,6 +18,31 @@ _RUNTIME_STAGES: tuple[str, ...] = (
     '03 加载面板',
     '04 面板就绪',
 )
+
+_MAX_REASON_CHARS = 160
+
+
+def _exit_detail(splash: LauncherSplashController, code: object) -> str:
+    """退出码之外补上最近一条 ERROR 日志，否则用户只看得到一串数字。"""
+    reason = ''
+    with contextlib.suppress(Exception):
+        for entry in reversed(splash.output_hub.snapshot_entries()):
+            text = entry.compact_text.strip()
+            if entry.level is SplashLogLevel.ERROR and text:
+                reason = text
+                break
+    if len(reason) > _MAX_REASON_CHARS:
+        reason = reason[:_MAX_REASON_CHARS] + '…'
+    return f'{reason}（退出码 {code}）' if reason else f'退出码: {code}'
+
+
+def _exception_brief(tb: str) -> str:
+    """取 traceback 的最后一环（异常类型与消息），窗口只来得及显示这一行。"""
+    lines = [ln.strip() for ln in tb.strip().splitlines() if ln.strip()]
+    if not lines:
+        return '未知异常'
+    last = lines[-1]
+    return last if len(last) <= _MAX_REASON_CHARS else last[:_MAX_REASON_CHARS] + '…'
 
 
 class RuntimeLauncher(ExeLauncher):
@@ -201,12 +226,12 @@ class RuntimeLauncher(ExeLauncher):
             self._do_run_gui()
         except SystemExit as exc:
             if exc.code not in (None, 0) and splash.active:
-                splash.show_error('启动器异常退出', f'退出码: {exc.code}', wait_for_close=True)
+                splash.show_error('启动器异常退出', _exit_detail(splash, exc.code), wait_for_close=True)
             raise
         except Exception:
             tb = traceback.format_exc()
             if splash.active:
-                splash.show_error('启动失败，请查看下方日志', tb, wait_for_close=True)
+                splash.show_error('启动失败', _exception_brief(tb), wait_for_close=True)
                 sys.exit(1)
             self._show_fatal_error(tb)
         finally:

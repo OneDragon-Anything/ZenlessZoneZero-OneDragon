@@ -134,6 +134,11 @@ class Win32SplashCanvas:
 
         # GDI+ PathGradientPresetBlend 口径为 0.0=外缘、1.0=圆心，与跨平台 (0.0=圆心, 1.0=外缘) 相反
         gdi_stops = sorted(((1.0 - max(0.0, min(1.0, pos)), col) for pos, col in stops), key=lambda it: it[0])
+        # GDI+ 要求 positions 首尾必须恰好是 0.0 与 1.0，否则填充结果未定义（实测会画成纯白）
+        if gdi_stops[0][0] > 0.0:
+            gdi_stops.insert(0, (0.0, gdi_stops[0][1]))
+        if gdi_stops[-1][0] < 1.0:
+            gdi_stops.append((1.0, gdi_stops[-1][1]))
         count = len(gdi_stops)
         colors = (ctypes.c_uint32 * count)(*(col for _, col in gdi_stops))
         positions = (ctypes.c_float * count)(*(pos for pos, _ in gdi_stops))
@@ -184,6 +189,12 @@ class Win32SplashCanvas:
         pen = self._api.pen(color, width, round_cap=round_cap)
         self._api.dll.GdipDrawLines(self._gfx, pen, pts, count)
         self._api.dll.GdipDeletePen(pen)
+
+    def draw_image(self, path: str, x: float, y: float, w: float, h: float) -> None:
+        bmp = self._api.load_image(path)
+        if bmp is None:
+            return
+        self._api.dll.GdipDrawImageRectI(self._gfx, bmp, int(x), int(y), int(w), int(h))
 
     def _resolve_family(self, font_family: str, text: str) -> str:
         # 仅在无 DirectWrite 退回 GDI+ 时规避 Consolas 遇中文回退宋体的问题
