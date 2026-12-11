@@ -11,8 +11,12 @@
 
 from __future__ import annotations
 
+import contextlib
+import ctypes
 import os
 import sys
+
+_ATTACH_PARENT_PROCESS = 0xFFFFFFFF
 
 
 def bootstrap_standard_streams() -> None:
@@ -28,6 +32,39 @@ def bootstrap_standard_streams() -> None:
             # 空设备要一直开着供整个进程生命周期使用，不能交给 with 管理
             stream = open(os.devnull, mode, encoding='utf-8')  # noqa: SIM115
         setattr(sys, name, stream)
+
+
+def attach_console() -> bool:
+    """窗口子系统的构建按需取一个控制台，并把标准流改绑到它上面。
+
+    优先挂到父 shell 的控制台（从 cmd / PowerShell 启动），拿不到就新建一个
+    （双击、计划任务）。成功后 ``print`` 才会出现在屏幕上而不是空设备里。
+
+    注意这里换的是 ``sys.stdout`` 对象而不是重开 fd 1：窗口子系统的进程根本没有
+    可用的标准句柄，``bootstrap_standard_streams`` 早就把它接到空设备了。
+    """
+    if sys.platform != 'win32':
+        return False
+
+    kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+    if not kernel32.AttachConsole(_ATTACH_PARENT_PROCESS):
+        if not kernel32.AllocConsole():
+            return False
+
+    for name, target, mode in (
+        ('stdin', 'CONIN$', 'r'),
+        ('stdout', 'CONOUT$', 'w'),
+        ('stderr', 'CONOUT$', 'w'),
+    ):
+        with contextlib.suppress(OSError):
+            # 行缓冲：关掉它用户会盯着空白控制台，直到进程结束才一次刷出来
+            # 控制台流要一直开着供整个进程生命周期使用，不能交给 with 管理
+            stream = open(  # noqa: SIM115
+                target, mode, encoding='utf-8', errors='replace',
+                buffering=1 if mode == 'w' else -1,
+            )
+            setattr(sys, name, stream)
+    return True
 
 
 def _open_fd(fd: int, mode: str):
