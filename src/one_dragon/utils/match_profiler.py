@@ -21,7 +21,15 @@ from pathlib import Path
 _ENV_KEY = 'OD_MATCH_PROFILE'
 _DUMP_INTERVAL_SEC = 20.0
 _DUMP_EVERY_CALLS = 500
+_SAMPLE_CAP = 512  # 每个分组的样本上限，超过就隔点丢弃一半，防止长跑时内存无界增长
 _OUTPUT_PATH = Path('.log') / 'match_profile.txt'
+
+
+def _push_sample(bucket: list[float], value: float) -> None:
+    """有界采样：满了就丢掉一半旧样本再追加，保留原有分布形状。"""
+    if len(bucket) >= _SAMPLE_CAP:
+        del bucket[1::2]
+    bucket.append(value)
 
 
 def _percentile(values: list[float], pct: float) -> float:
@@ -48,6 +56,8 @@ class MatchProfiler:
         # 默认关闭：统计本身有计时与字典累加开销，只在做性能对比时按需开启。
         self.enabled: bool = os.environ.get(_ENV_KEY, '0') != '0'
         self._lock = threading.Lock()
+        # 落盘用独立锁：只保护写文件这一步，避免两个线程各自 build 完再交错覆盖
+        self._write_lock = threading.Lock()
         self._caller: dict[str, list[float]] = defaultdict(list)
         self._label: dict[str, list[float]] = defaultdict(list)
         self._shape: dict[tuple[int, int, int, int, bool], list[float]] = defaultdict(list)
@@ -103,9 +113,9 @@ class MatchProfiler:
                source_w: int, source_h: int, template_w: int, template_h: int,
                has_mask: bool) -> None:
         with self._lock:
-            self._caller[caller].append(elapsed)
-            self._label[label or '(未知)'].append(elapsed)
-            self._shape[(source_w, source_h, template_w, template_h, has_mask)].append(elapsed)
+            _push_sample(self._caller[caller], elapsed)
+            _push_sample(self._label[label or '(未知)'], elapsed)
+            _push_sample(self._shape[(source_w, source_h, template_w, template_h, has_mask)], elapsed)
             self._total_count += 1
             self._total_time += elapsed
             if has_mask:
@@ -181,14 +191,20 @@ class MatchProfiler:
         return '\n'.join(lines)
 
     def _dump(self) -> None:
+        with self._lock:
+            if self._total_count == 0:
+                # 一个样本都没有就不落盘，否则会用空报告盖掉上一次的有效数据
+                return
         report = self._build_report()
-        try:
-            _OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
-            _OUTPUT_PATH.write_text(report, encoding='utf-8')
-            self._last_dump_at = time.time()
-        except OSError:
-            # 探针自身失败不应影响业务；交给 atexit 再试一次
-            pass
+        with self._write_lock:
+            try:
+                _OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
+                _OUTPUT_PATH.write_text(report, encoding='utf-8')
+                with self._lock:
+                    self._last_dump_at = time.time()
+            except OSError:
+                # 探针自身失败不应影响业务；交给 atexit 再试一次
+                pass
 
     def dump(self) -> None:
         """立即写一次报告。"""
@@ -199,4 +215,6 @@ class MatchProfiler:
 
 
 profiler = MatchProfiler()
-atexit.register(profiler.dump)
+if profiler.enabled:
+    # 关闭时连退出钩子都不挂，避免进程结束时写空报告覆盖上一次的有效数据
+    atexit.register(profiler.dump)
