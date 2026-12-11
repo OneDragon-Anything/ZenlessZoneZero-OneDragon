@@ -129,25 +129,41 @@ def check_entry_opt_pos_at_right(ctx: ZContext, screen: MatLike, ignore_events: 
         return mr
 
 
-def check_event_text_and_run(op: ZOperation, screen: MatLike, handlers: List[EventOcrResultHandler],
-                             force_bottom_fallback: bool = False) -> OperationRoundResult:
+# OCR 白字提取阈值
+# 零号银行新版界面里 离开 的亮度刚好卡在检测边缘 DET 只框住最后一个字（"离开" -> "开"）
+# 随后被单字符过滤丢掉 表现为一个选项都匹配不到 退化成"点击最下方文本" -> 死循环
+# 因此标准阈值匹配不到任何选项时 用更低的阈值再扫一次
+_WHITE_THRESHOLD: int = 230
+_WHITE_THRESHOLD_RELAXED: int = 200
+
+# 兜底点击最下方文本时 要跳过的文本
+# 零号银行的"翻看长达十多页的银行规则"点了只是展开规则面板 界面不退出 会让整个任务卡死在银行
+_BOTTOM_CLICK_SKIP_WORDS: tuple[str, ...] = ('银行规则', '查看积分福利')
+
+
+def _ocr_event_text(op: ZOperation, part: MatLike, white_threshold: int) -> dict:
     """
-    识别当前事件的文本 并做出选择
-    :param force_bottom_fallback: 调试模式下也使用 点击最下方选项 的兜底 零号业绩速刷需要靠它离开事件
+    按指定白字阈值提取文字后做 OCR
+    :param white_threshold: 白字下限 越低保留的文字越多 也越容易带进干扰
     """
-    area = get_event_text_area(op.ctx)
-    part = cv2_utils.crop_image_only(screen, area.rect)
-    white = cv2.inRange(part, (230, 230, 230), (255, 255, 255))
+    white = cv2.inRange(part, (white_threshold, white_threshold, white_threshold), (255, 255, 255))
     white = cv2_utils.dilate(white, 5)
     to_ocr = cv2.bitwise_and(part, part, mask=white)
+    return op.ctx.ocr.run_ocr(to_ocr)
 
-    ocr_result_map = op.ctx.ocr.run_ocr(to_ocr)
 
+def _match_event_handlers(area: ScreenArea, ocr_result_map: dict,
+                          handlers: List[EventOcrResultHandler]) -> tuple[
+        Optional[EventOcrResultHandler], Optional[MatchResultList],
+        Optional[EventOcrResultHandler], Optional[MatchResult]]:
+    """
+    在识别结果里匹配 handler
+    :return: (目标 handler, 目标位置, 事件标记 handler, 最下方可点击文本的位置)
+    """
     target_handler: Optional[EventOcrResultHandler] = None
     target_mrl: Optional[MatchResultList] = None
 
     event_mark_handler: Optional[EventOcrResultHandler] = None
-    event_mark_mrl: Optional[MatchResultList] = None
 
     ocr_result_list: List[str] = []
     mrl_list: List[MatchResultList] = []
@@ -159,6 +175,9 @@ def check_event_text_and_run(op: ZOperation, screen: MatLike, handlers: List[Eve
         mrl.add_offset(area.left_top)
         ocr_result_list.append(ocr_result)
         mrl_list.append(mrl)
+
+        if any(word in ocr_result for word in _BOTTOM_CLICK_SKIP_WORDS):
+            continue  # 这些文本点了不会退出事件 不能作为兜底点击目标
 
         if bottom_opt_pos is None or mrl.max.center.y > bottom_opt_pos.center.y:
             bottom_opt_pos = mrl.max
@@ -185,10 +204,32 @@ def check_event_text_and_run(op: ZOperation, screen: MatLike, handlers: List[Eve
         if handler.is_event_mark:
             if event_mark_handler is None:
                 event_mark_handler = handler
-                event_mark_mrl = mrl
         elif target_handler is None:
             target_handler = handler
             target_mrl = mrl
+
+    return target_handler, target_mrl, event_mark_handler, bottom_opt_pos
+
+
+def check_event_text_and_run(op: ZOperation, screen: MatLike, handlers: List[EventOcrResultHandler],
+                             force_bottom_fallback: bool = False) -> OperationRoundResult:
+    """
+    识别当前事件的文本 并做出选择
+    :param force_bottom_fallback: 调试模式下也使用 点击最下方选项 的兜底 零号业绩速刷需要靠它离开事件
+    """
+    area = get_event_text_area(op.ctx)
+    part = cv2_utils.crop_image_only(screen, area.rect)
+
+    target_handler, target_mrl, event_mark_handler, bottom_opt_pos = _match_event_handlers(
+        area, _ocr_event_text(op, part, _WHITE_THRESHOLD), handlers)
+
+    # 只有存在真正的选项 handler 时才值得再扫一次 全是事件标记的话扫多少遍也匹配不到
+    if target_handler is None and any(not handler.is_event_mark for handler in handlers):
+        relaxed = _match_event_handlers(
+            area, _ocr_event_text(op, part, _WHITE_THRESHOLD_RELAXED), handlers)
+        if relaxed[0] is not None:
+            log.warning('标准阈值未识别到选项 放宽白字阈值后识别到 [%s]', relaxed[0].target_cn)
+            target_handler, target_mrl, event_mark_handler, bottom_opt_pos = relaxed
 
     if op.ctx.env_config.is_debug and not force_bottom_fallback:
         # 调试模式下 不进行兜底 尽量补全事件选项
