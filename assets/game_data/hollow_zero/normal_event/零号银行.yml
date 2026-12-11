@@ -1,8 +1,12 @@
 - entry_name: "零号银行"
   event_name: "零号银行"
   options:
-    - option_name: "领取存款返利"
+    # 新版界面：先点展开，展开后再点离开退出
+    # 旧版界面没有"展开"，不会被误匹配
+    - option_name: "展开"
+      wait: 0.5
 
+    - option_name: "领取存款返利"
     - option_name: "存款"
     - option_name: "离开"
       # 有可能识别错误
