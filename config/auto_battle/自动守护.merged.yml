@@ -423,10 +423,6 @@
         - "agent_name": "浮波柚叶"
           "op_name": "按键-切换角色"
         "states": "![前台-浮波柚叶] & [浮波柚叶-能量]{0, 120}"
-      - "operations":
-        - "agent_name": "洛克茜"
-          "op_name": "按键-切换角色"
-        "states": "![前台-洛克茜] & [洛克茜-能量]{90, 120}"
       - "states": "![自定义-血量扣减, 0, 8]"
         "sub_handlers":
         - "operations":
@@ -9540,7 +9536,7 @@
           "repeat": 8
         - "op_name": "等待秒数"
           "seconds": 1
-        "states": "[闪避识别-黄光, 0, 0.5] & ![自定义-动作不打断]"
+        "states": "[自定义-黄光切人, 0, 1]"
       - "debug_name": "闪避反击-礼尚往来"
         "operations":
         - "op_name": "按键-闪避"
@@ -9618,19 +9614,11 @@
       - "debug_name": "能量不足-申请切走并攒能量"
         "operations":
         - "op_name": "设置状态"
-          "seconds": 1
           "state": "自定义-合轴时间"
         - "op_name": "按键-普通攻击"
           "post_delay": 0.25
           "repeat": 8
         "states": "[洛克茜-能量]{0, 89}"
-    - "debug_name": "后台能量够-申请合轴切入"
-      "interrupt_states": "![后台-洛克茜]"
-      "operations":
-      - "op_name": "设置状态"
-        "seconds": 1
-        "state": "自定义-合轴时间"
-      "states": "[后台-洛克茜] & [洛克茜-能量]{90, 120}"
     - "interrupt_states": "[前台-能量, 0, 0.1] & ![前台-菲欧妮]"
       "states": "[前台-菲欧妮]"
       "sub_handlers":
