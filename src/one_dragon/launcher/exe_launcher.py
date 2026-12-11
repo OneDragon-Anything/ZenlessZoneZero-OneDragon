@@ -4,7 +4,6 @@ import argparse
 import sys
 from typing import TYPE_CHECKING
 
-from one_dragon.devtools.std_stream_bootstrap import attach_console
 from one_dragon.launcher.launcher_base import LauncherBase
 from one_dragon.launcher.splash import console_utils
 
@@ -76,11 +75,6 @@ class ExeLauncher(LauncherBase):
         """执行主要逻辑"""
         if args.version:
             self.show_version()
-
-        # 窗口子系统的构建没有自带控制台，--onedragon / --console 这两条要看输出的
-        # 路径得自己取一个，否则 show_console_window() 只会作用在零句柄上
-        if (args.onedragon or args.console) and not console_utils.get_console_hwnd():
-            attach_console()
 
         if not args.onedragon and (args.close_game or args.shutdown or args.hibernate or args.sleep or args.instance):
             console_utils.show_console_window()
