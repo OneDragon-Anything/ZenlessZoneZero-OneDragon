@@ -34,6 +34,19 @@ def bootstrap_standard_streams() -> None:
         setattr(sys, name, stream)
 
 
+def stdout_is_redirected() -> bool:
+    """标准输出是否指向某个有效句柄（管道或文件重定向）。
+
+    ``bootstrap_standard_streams`` 在句柄可用时会接管 fd 1，接不到才退到空设备，
+    所以 ``os.fstat(1)`` 能通过就说明输出已经有人接，不该再改成控制台。
+    """
+    try:
+        os.fstat(1)
+    except OSError:
+        return False
+    return True
+
+
 def attach_console() -> bool:
     """窗口子系统的构建按需取一个控制台，并把标准流改绑到它上面。
 
