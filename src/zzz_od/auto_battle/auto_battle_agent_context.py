@@ -37,14 +37,18 @@ _AGENT_LIST_DIFF_SECONDS: float = 30.0  # 名单持续对不上这个时长就�
 
 # 战斗头像槽位的固定落位 = 头像模板左上角在槽位裁剪块内的坐标，1080p 下恒定。
 # 前台槽位头像左对齐，但 avatar_1_ 有两套采集框（134x51 宽框 / 150x50 老尺寸宽框），
-# 框宽不同起点就不同，必须按模板宽度分别给；后台槽位基本居中：实测头像-3-2 落 10、
-# 头像-3-3 落 9，所以匹配时留 ±2px 容差取最优。
+# 框宽不同起点就不同，必须按模板宽度分别给；后台槽位按槽位序号各给一个常量，
+# 实测头像-3-2 落 10、头像-3-3 落 9、头像-2-2 落 9（843 张 1080p 战斗截图标定）。
 _AVATAR_POSITION_FRONT: dict[int, tuple[int, int]] = {
     134: (24, 10),
     150: (10, 10),
 }
-_AVATAR_POSITION_BACK: tuple[int, int] = (10, 10)
-_AVATAR_POSITION_TOLERANCE: int = 2
+# key 是 _check_agent_in_parallel 里的槽位序号：1=头像-3-2、2=头像-3-3、3=头像-2-2
+_AVATAR_POSITION_BACK: dict[int, tuple[int, int]] = {
+    1: (10, 10),
+    2: (9, 10),
+    3: (9, 10),
+}
 
 _agent_state_check_method: dict[AgentStateCheckWay, Callable] = {
     AgentStateCheckWay.COLOR_RANGE_CONNECT: agent_state_checker.check_cnt_by_color_range,
@@ -470,7 +474,7 @@ class AutoBattleAgentContext:
 
         for i in range(4):
             if should_check[i]:
-                future_list.append(_battle_agent_context_executor.submit(self._match_agent_in, area_img[i], i == 0, possible_agents, area_rect[i]))
+                future_list.append(_battle_agent_context_executor.submit(self._match_agent_in, area_img[i], i == 0, possible_agents, area_rect[i], i))
             else:
                 future_list.append(None)
 
@@ -500,6 +504,7 @@ class AutoBattleAgentContext:
         is_front: bool,
         possible_agents: list[tuple[Agent, str | None]],
         area_rect: Rect,
+        slot_index: int,
     ) -> tuple[Agent | None, str | None]:
         """
         在候选列表中匹配角色
@@ -508,6 +513,7 @@ class AutoBattleAgentContext:
             is_front: 识别的是否前台角色
             possible_agents: 需要识别的代理人列表
             area_rect: 头像裁剪区域，用于 overlay 识别框坐标偏移
+            slot_index: 槽位序号（0=前台、1=头像-3-2、2=头像-3-3、3=头像-2-2），用于查固定落位
 
         Returns:
             匹配命中的代理人和对应的皮肤模板
@@ -540,7 +546,7 @@ class AutoBattleAgentContext:
                     template = self.ctx.template_loader.get_template('battle', template_name)
                     if template is None or template.raw is None:
                         continue
-                    mrl = self._match_avatar(img, template_name, template, is_front)
+                    mrl = self._match_avatar(img, template_name, template, is_front, slot_index)
                     if mrl.max is None:
                         continue
                     if mrl.max.confidence < best_confidence:
@@ -564,6 +570,7 @@ class AutoBattleAgentContext:
         template_name: str,
         template: TemplateInfo,
         is_front: bool,
+        slot_index: int,
     ) -> MatchResultList:
         """
         在槽位的固定落位处匹配单个头像模板
@@ -571,15 +578,19 @@ class AutoBattleAgentContext:
         :param template_name: 完整模板名
         :param template: 模板信息，用于按宽度选落位
         :param is_front: 是否前台头像
+        :param slot_index: 槽位序号，后台按它取落位
         :return: 匹配结果
         """
-        position = _AVATAR_POSITION_FRONT.get(template.raw.shape[1]) if is_front else _AVATAR_POSITION_BACK
+        if is_front:
+            position = _AVATAR_POSITION_FRONT.get(template.raw.shape[1])
+        else:
+            position = _AVATAR_POSITION_BACK.get(slot_index)
         if position is None:
-            # 没见过的采集框宽度说明落位无从判断，退回滑窗，避免按错位置把角色判成别人
+            # 没见过的采集框宽度、或没标定过的槽位说明落位无从判断，退回滑窗，
+            # 避免按错位置把角色判成别人
             return self.ctx.tm.match_template(img, 'battle', template_name, threshold=0.8)
         return self.ctx.tm.match_template_blackout(
-            img, 'battle', template_name, position,
-            threshold=0.8, tolerance=_AVATAR_POSITION_TOLERANCE)
+            img, 'battle', template_name, position, threshold=0.8)
 
     def _check_agent_state_in_parallel(self, screen: MatLike, screenshot_time: float, agent_state_list: list[CheckAgentState]) -> list[StateRecord]:
         """
