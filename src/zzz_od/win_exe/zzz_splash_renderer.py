@@ -18,7 +18,7 @@ _RADIUS = 12.0
 
 _WATERMARK = 'ONE DRAGON'
 _BRAND = '绝区零 一条龙'
-_FONT = 'Microsoft YaHei'
+_FONT = 'Microsoft YaHei UI'
 
 # 色板：key 与网页版 CSS 变量一一对应
 _DARK: dict[str, int] = {
@@ -192,7 +192,7 @@ class ZzzSplashRenderer:
 
         # 角落标注构建形态与版本；mode_tag 已由 controller 拼成「源码 · v0.0.0」
         canvas.draw_text(
-            snapshot.mode_tag, _FONT, 10.5 * s, palette['muted'],
+            snapshot.mode_tag, _FONT, 12 * s, palette['muted'],
             ox + cw - 148 * s, oy + 12 * s, 128 * s, 16 * s,
             h_align=Align.FAR, v_align=Align.CENTER,
         )
@@ -206,7 +206,7 @@ class ZzzSplashRenderer:
             canvas.draw_image(self._logo, ox + cw / 2 - size / 2, oy + 96 * s, size, size)
 
         canvas.draw_text(
-            _BRAND, _FONT, 13 * s, palette['muted'],
+            _BRAND, _FONT, 14 * s, palette['muted'],
             ox, oy + 183 * s, cw, 20 * s, h_align=Align.CENTER,
         )
 
@@ -214,7 +214,7 @@ class ZzzSplashRenderer:
         line_w = cw - 76 * s
         bar_y = oy + (_CARD_H - 28) * s
         canvas.draw_text(
-            snapshot.stage_title or '正在准备', _FONT, 13 * s, palette['muted'],
+            snapshot.stage_title or '正在准备', _FONT, 14 * s, palette['muted'],
             left, bar_y - 26 * s, line_w, 18 * s,
         )
         percent = round(max(0.0, min(100.0, snapshot.progress)))
@@ -246,18 +246,18 @@ class ZzzSplashRenderer:
         """失败提示画在卡片上，等用户点关闭。"""
         palette = self._palette
         canvas.draw_text(
-            snapshot.error_title or '启动没有完成', _FONT, 13 * s, palette['accent'],
-            ox, oy + 96 * s, cw, 22 * s, bold=True, h_align=Align.CENTER,
+            snapshot.error_title or '启动没有完成', _FONT, 14 * s, palette['accent'],
+            ox, oy + 96 * s, cw, 24 * s, bold=True, h_align=Align.CENTER,
         )
         # 错误详情由 controller 追加进日志，这里取最后一条；取不到再退回阶段文案
         detail = snapshot.logs[-1].compact_text if snapshot.logs else ''
         if not detail:
             detail = snapshot.stage_detail or snapshot.stage_title or ''
-        lines = self._wrap_text(canvas, detail, 13 * s, cw - 92 * s, 3)
+        lines = self._wrap_text(canvas, detail, 14 * s, cw - 92 * s, 3)
         for index, line in enumerate(lines):
             canvas.draw_text(
-                line, _FONT, 13 * s, palette['muted'],
-                ox + 46 * s, oy + (126 + index * 22) * s, cw - 92 * s, 22 * s,
+                line, _FONT, 14 * s, palette['muted'],
+                ox + 46 * s, oy + (128 + index * 24) * s, cw - 92 * s, 24 * s,
                 h_align=Align.CENTER,
             )
 
@@ -295,7 +295,7 @@ class ZzzSplashRenderer:
             palette['edge'], 1.0 * s,
         )
         canvas.draw_text(
-            label, _FONT, 13 * s, palette['fg'],
+            label, _FONT, 14 * s, palette['fg'],
             ox + lx * s, oy + ly * s, lw * s, lh * s,
             h_align=Align.CENTER, v_align=Align.CENTER,
         )
