@@ -39,9 +39,9 @@ _battle_state_check_executor = ThreadPoolExecutor(thread_name_prefix='od_battle_
 BTN_BAN_CHECK_INTERVAL: float = 0.02  # 按键禁用的识别间隔秒
 
 # 快速支援头像在槽位裁剪块内的固定落位（模板左上角），1080p 下恒定。
-# 槽位 96×96 比模板 76×76 大 20px 且头像居中，实测落位就是正中；±2px 容差覆盖抖动。
+# 槽位 96×96 比模板 76×76 大 20px 且头像居中，实测落位就是正中 (10,10)：
+# 843 张 1080p 战斗截图里命中 6 帧，落位全部一致。
 _QUICK_AVATAR_POSITION: tuple[int, int] = (10, 10)
-_SLOT_POSITION_TOLERANCE: int = 2
 
 
 class AutoBattleContext:
@@ -926,7 +926,7 @@ class AutoBattleContext:
                         continue
                     mrl = self.ctx.tm.match_template_blackout(
                         img, 'battle', template_to_check, _QUICK_AVATAR_POSITION,
-                        threshold=0.8, tolerance=_SLOT_POSITION_TOLERANCE)
+                        threshold=0.8)
                     if mrl.max is not None:
                         return agent
         finally:
