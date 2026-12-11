@@ -1,82 +1,114 @@
+"""绝区零加载窗皮肤：圆角卡片、径向光晕、英文水印、居中图标与底部进度条。
+
+只用 ``SplashCanvas`` 的跨平台指令，不碰任何 Win32 调用，换渲染后端不影响视觉。
+深浅两套色板在窗口创建时按系统主题定一次。
+"""
+
 from __future__ import annotations
 
-import math
+import os
 
-from one_dragon.launcher.splash.canvas import (
-    Align,
-    SplashCanvas,
-    argb,
-    hex_argb,
-    lerp_argb,
-)
-from one_dragon.launcher.splash.models import (
-    ButtonHitBox,
-    SplashLogLevel,
-    SplashSnapshot,
-    SplashStageStatus,
-)
-from one_dragon.launcher.splash.output_hub import smart_elide_text
+from one_dragon.launcher.splash.canvas import Align, SplashCanvas, argb
+from one_dragon.launcher.splash.models import ButtonHitBox, SplashSnapshot
 
-# 绝区零加载窗尺寸与色板（对齐 overlay_hud.qml 与 angel1254mc/zone-ui）
-_CARD_WIDTH = 700
-_CARD_HEIGHT_COMPACT = 344
-_CARD_HEIGHT_EXPANDED = 582
-_SHADOW_MARGIN = 18
-_FRAME_INSET = 8.0
-_TITLE_BAR_HEIGHT = 42
-_LOG_SECTION_Y = 236
-_COMPACT_LOG_ROWS = 2
-_EXPANDED_LOG_ROWS = 10
-_LOG_ROW_HEIGHT = 25
+_CARD_W = 520
+_CARD_H = 300
+_SHADOW = 16
+_RADIUS = 12.0
 
-_ZH_FONT = 'Microsoft YaHei'
-_MONO_FONT = 'Consolas'
+_WATERMARK = 'ONE DRAGON'
+_BRAND = '绝区零 一条龙'
+_FONT = 'Microsoft YaHei'
 
-_RGB_LIME = (147, 186, 0)     # #93BA00
-_RGB_YELLOW = (252, 220, 0)   # #FCDC00
-_HEX_YELLOW = '#ffd400'
-_HEX_CYAN = '#00e5ff'
-_HEX_DANGER = '#c01e03'
-_HEX_DANGER_BRIGHT = '#ff4b3a'
-_HEX_PASS = '#93ba00'
+# 色板：key 与网页版 CSS 变量一一对应
+_DARK: dict[str, int] = {
+    'bg': argb(255, 0x0E, 0x0E, 0x11),
+    'bg_top': argb(255, 0x17, 0x13, 0x1B),
+    'muted': argb(255, 0x91, 0x8D, 0x9B),
+    'fg': argb(255, 0xED, 0xED, 0xF2),
+    'warm': argb(51, 0xFF, 0x79, 0x6F),
+    'soft': argb(26, 0xFF, 0xAE, 0x78),
+    'cool': argb(41, 0x7E, 0x60, 0xC4),
+    'watermark': argb(16, 0xFF, 0xFF, 0xFF),
+    'accent': argb(255, 0xFF, 0x79, 0x6F),
+    'accent_2': argb(255, 0xFF, 0xC0, 0x6B),
+    'track': argb(23, 0xFF, 0xFF, 0xFF),
+    'edge': argb(18, 0xFF, 0xFF, 0xFF),
+}
 
-_LOG_LEVEL_COLORS: dict[SplashLogLevel, str] = {
-    SplashLogLevel.DEBUG: '#8c8c8c',
-    SplashLogLevel.INFO: '#00e5ff',
-    SplashLogLevel.PASS: '#93ba00',
-    SplashLogLevel.WARNING: '#ffd400',
-    SplashLogLevel.ERROR: '#ff4b3a',
+_LIGHT: dict[str, int] = {
+    'bg': argb(255, 0xF7, 0xF6, 0xFA),
+    'bg_top': argb(255, 0xFF, 0xFF, 0xFF),
+    'muted': argb(255, 0x78, 0x74, 0x7F),
+    'fg': argb(255, 0x1B, 0x1B, 0x21),
+    'warm': argb(16, 0xE8, 0x56, 0x4A),
+    'soft': argb(18, 0x8C, 0x9A, 0xB8),
+    'cool': argb(14, 0x7E, 0x60, 0xC4),
+    'watermark': argb(8, 0x00, 0x00, 0x00),
+    'accent': argb(255, 0xE8, 0x56, 0x4A),
+    'accent_2': argb(255, 0xED, 0x9A, 0x3C),
+    'track': argb(26, 0x00, 0x00, 0x00),
+    'edge': argb(18, 0x00, 0x00, 0x00),
 }
 
 
-def _zzz_accent_phase(elapsed_sec: float) -> float:
-    """zone-ui 1500ms 正弦往返脉冲时钟。"""
-    return 0.5 - 0.5 * math.cos(2.0 * math.pi * ((elapsed_sec + 0.3) / 1.5))
+def _fade(color: int) -> int:
+    """同色但全透明，用于把光晕边缘收干净。"""
+    return color & 0x00FFFFFF
+
+
+def _is_light_theme() -> bool:
+    """系统是否使用浅色主题，读不到时按深色处理。"""
+    try:
+        import winreg
+
+        key_path = r'Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path) as key:
+            value, _ = winreg.QueryValueEx(key, 'AppsUseLightTheme')
+            return bool(value)
+    except Exception:
+        return False
+
+
+def _logo_path() -> str | None:
+    """居中显示的图标文件路径，找不到时返回 None。"""
+    try:
+        from one_dragon.utils import os_utils
+
+        path = os_utils.get_resource_path('assets', 'ui', 'logo.ico')
+        return path if os.path.isfile(path) else None
+    except Exception:
+        return None
 
 
 class ZzzSplashRenderer:
-    """绝区零专属加载窗皮肤（纯跨平台 ``SplashCanvas`` 指令，不依赖操作系统后端）。"""
+    """绝区零加载窗皮肤（纯跨平台 ``SplashCanvas`` 指令，不依赖操作系统后端）。"""
 
     def __init__(self) -> None:
+        self._palette = _LIGHT if _is_light_theme() else _DARK
+        self._logo = _logo_path()
         self._hitboxes: list[ButtonHitBox] = []
 
     @property
     def shadow_margin(self) -> int:
-        return _SHADOW_MARGIN
+        return _SHADOW
 
     @property
     def expanded_log_rows(self) -> int:
-        return _EXPANDED_LOG_ROWS
+        # 这版皮肤不展示日志列表，滚动与展开都不占行
+        return 0
 
     def canvas_size(self, expanded: bool) -> tuple[int, int]:
-        card_h = _CARD_HEIGHT_EXPANDED if expanded else _CARD_HEIGHT_COMPACT
-        return _CARD_WIDTH + _SHADOW_MARGIN * 2, card_h + _SHADOW_MARGIN * 2
+        del expanded
+        return _CARD_W + _SHADOW * 2, _CARD_H + _SHADOW * 2
 
     def hit_test(self, lx: float, ly: float) -> str | None:
         for box in self._hitboxes:
             if box.contains(lx, ly):
                 return box.action
         return None
+
+    # ---- 底板：阴影 + 卡片底色，按尺寸缓存，每帧只重绘前景 ----
 
     def paint_backdrop(
         self,
@@ -86,85 +118,56 @@ class ZzzSplashRenderer:
         is_error: bool,
         dpi_scale: float,
     ) -> None:
-        card_h = _CARD_HEIGHT_EXPANDED if expanded else _CARD_HEIGHT_COMPACT
-        self._paint_shadow(canvas, card_h, dpi_scale, is_error)
-        self._paint_panel_shell(canvas, card_h, dpi_scale, is_error)
+        del expanded
+        s = dpi_scale
+        ox = oy = _SHADOW * s
+        cw, ch = _CARD_W * s, _CARD_H * s
+        radius = _RADIUS * s
+        palette = self._palette
 
-    def _paint_shadow(self, canvas: SplashCanvas, card_h: int, s: float, is_error: bool) -> None:
-        ox = oy = _SHADOW_MARGIN * s
-        shadow_rgb = (110, 14, 6) if is_error else (0, 0, 0)
-        steps = 12
-        for step in range(steps, 0, -1):
-            expand = step * 1.25 * s
-            t = 1.0 - (step - 1) / steps
-            alpha = max(2, int(2 + 18 * (t * t)))
+        for grow, alpha in ((6.0, 10), (3.0, 14), (1.0, 18)):
             canvas.fill_rounded_rect(
-                ox - expand, oy - expand + 3.0 * s,
-                _CARD_WIDTH * s + expand * 2, card_h * s + expand * 2,
-                (16.0 + step * 0.65) * s, argb(alpha, *shadow_rgb),
+                ox - grow * s, oy - grow * s + 2.0 * s,
+                cw + grow * 2 * s, ch + grow * 2 * s,
+                radius + grow * s, argb(alpha, 0, 0, 0),
             )
 
-    def _paint_panel_shell(
-        self, canvas: SplashCanvas, card_h: int, s: float, is_error: bool
-    ) -> None:
-        ox = oy = _SHADOW_MARGIN * s
-        w, h = _CARD_WIDTH * s, card_h * s
-
-        # 3px 黑 keyline + 1px 左上受光亮边 + 4px 工业描边环
-        canvas.fill_rounded_rect(ox, oy, w, h, 16.0 * s, hex_argb('#000000'))
-        canvas.fill_rounded_rect(
-            ox + 3 * s, oy + 3 * s, w - 6 * s, h - 6 * s, 13.0 * s,
-            hex_argb(_HEX_DANGER if is_error else '#474747'),
-        )
-        canvas.fill_rounded_rect(
-            ox + 4 * s, oy + 4 * s, w - 7 * s, h - 7 * s, 12.5 * s,
-            hex_argb('#5a1710' if is_error else '#333333'),
-        )
-
-        inset = _FRAME_INSET * s
-        ix, iy, iw, ih = ox + inset, oy + inset, w - inset * 2, h - inset * 2
-
         canvas.save()
-        canvas.clip_rounded_rect(ix, iy, iw, ih, 9.0 * s)
+        canvas.clip_rounded_rect(ox, oy, cw, ch, radius)
         canvas.fill_linear_gradient_rect(
-            ix, iy, iw, ih, ix, iy, ix, iy + ih, hex_argb('#1d1d1d'), hex_argb('#090909')
+            ox, oy, cw, ch,
+            ox, oy, ox + cw * 0.45, oy + ch,
+            palette['bg_top'], palette['bg'],
         )
-
-        # 39.8° 连续斜纹与菱形点阵
-        dx_span = ih * math.tan(math.radians(39.8))
-        hatch_color = argb(11, 255, 255, 255)
-        x_cur = ix - dx_span
-        while x_cur < ix + iw + dx_span:
-            canvas.draw_line(x_cur, iy + ih, x_cur + dx_span, iy, hatch_color, 2.5 * s)
-            x_cur += 12.5 * s
-
-        dot_color = argb(10, 255, 255, 255)
-        step = 11.5 * s
-        row_idx = 0
-        y_dot = iy + (_TITLE_BAR_HEIGHT + 6.0) * s
-        y_limit = oy + (_LOG_SECTION_Y - 2.0) * s
-        while y_dot < y_limit:
-            x_dot = ix + 7.0 * s + ((step / 2.0) if (row_idx % 2 == 1) else 0.0)
-            while x_dot < ix + iw - 5.0 * s:
-                canvas.fill_ellipse(x_dot, y_dot, 1.7 * s, 1.7 * s, dot_color)
-                x_dot += step
-            y_dot += step * 0.85
-            row_idx += 1
-
-        # 右上角倾斜水印
-        canvas.save()
-        canvas.translate(ox + 422.0 * s, oy + 68.0 * s)
-        canvas.rotate(-12.0)
-        canvas.draw_text(
-            'ONE DRAGON', 'Segoe UI', 48.0 * s, argb(11, 255, 255, 255),
-            0.0, 0.0, 400.0 * s, 72.0 * s, bold=True, italic=True, transformed=True,
-        )
+        self._glow(canvas, ox, oy, cw, ch, 0.84, 0.06, palette['warm'])
+        self._glow(canvas, ox, oy, cw, ch, 0.10, 0.96, palette['cool'])
+        self._glow(canvas, ox, oy, cw, ch, 0.46, 0.44, palette['soft'])
         canvas.restore()
 
-        log_y = oy + _LOG_SECTION_Y * s
-        canvas.fill_rect(ix, log_y, iw, (iy + ih) - log_y, hex_argb('#080808'))
-        canvas.draw_line(ix, log_y, ix + iw, log_y, hex_argb('#282828'), 2.0 * s)
-        canvas.restore()
+        canvas.stroke_rounded_rect(ox, oy, cw, ch, radius, palette['edge'], 1.0 * s)
+
+    def _glow(
+        self,
+        canvas: SplashCanvas,
+        ox: float,
+        oy: float,
+        cw: float,
+        ch: float,
+        cx_ratio: float,
+        cy_ratio: float,
+        color: int,
+    ) -> None:
+        """一团边缘渐隐的径向光晕，位置按卡片宽高比例给。"""
+        radius = cw * 0.62
+        cx = ox + cw * cx_ratio
+        cy = oy + ch * cy_ratio
+        canvas.fill_radial_ellipse(
+            cx - radius, cy - radius, radius * 2, radius * 2,
+            [(0.0, color), (0.62, _fade(color))],
+            center=(cx, cy),
+        )
+
+    # ---- 前景：水印、图标、品牌名、进度条、失败态 ----
 
     def paint_foreground(
         self,
@@ -175,499 +178,149 @@ class ZzzSplashRenderer:
         elapsed_sec: float,
         hovered_action: str | None = None,
     ) -> None:
-        show_expanded = snapshot.expanded or snapshot.is_error
-        card_h = _CARD_HEIGHT_EXPANDED if show_expanded else _CARD_HEIGHT_COMPACT
+        del elapsed_sec
+        s = dpi_scale
+        ox = oy = _SHADOW * s
+        cw, ch = _CARD_W * s, _CARD_H * s
+        palette = self._palette
         self._hitboxes = []
-        self._draw_title_bar(canvas, snapshot, dpi_scale, hovered_action)
-        self._draw_hero(canvas, snapshot, dpi_scale, elapsed_sec)
-        self._draw_step_pips(canvas, snapshot, dpi_scale, elapsed_sec)
-        self._draw_progress_bar(canvas, snapshot, dpi_scale, elapsed_sec)
-        self._draw_console(canvas, snapshot, card_h, dpi_scale, hovered_action, elapsed_sec)
 
-    def _draw_title_bar(
-        self, canvas: SplashCanvas, snap: SplashSnapshot, s: float, hovered_action: str | None
-    ) -> None:
-        ox = oy = _SHADOW_MARGIN * s
-        inset = _FRAME_INSET * s
-        bar_w = (_CARD_WIDTH - _FRAME_INSET * 2) * s
-        bar_h = _TITLE_BAR_HEIGHT * s
-
-        canvas.fill_rounded_rect(
-            ox + inset, oy + inset, bar_w, bar_h, (9 * s, 9 * s, 0.0, 0.0),
-            hex_argb(_HEX_DANGER if snap.is_error else _HEX_YELLOW),
-        )
-
-        fg_hex = '#ffffff' if snap.is_error else '#0d0d0d'
-        title_px, sub_px, chip_px = 19.5 * s, 13.5 * s, 13.5 * s
-
-        title_w = canvas.measure_text(snap.title, _ZH_FONT, title_px, bold=True)
         canvas.draw_text(
-            snap.title, _ZH_FONT, title_px, hex_argb(fg_hex),
-            ox + inset + 15 * s, oy + inset, title_w + 10 * s, bar_h,
-            bold=True, v_align=Align.CENTER,
+            _WATERMARK, _FONT, 40 * s, palette['watermark'],
+            ox + 13 * s, oy + 6 * s, cw, 48 * s, bold=True,
         )
 
-        sub_x = ox + inset + 15 * s + title_w + 8 * s
-        sub_w = canvas.measure_text(snap.subtitle, _MONO_FONT, sub_px, bold=True)
+        # 角落标注构建形态与版本；mode_tag 已由 controller 拼成「源码 · v0.0.0」
         canvas.draw_text(
-            snap.subtitle, _MONO_FONT, sub_px, hex_argb(fg_hex, 190 if snap.is_error else 155),
-            sub_x, oy + inset + 1.5 * s, sub_w + 8 * s, bar_h,
-            bold=True, v_align=Align.CENTER,
+            snapshot.mode_tag, _FONT, 10.5 * s, palette['muted'],
+            ox + cw - 148 * s, oy + 12 * s, 128 * s, 16 * s,
+            h_align=Align.FAR, v_align=Align.CENTER,
         )
 
-        chip_x = sub_x + sub_w + 10 * s
-        chip_w = canvas.measure_text(snap.mode_tag, _ZH_FONT, chip_px, bold=True) + 18 * s
-        chip_h = 25 * s
-        chip_y = oy + inset + (bar_h - chip_h) / 2.0
-        canvas.fill_rounded_rect(chip_x, chip_y, chip_w, chip_h, 5 * s, hex_argb('#0d0d0d'))
-        canvas.draw_text(
-            snap.mode_tag, _ZH_FONT, chip_px,
-            hex_argb('#ff9c8f' if snap.is_error else _HEX_YELLOW),
-            chip_x, chip_y, chip_w, chip_h,
-            bold=True, h_align=Align.CENTER, v_align=Align.CENTER,
-        )
-
-        # 顶栏右侧仅保留 CMD 与异常关闭，日志展开按钮位于日志框右上角
-        cursor_lx = _CARD_WIDTH - 18.0
-        btn_h = 27.0
-        btn_ly = _FRAME_INSET + (_TITLE_BAR_HEIGHT - btn_h) / 2.0
-
-        def _title_colors(hovered: bool) -> tuple[int, int, int]:
-            if hovered:
-                return hex_argb('#0d0d0d'), hex_argb('#0d0d0d'), hex_argb('#ffffff' if snap.is_error else _HEX_YELLOW)
-            if snap.is_error:
-                return argb(72, 0, 0, 0), argb(120, 255, 255, 255), hex_argb('#ffffff')
-            return argb(34, 13, 13, 13), argb(104, 13, 13, 13), hex_argb('#0d0d0d')
-
-        if snap.is_error:
-            cursor_lx -= 28.0
-            fc, bc, tc = _title_colors(hovered_action == 'close')
-            self._draw_button(
-                canvas, 'close', '×', cursor_lx, btn_ly, 28.0, btn_h, s,
-                fill_c=fc, border_c=bc, text_c=tc, radius=(btn_h * s) / 2.0, border_w=1.5 * s, font_px=13.5 * s,
-            )
-            cursor_lx -= 8.0
-
-        if snap.can_toggle_console:
-            cmd_label = '隐藏CMD' if snap.console_visible else 'CMD'
-            cmd_lw = max(54.0, canvas.measure_text(cmd_label, _ZH_FONT, 13.5 * s, bold=True) / s + 18.0)
-            cursor_lx -= cmd_lw
-            fc, bc, tc = _title_colors(hovered_action == 'toggle_cmd')
-            self._draw_button(
-                canvas, 'toggle_cmd', cmd_label, cursor_lx, btn_ly, cmd_lw, btn_h, s,
-                fill_c=fc, border_c=bc, text_c=tc, radius=(btn_h * s) / 2.0, border_w=1.5 * s, font_px=13.5 * s,
-            )
-
-    def _draw_hero(
-        self, canvas: SplashCanvas, snap: SplashSnapshot, s: float, elapsed_sec: float
-    ) -> None:
-        ox = oy = _SHADOW_MARGIN * s
-        self._draw_fairy_badge(canvas, ox + 68.0 * s, oy + 102.0 * s, 36.0 * s, elapsed_sec, snap.is_error)
-        self._draw_dynamic_island(canvas, ox + 122.0 * s, oy + 66.0 * s, 550.0 * s, 46.0 * s, s, snap, elapsed_sec)
-
-        meta_px = 13.0 * s
-        left_meta = (
-            'LAUNCH ABORTED // CHECK CONSOLE LOG BELOW'
-            if snap.is_error
-            else (snap.stage_detail or f'BOOT SEQUENCE // STAGE {snap.stage_index + 1:02d} OF {max(1, len(snap.stages)):02d}')
-        )
-        right_meta = 'STATUS: ERROR' if snap.is_error else ('STATUS: READY' if snap.is_done else 'FAIRY LINK: ONLINE')
-        right_w = canvas.measure_text(right_meta, _MONO_FONT, meta_px, bold=True) + 6 * s
-        left_budget = 550.0 * s - right_w - 16 * s
-        left_text = smart_elide_text(
-            left_meta, left_budget, lambda txt: canvas.measure_text(txt, _MONO_FONT, meta_px, bold=True)
-        )
-        canvas.draw_text(
-            left_text, _MONO_FONT, meta_px, hex_argb('#a6a6a6'),
-            ox + 128.0 * s, oy + 120.0 * s, left_budget, 20.0 * s,
-            bold=True, v_align=Align.CENTER,
-        )
-        right_color = hex_argb(_HEX_DANGER_BRIGHT if snap.is_error else (_HEX_PASS if snap.is_done else _HEX_CYAN))
-        canvas.draw_text(
-            right_meta, _MONO_FONT, meta_px, right_color,
-            ox + 122.0 * s + 550.0 * s - right_w - 4 * s, oy + 120.0 * s, right_w, 20.0 * s,
-            bold=True, h_align=Align.FAR, v_align=Align.CENTER,
-        )
-
-    def _draw_fairy_badge(
-        self,
-        canvas: SplashCanvas,
-        cx: float,
-        cy: float,
-        radius: float,
-        elapsed_sec: float,
-        is_error: bool,
-    ) -> None:
-        """按 assets/ui/fairy_badge/q_badge.svg + triangles.svg 比例矢量绘制 Fairy 徽章。"""
-        scale = radius / 130.0
-
-        # 逆时针青色椭圆光晕（8s/圈）
-        canvas.save()
-        canvas.translate(cx, cy)
-        if not is_error:
-            canvas.rotate(-(elapsed_sec * 45.0) % 360.0)
-        canvas.scale(1.0, 0.72)
-        glow_r = radius * 1.52
-        glow_rgb = (255, 75, 58) if is_error else (0, 229, 255)
-        canvas.fill_radial_ellipse(
-            -glow_r, -glow_r, glow_r * 2, glow_r * 2,
-            ((0.0, argb(230, *glow_rgb)), (0.48, argb(115, *glow_rgb)), (1.0, argb(0, *glow_rgb))),
-        )
-        canvas.restore()
-
-        canvas.save()
-        canvas.translate(cx, cy)
-        canvas.fill_radial_ellipse(
-            -radius, -radius, radius * 2, radius * 2,
-            ((0.0, hex_argb('#3d63e8')), (0.55, hex_argb('#1f41de')), (1.0, hex_argb('#16359e'))),
-            center=(-radius * 0.16, -radius * 0.2),
-        )
-        for r_svg, sw_svg, color_hex in (
-            (130.0, 6.0, '#ffffff'),
-            (91.5, 16.0, '#00126e'),
-            (61.0, 35.0, '#c4c2c6'),
-            (47.0, 13.0, '#7e8eba'),
-            (39.0, 5.0, '#5a7ec0'),
-            (30.0, 13.0, '#1e64ba'),
-        ):
-            r_px = r_svg * scale
-            canvas.stroke_ellipse(-r_px, -r_px, r_px * 2, r_px * 2, hex_argb(color_hex), max(1.0, sw_svg * scale))
-
-        core_r = 23.0 * scale
-        canvas.fill_ellipse(-core_r, -core_r, core_r * 2, core_r * 2, hex_argb('#082f7b'))
-        hl_x, hl_y, hl_r = 44.88 * scale, 33.0 * scale, 22.5 * scale
-        canvas.fill_ellipse(hl_x - hl_r, hl_y - hl_r, hl_r * 2, hl_r * 2, argb(205, 196, 198, 208))
-
-        # 顺时针旋转四枚三角（6s/圈）
-        canvas.save()
-        if not is_error:
-            canvas.rotate((elapsed_sec * 60.0) % 360.0)
-        tri_pts = ((0.0, -122.0 * scale), (-32.0 * scale, -88.0 * scale), (32.0 * scale, -88.0 * scale))
-        tri_color = hex_argb('#00126e')
-        for _ in range(4):
-            canvas.fill_polygon(tri_pts, tri_color)
-            canvas.rotate(90.0)
-        canvas.restore()
-        canvas.restore()
-
-    def _draw_dynamic_island(
-        self,
-        canvas: SplashCanvas,
-        x: float,
-        y: float,
-        w: float,
-        h: float,
-        s: float,
-        snap: SplashSnapshot,
-        elapsed_sec: float,
-    ) -> None:
-        canvas.fill_rounded_rect(x, y, w, h, h / 2.0, hex_argb('#070707'))
-        canvas.stroke_rounded_rect(x, y, w, h, h / 2.0, hex_argb('#2f2f2f'), 1.5 * s)
-
-        period = 1.6 if snap.is_error else 2.5
-        flow_pos = (elapsed_sec / period) % 1.0
-        arc_frac = (86.0 * s) / (2.0 * (w - h) + math.pi * h)
-        c1 = hex_argb(_HEX_DANGER_BRIGHT if snap.is_error else _HEX_YELLOW)
-        c2 = hex_argb(_HEX_YELLOW if snap.is_error else _HEX_CYAN)
-        self._stroke_capsule_arc(canvas, x, y, w, h, s, flow_pos, flow_pos + arc_frac, c1)
-        self._stroke_capsule_arc(canvas, x, y, w, h, s, flow_pos + 0.5, flow_pos + 0.5 + arc_frac, c2)
-
-        dot_c = hex_argb(_HEX_DANGER_BRIGHT if snap.is_error else (_HEX_PASS if snap.is_done else _HEX_CYAN))
-        canvas.fill_ellipse(x + 18 * s, y + (h - 10 * s) / 2.0, 10 * s, 10 * s, dot_c)
-
-        pct_px = 19.5 * s
-        pct_text = 'ERR' if snap.is_error else f'{round(max(0.0, min(100.0, snap.progress)))}%'
-        pct_w = max(56 * s, canvas.measure_text(pct_text, _MONO_FONT, pct_px, bold=True) + 8 * s)
-        canvas.draw_text(
-            pct_text, _MONO_FONT, pct_px,
-            hex_argb(_HEX_DANGER_BRIGHT if snap.is_error else _HEX_YELLOW),
-            x + w - pct_w - 16 * s, y, pct_w, h,
-            bold=True, h_align=Align.FAR, v_align=Align.CENTER,
-        )
-
-        title_px = 18.5 * s
-        title_text = snap.error_title if (snap.is_error and snap.error_title) else snap.stage_title
-        title_budget = w - 36 * s - pct_w - 22 * s
-        fitted = smart_elide_text(
-            title_text, title_budget, lambda txt: canvas.measure_text(txt, _ZH_FONT, title_px, bold=True)
-        )
-        canvas.draw_text(
-            fitted, _ZH_FONT, title_px, hex_argb('#ffffff'),
-            x + 36 * s, y, title_budget, h, bold=True, v_align=Align.CENTER,
-        )
-
-    def _stroke_capsule_arc(
-        self,
-        canvas: SplashCanvas,
-        x: float,
-        y: float,
-        w: float,
-        h: float,
-        s: float,
-        t0: float,
-        t1: float,
-        color: int,
-    ) -> None:
-        segs = 28
-        pts = [
-            (x + px, y + py)
-            for i in range(segs + 1)
-            for px, py in (self._capsule_point_at(w, h, t0 + (t1 - t0) * i / segs),)
-        ]
-        canvas.draw_polyline(pts, color, 3.0 * s, round_cap=True)
-
-    @staticmethod
-    def _capsule_point_at(w: float, h: float, t: float) -> tuple[float, float]:
-        r = h / 2.0
-        line_len = w - h
-        arc_len = math.pi * r
-        d = (t % 1.0) * (2.0 * line_len + 2.0 * arc_len)
-        if d < line_len:
-            return r + d, 0.5
-        d -= line_len
-        if d < arc_len:
-            a = d / r
-            return w - r + r * math.sin(a), r - r * math.cos(a)
-        d -= arc_len
-        if d < line_len:
-            return w - r - d, h - 0.5
-        a2 = (d - line_len) / r
-        return r - r * math.sin(a2), h - r + r * math.cos(a2)
-
-    def _draw_step_pips(
-        self, canvas: SplashCanvas, snap: SplashSnapshot, s: float, elapsed_sec: float
-    ) -> None:
-        count = len(snap.stages)
-        if count <= 0:
-            return
-        ox = oy = _SHADOW_MARGIN * s
-        left, total_w, gap = ox + 26.0 * s, (_CARD_WIDTH - 52.0) * s, 12.0 * s
-        item_w = (total_w - gap * (count - 1)) / count
-        pip_y, pip_h = oy + 154.0 * s, 11.0 * s
-        skew_dx = pip_h * math.tan(math.radians(24.0))
-
-        pulse = _zzz_accent_phase(elapsed_sec)
-        live_accent = lerp_argb(_RGB_LIME, _RGB_YELLOW, pulse)
-        ring_alpha = int(50 + 185 * pulse)
-
-        for idx, stage in enumerate(snap.stages):
-            ix = left + idx * (item_w + gap)
-            bx, bw = ix + 2.5 * s, item_w - 5.0 * s
-            poly = ((bx + skew_dx, pip_y), (bx + bw, pip_y), (bx + bw - skew_dx, pip_y + pip_h), (bx, pip_y + pip_h))
-            if stage.status is SplashStageStatus.DONE:
-                fill_c, text_c = hex_argb('#c8c8c8'), hex_argb('#d8d8d8')
-            elif stage.status is SplashStageStatus.CURRENT:
-                fill_c, text_c = live_accent, hex_argb('#fcdc00')
-            elif stage.status is SplashStageStatus.ERROR:
-                fill_c, text_c = hex_argb(_HEX_DANGER_BRIGHT), hex_argb(_HEX_DANGER_BRIGHT)
-            else:
-                fill_c, text_c = hex_argb('#2f2f2f'), hex_argb('#808080')
-
-            if stage.status is SplashStageStatus.CURRENT:
-                pad = 2.8 * s
-                outer = (
-                    (bx + skew_dx - pad, pip_y - pad),
-                    (bx + bw + pad, pip_y - pad),
-                    (bx + bw - skew_dx + pad, pip_y + pip_h + pad),
-                    (bx - pad, pip_y + pip_h + pad),
-                )
-                canvas.stroke_polygon(outer, lerp_argb(_RGB_LIME, _RGB_YELLOW, pulse, alpha=ring_alpha), 1.8 * s)
-
-            canvas.fill_polygon(poly, fill_c)
-            canvas.draw_text(
-                stage.label, _ZH_FONT, 14.5 * s, text_c,
-                ix, pip_y + pip_h + 6 * s, item_w, 22 * s, bold=True, v_align=Align.CENTER,
-            )
-
-    def _draw_progress_bar(
-        self, canvas: SplashCanvas, snap: SplashSnapshot, s: float, elapsed_sec: float
-    ) -> None:
-        x, y = (_SHADOW_MARGIN + 26.0) * s, (_SHADOW_MARGIN + 203.0) * s
-        w, h = (_CARD_WIDTH - 52.0) * s, 16.0 * s
-        r = h / 2.0
-
-        canvas.fill_rounded_rect(x - 2.5 * s, y - 2.5 * s, w + 5 * s, h + 5 * s, r + 2.5 * s, hex_argb('#000000'))
-        canvas.fill_rounded_rect(x, y, w, h, r, hex_argb('#171717'))
-        canvas.stroke_rounded_rect(x, y, w, h, r, hex_argb('#343434'), 1.5 * s)
-
-        pct = max(0.0, min(100.0, snap.progress)) / 100.0
-        fill_w = max(h if pct > 0.0 else 0.0, w * pct)
-        if fill_w <= 0.0:
+        if snapshot.is_error:
+            self._paint_error(canvas, snapshot, ox, oy, cw, ch, s, hovered_action)
             return
 
-        canvas.save()
-        canvas.clip_rounded_rect(x + 1.2 * s, y + 1.2 * s, max(1.0, fill_w - 2.4 * s), h - 2.4 * s, (h - 2.4 * s) / 2.0)
-        canvas.fill_linear_gradient_rect(
-            x, y, fill_w, h, x, y, x + w, y,
-            hex_argb('#8b1200' if snap.is_error else '#93ba00'),
-            hex_argb(_HEX_DANGER_BRIGHT if snap.is_error else '#fcdc00'),
+        if self._logo is not None:
+            size = 74 * s
+            canvas.draw_image(self._logo, ox + cw / 2 - size / 2, oy + 96 * s, size, size)
+
+        canvas.draw_text(
+            _BRAND, _FONT, 13 * s, palette['muted'],
+            ox, oy + 183 * s, cw, 20 * s, h_align=Align.CENTER,
         )
 
-        period, stripe_w, slant = 26.0 * s, 10.0 * s, 11.0 * s
-        shift = 0.0 if snap.is_error else ((elapsed_sec * 42.0 * s) % period)
-        stripe_c = argb(54, 0, 0, 0)
-        sx = x - period - slant + shift
-        while sx < x + fill_w + period:
-            canvas.fill_polygon(
-                ((sx + slant, y), (sx + slant + stripe_w, y), (sx + stripe_w, y + h), (sx, y + h)),
-                stripe_c,
-            )
-            sx += period
-        canvas.restore()
+        left = ox + 38 * s
+        line_w = cw - 76 * s
+        bar_y = oy + (_CARD_H - 28) * s
+        canvas.draw_text(
+            snapshot.stage_title or '正在准备', _FONT, 13 * s, palette['muted'],
+            left, bar_y - 26 * s, line_w, 18 * s,
+        )
+        percent = round(max(0.0, min(100.0, snapshot.progress)))
+        canvas.draw_text(
+            f'{percent}%', _FONT, 12 * s, palette['muted'],
+            left, bar_y - 26 * s, line_w, 18 * s, h_align=Align.FAR,
+        )
 
-    def _draw_console(
+        canvas.fill_rounded_rect(left, bar_y, line_w, 2 * s, 1.0 * s, palette['track'])
+        fill_w = line_w * percent / 100.0
+        if fill_w > 0:
+            canvas.fill_linear_gradient_rect(
+                left, bar_y, fill_w, 2 * s,
+                left, bar_y, left + fill_w, bar_y,
+                palette['accent'], palette['accent_2'],
+            )
+
+    def _paint_error(
         self,
         canvas: SplashCanvas,
-        snap: SplashSnapshot,
-        card_h: int,
+        snapshot: SplashSnapshot,
+        ox: float,
+        oy: float,
+        cw: float,
+        ch: float,
         s: float,
         hovered_action: str | None,
-        elapsed_sec: float,
     ) -> None:
-        ox = oy = _SHADOW_MARGIN * s
-        pad_x = ox + 24.0 * s
-        content_w = (_CARD_WIDTH - 48.0) * s
-        show_expanded = snap.expanded or snap.is_error
-
-        header_y, header_h = oy + (_LOG_SECTION_Y + 7.0) * s, 24.0 * s
-        console_w = canvas.measure_text('CONSOLE', _MONO_FONT, 13.5 * s, bold=True)
+        """失败提示画在卡片上，等用户点关闭。"""
+        palette = self._palette
         canvas.draw_text(
-            'CONSOLE', _MONO_FONT, 13.5 * s,
-            hex_argb(_HEX_DANGER_BRIGHT if snap.is_error else _HEX_YELLOW),
-            pad_x, header_y, console_w + 6.0 * s, header_h, bold=True, v_align=Align.CENTER,
+            snapshot.error_title or '启动没有完成', _FONT, 13 * s, palette['accent'],
+            ox, oy + 96 * s, cw, 22 * s, bold=True, h_align=Align.CENTER,
         )
-
-        if snap.logs:
+        # 错误详情由 controller 追加进日志，这里取最后一条；取不到再退回阶段文案
+        detail = snapshot.logs[-1].compact_text if snapshot.logs else ''
+        if not detail:
+            detail = snapshot.stage_detail or snapshot.stage_title or ''
+        lines = self._wrap_text(canvas, detail, 13 * s, cw - 92 * s, 3)
+        for index, line in enumerate(lines):
             canvas.draw_text(
-                f'· {len(snap.logs)} 行', _ZH_FONT, 12.5 * s, hex_argb('#808080'),
-                pad_x + console_w + 8.0 * s, header_y, 120.0 * s, header_h,
-                bold=True, v_align=Align.CENTER,
+                line, _FONT, 13 * s, palette['muted'],
+                ox + 46 * s, oy + (126 + index * 22) * s, cw - 92 * s, 22 * s,
+                h_align=Align.CENTER,
             )
 
-        pulse_c = lerp_argb(_RGB_LIME, _RGB_YELLOW, _zzz_accent_phase(elapsed_sec))
-        right_edge_lx = _CARD_WIDTH - 24.0
-        toggle_btn_lw = 0.0
-        if not snap.is_error:
-            toggle_label = '收起 ▴' if show_expanded else '展开 ▾'
-            toggle_btn_lw = max(74.0, canvas.measure_text(toggle_label, _ZH_FONT, 13.0 * s, bold=True) / s + 20.0)
-            # 收起态实心招牌黄引导展开，展开态暗底黄描边降权
-            if hovered_action == 'toggle_log':
-                fc, bc, tc = pulse_c, pulse_c, hex_argb('#0d0d0d')
-            elif not show_expanded:
-                fc, bc, tc = hex_argb(_HEX_YELLOW), hex_argb(_HEX_YELLOW), hex_argb('#0d0d0d')
-            else:
-                fc, bc, tc = argb(28, 255, 212, 0), argb(175, 255, 212, 0), hex_argb(_HEX_YELLOW)
-            self._draw_button(
-                canvas, 'toggle_log', toggle_label,
-                right_edge_lx - toggle_btn_lw, _LOG_SECTION_Y + 7.0, toggle_btn_lw, 24.0, s,
-                fill_c=fc, border_c=bc, text_c=tc, radius=5.0 * s, border_w=1.5 * s, font_px=13.0 * s,
-            )
-
-        if snap.toast_text and elapsed_sec <= snap.toast_until:
-            toast_right = ox + (right_edge_lx - toggle_btn_lw - (10.0 if toggle_btn_lw > 0 else 0.0)) * s
-            toast_left = pad_x + console_w + 96.0 * s
-            if toast_right > toast_left:
-                canvas.draw_text(
-                    snap.toast_text, _ZH_FONT, 13.0 * s, hex_argb(_HEX_CYAN),
-                    toast_left, header_y, toast_right - toast_left, header_h,
-                    bold=True, h_align=Align.FAR, v_align=Align.CENTER,
-                )
-
-        max_rows = _EXPANDED_LOG_ROWS if show_expanded else _COMPACT_LOG_ROWS
-        list_y, row_h = oy + (_LOG_SECTION_Y + 36.0) * s, _LOG_ROW_HEIGHT * s
-        list_h = max_rows * row_h
-
-        entries = snap.logs
-        total = len(entries)
-        max_scroll = max(0, total - max_rows)
-        scroll = max(0, min(snap.scroll_offset, max_scroll)) if show_expanded else 0
-        end_idx = total - scroll
-        visible = entries[max(0, end_idx - max_rows) : end_idx]
-
-        log_px, text_budget = 15.0 * s, content_w - 22.0 * s
-        for row_i, entry in enumerate(visible):
-            ry = list_y + row_i * row_h
-            canvas.fill_rect(
-                pad_x, ry + 4.5 * s, 4.0 * s, 16.0 * s,
-                hex_argb(_LOG_LEVEL_COLORS.get(entry.level, _HEX_CYAN)),
-            )
-            display_text = smart_elide_text(
-                entry.compact_text, text_budget,
-                lambda txt: canvas.measure_text(txt, _MONO_FONT, log_px, bold=True),
-            )
-            text_c = hex_argb(
-                '#ffb4aa' if entry.level is SplashLogLevel.ERROR
-                else ('#ffe680' if entry.level is SplashLogLevel.WARNING else '#ececec')
-            )
-            canvas.draw_text(
-                display_text, _MONO_FONT, log_px, text_c,
-                pad_x + 11.0 * s, ry, text_budget, row_h, bold=True, v_align=Align.CENTER,
-            )
-
-        if show_expanded and total > max_rows:
-            sb_x = pad_x + content_w - 5.0 * s
-            canvas.fill_rect(sb_x, list_y, 4.0 * s, list_h, hex_argb('#181818'))
-            thumb_h = max(22.0 * s, list_h * (max_rows / total))
-            ratio = 1.0 - (scroll / max_scroll) if max_scroll > 0 else 1.0
-            canvas.fill_rect(sb_x, list_y + (list_h - thumb_h) * ratio, 4.0 * s, thumb_h, hex_argb('#5c5c5c'))
-
-        if show_expanded:
-            footer_ly = card_h - 50.0
-            sep_y = (_SHADOW_MARGIN + footer_ly - 7.0) * s
-            canvas.draw_line(pad_x, sep_y, pad_x + content_w, sep_y, hex_argb('#242424'), 1.2 * s)
-
-            if snap.is_error:
-                canvas.draw_text(
-                    '启动失败 · 窗口已驻留以便查看日志', _ZH_FONT, 13.5 * s, hex_argb('#ff8c7e'),
-                    pad_x, (_SHADOW_MARGIN + footer_ly + 1.0) * s, 310.0 * s, 30.0 * s,
-                    bold=True, v_align=Align.CENTER,
-                )
-
-            cursor_lx = _CARD_WIDTH - 24.0
-            actions: list[tuple[str, str, bool]] = []
-            if snap.is_error:
-                actions.append(('close', '关闭', True))
-            actions.extend((('open_log', '打开日志', False), ('copy_log', '复制日志', False)))
-
-            for action_id, label, is_primary in actions:
-                blw = max(80.0, canvas.measure_text(label, _ZH_FONT, 13.5 * s, bold=True) / s + 26.0)
-                cursor_lx -= blw
-                if hovered_action == action_id:
-                    fc = hex_argb(_HEX_DANGER_BRIGHT) if is_primary else pulse_c
-                    bc, tc = fc, hex_argb('#000000')
-                elif is_primary:
-                    fc, bc, tc = hex_argb(_HEX_DANGER), hex_argb(_HEX_DANGER_BRIGHT), hex_argb('#ffffff')
-                else:
-                    fc, bc, tc = hex_argb('#161616'), hex_argb('#3d3d3d'), hex_argb('#efefef')
-                self._draw_button(
-                    canvas, action_id, label, cursor_lx, footer_ly + 1.0, blw, 30.0, s,
-                    fill_c=fc, border_c=bc, text_c=tc, radius=(30.0 * s) / 2.0, border_w=1.8 * s, font_px=13.5 * s,
-                )
-                cursor_lx -= 10.0
+        # 失败时窗口内不展示日志，只留一扇门：直接打开日志文件
+        btn_w, btn_h, gap = 96.0, 34.0, 12.0
+        btn_y = 200.0
+        open_x = _CARD_W / 2 - btn_w - gap / 2
+        close_x = _CARD_W / 2 + gap / 2
+        self._draw_button(canvas, 'open_log', '打开日志', ox, oy, open_x, btn_y, btn_w, btn_h, s, hovered_action)
+        self._draw_button(canvas, 'close', '关闭', ox, oy, close_x, btn_y, btn_w, btn_h, s, hovered_action)
 
     def _draw_button(
         self,
         canvas: SplashCanvas,
         action: str,
         label: str,
+        ox: float,
+        oy: float,
         lx: float,
         ly: float,
         lw: float,
         lh: float,
         s: float,
-        *,
-        fill_c: int,
-        border_c: int,
-        text_c: int,
-        radius: float,
-        border_w: float,
-        font_px: float,
+        hovered_action: str | None,
     ) -> None:
-        x, y, w, h = (_SHADOW_MARGIN + lx) * s, (_SHADOW_MARGIN + ly) * s, lw * s, lh * s
-        canvas.fill_rounded_rect(x, y, w, h, radius, fill_c)
-        canvas.stroke_rounded_rect(x, y, w, h, radius, border_c, border_w)
+        """画一个胶囊按钮并登记命中区；动作名由 controller 认领。"""
+        palette = self._palette
+        hovered = hovered_action == action
+        canvas.fill_rounded_rect(
+            ox + lx * s, oy + ly * s, lw * s, lh * s, 6.0 * s,
+            palette['track'] if hovered else _fade(palette['track']),
+        )
+        canvas.stroke_rounded_rect(
+            ox + lx * s, oy + ly * s, lw * s, lh * s, 6.0 * s,
+            palette['edge'], 1.0 * s,
+        )
         canvas.draw_text(
-            label, _ZH_FONT, font_px, text_c, x, y, w, h,
-            bold=True, h_align=Align.CENTER, v_align=Align.CENTER,
+            label, _FONT, 13 * s, palette['fg'],
+            ox + lx * s, oy + ly * s, lw * s, lh * s,
+            h_align=Align.CENTER, v_align=Align.CENTER,
         )
         self._hitboxes.append(ButtonHitBox(action=action, x=lx, y=ly, w=lw, h=lh))
+
+    def _wrap_text(
+        self,
+        canvas: SplashCanvas,
+        text: str,
+        size_px: float,
+        max_width: float,
+        max_lines: int,
+    ) -> list[str]:
+        """按实际字宽把错误信息折成有限行，超出部分丢弃。"""
+        lines: list[str] = []
+        current = ''
+        for char in text:
+            candidate = current + char
+            if current and canvas.measure_text(candidate, _FONT, size_px) > max_width:
+                lines.append(current)
+                if len(lines) >= max_lines:
+                    return lines
+                current = char
+            else:
+                current = candidate
+        if current and len(lines) < max_lines:
+            lines.append(current)
+        return lines

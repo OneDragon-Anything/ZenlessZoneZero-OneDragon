@@ -2,8 +2,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from one_dragon.devtools.std_stream_bootstrap import bootstrap_standard_streams
 from one_dragon.launcher.exe_launcher import ExeLauncher
 from one_dragon.version import __version__
+
+# 窗口模式打包后没有控制台，先把标准流接好，后续 print 才不会崩
+bootstrap_standard_streams()
 
 if TYPE_CHECKING:
     from one_dragon.launcher.splash.renderer import SplashRendererFactory
