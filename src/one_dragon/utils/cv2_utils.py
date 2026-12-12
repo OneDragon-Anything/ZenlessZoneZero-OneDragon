@@ -1,6 +1,7 @@
 import base64
 import math
 import os
+import time
 from typing import Union, List, Optional, Tuple
 
 import cv2
@@ -10,6 +11,7 @@ from cv2.typing import MatLike
 from one_dragon.base.geometry.rectangle import Rect
 from one_dragon.base.matcher.match_result import MatchResultList, MatchResult
 from one_dragon.utils.log_utils import log
+from one_dragon.utils.match_profiler import profiler
 
 feature_detector = cv2.SIFT_create()
 
@@ -190,6 +192,9 @@ def match_template(source: MatLike, template: MatLike, threshold,
                    ignore_inf: bool = False) -> MatchResultList:
     """
     在原图中匹配模板 注意无法从负偏移量开始匹配 即需要保证目标模板不会在原图边缘位置导致匹配不到
+
+    ``OD_MATCH_PROFILE=1`` 时记录本次耗时（见 ``one_dragon.utils.match_profiler``），
+    关闭时只多一次布尔判断。
     :param source: 原图
     :param template: 模板
     :param threshold: 阈值
@@ -198,6 +203,24 @@ def match_template(source: MatLike, template: MatLike, threshold,
     :param ignore_inf: 是否忽略无限大的结果
     :return: 所有匹配结果
     """
+    if profiler.enabled:
+        caller, label = profiler.caller_tag()
+        started = time.perf_counter()
+        result = _match_template_impl(source, template, threshold, mask=mask,
+                                      only_best=only_best, ignore_inf=ignore_inf)
+        profiler.record(caller, label, time.perf_counter() - started,
+                        source.shape[1], source.shape[0],
+                        template.shape[1], template.shape[0],
+                        mask is not None)
+        return result
+    return _match_template_impl(source, template, threshold, mask=mask,
+                                only_best=only_best, ignore_inf=ignore_inf)
+
+
+def _match_template_impl(source: MatLike, template: MatLike, threshold,
+                         mask: np.ndarray | None = None, only_best: bool = True,
+                         ignore_inf: bool = False) -> MatchResultList:
+    """模板匹配的实际实现，不参与耗时探针。"""
     tx, ty = template.shape[1], template.shape[0]
     # 防御:source 比 template 还小(如 area 的 pc_rect 占位 [0,0,0,0] 裁出空图)时,
     # cv2.matchTemplate 会触发断言(_img >= _templ)失败,让整个 analyze 中断。
