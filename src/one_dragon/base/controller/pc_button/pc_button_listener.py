@@ -1,8 +1,14 @@
+import sys
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 
 from pynput import keyboard, mouse
 
+from one_dragon.base.controller.pc_button.pc_button_utils import (
+    NUMPAD_NAMES,
+    KeyboardListener,
+    get_keyboard_button,
+)
 from one_dragon.utils import thread_utils
 
 
@@ -14,7 +20,7 @@ class PcButtonListener:
                  listen_mouse: bool = False,
                  listen_gamepad: bool = False,
                  ):
-        self.keyboard_listener = keyboard.Listener(on_press=self._on_keyboard_press)
+        self.keyboard_listener = KeyboardListener(on_press=self._on_keyboard_press)
         self.mouse_listener = mouse.Listener(on_click=self._on_mouse_click)
         self.gamepad_listener = None
 
@@ -31,15 +37,18 @@ class PcButtonListener:
             k = event.name
         elif isinstance(event, keyboard.KeyCode):
             # 处理小键盘按键和特殊按键
-            if event.char is not None:
+            if sys.platform == 'darwin' and event.vk in NUMPAD_NAMES:
+                # Quartz 也会为小键盘提供可打印字符，需要保留物理键位。
+                k = NUMPAD_NAMES[event.vk]
+            elif event.char is not None:
                 k = event.char
-            elif hasattr(event, 'vk') and event.vk is not None:
-                # 使用虚拟键码来识别小键盘按键
-                k = self._get_numpad_key_name(event.vk)
-            elif hasattr(event, 'vk'):
-                k = f'vk_{event.vk}'  # vk 为 None 的情况
+            elif event.vk is not None:
+                k = NUMPAD_NAMES.get(event.vk, f'vk_{event.vk}')
+                # 录制和回放使用同一套键码范围，不能回放的事件不覆盖已有绑定。
+                if isinstance(get_keyboard_button(k), str):
+                    return
             else:
-                k = 'unknown'  # 没有 vk 属性
+                return
         else:
             return
 
@@ -48,19 +57,6 @@ class PcButtonListener:
             return
 
         self._call_button_tap_callback(k)
-
-    def _get_numpad_key_name(self, vk: int) -> str:
-        """
-        根据虚拟键码获取小键盘按键名称
-        :param vk: 虚拟键码
-        :return: 按键名称
-        """
-        # 小键盘数字键: vk 96-105 对应 numpad_0 到 numpad_9
-        if 96 <= vk <= 105:
-            return f'numpad_{vk - 96}'
-
-        # 其他按键返回通用格式
-        return f'vk_{vk}'
 
     def _on_mouse_click(self, x, y, button: mouse.Button, pressed):
         if pressed == 1:

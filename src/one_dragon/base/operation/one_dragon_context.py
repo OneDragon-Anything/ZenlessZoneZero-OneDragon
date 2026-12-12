@@ -75,6 +75,8 @@ class ContextInstanceEventEnum(Enum):
 
 class OneDragonContext(ContextEventBus, OneDragonEnvContext):
 
+    supports_gpu_inference = True
+
     def __init__(self):
         ContextEventBus.__init__(self)
         OneDragonEnvContext.__init__(self)

@@ -1,14 +1,21 @@
-import ctypes
+import sys
 import time
 
 from cv2.typing import MatLike
 
-from one_dragon.base.controller.pc_controller_base import PcControllerBase
+from one_dragon.base.controller.pc_button.keyboard_mouse_controller import (
+    KeyboardMouseController,
+)
 from one_dragon.utils import cv2_utils
 from one_dragon.utils.log_utils import log
 from zzz_od.config.game_config import GameConfig
 from zzz_od.const import game_const
 from zzz_od.screen_area.screen_normal_world import ScreenNormalWorldEnum
+
+if sys.platform == 'darwin':
+    from zzz_od.macos.controller import MacController as PcControllerBase
+else:
+    from one_dragon.base.controller.pc_controller_base import PcControllerBase
 
 
 class ZPcController(PcControllerBase):
@@ -177,10 +184,17 @@ class ZPcController(PcControllerBase):
         """
         开始向前移动
         """
+        buttons = self.btn_controller
+        keyboard = isinstance(buttons, KeyboardMouseController)
         if self.is_moving:
-            return
-        self.is_moving = True
+            if not keyboard or buttons.is_held(self.action_keys['move_w']):
+                return
+            self.is_moving = False
         self.move_w(press=True)
+        self.is_moving = True
+        # 暂停可能在读键态时清除移动标志。只用快照清除状态，不能把旧的 True 写回。
+        if keyboard and not buttons.is_held(self.action_keys['move_w']):
+            self.is_moving = False
 
     def stop_moving_forward(self) -> None:
         """
@@ -232,8 +246,7 @@ class ZPcController(PcControllerBase):
         if self.background_mode:
             self._gamepad_turn(dx, dy)
         else:
-            self._ensure_mouse_mode()
-            ctypes.windll.user32.mouse_event(0x0001, int(dx), int(dy))
+            super().move_mouse_relative(dx, dy)
 
     def _gamepad_turn(self, dx: float, dy: float) -> None:
         """

@@ -31,6 +31,10 @@ def get_launcher_path() -> Path:
 
 def start_one_dragon(restart: bool) -> None:
     """启动独立的一条龙进程，重启时在创建进程成功后退出当前程序。"""
+    if sys.platform == 'darwin':
+        from one_dragon.utils.macos_desktop import start_desktop_app
+
+        return start_desktop_app(Path(os_utils.get_work_dir()), restart=restart)
     launcher_path = get_launcher_path()
     env = os.environ.copy()
     # 重启进程必须重新初始化 PyInstaller，不能复用即将退出的父进程环境。
@@ -56,14 +60,13 @@ def get_exe_version(exe_path: str) -> str:
     try:
         env = os.environ.copy()
         # 版本查询无需提权，也不能复用父启动器的 PyInstaller 临时环境
-        env.update({
-            '__COMPAT_LAYER': 'RunAsInvoker',
-            'PYINSTALLER_RESET_ENVIRONMENT': '1',
-        })
+        env['PYINSTALLER_RESET_ENVIRONMENT'] = '1'
+        if os.name == 'nt':
+            env['__COMPAT_LAYER'] = 'RunAsInvoker'
         result = subprocess.run(
             [exe_path, '--version'],
             capture_output=True,
-            creationflags=subprocess.CREATE_NO_WINDOW,
+            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
             env=env,
         )
         # 打包后的启动器可能按系统本地编码输出，不应受父进程 UTF-8 模式影响。

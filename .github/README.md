@@ -40,6 +40,8 @@ __ZenlessZoneZero-OneDragon__
 
 ☁️ __云·绝区零__　支持已登录的国服云客户端。[配置说明](../docs/develop/zzz/cloud_client.md)
 
+🍎 __macOS 云客户端__：Apple Silicon Mac 可使用已登录的国服云·绝区零运行桌面任务和本机服务。[安装、授权与卸载指南](../tools/macos/README.md)
+
 ☕ __空洞作战__：基于大模型训练的识别、事件、寻路的功能模块
 
 ⏲️ __更多功能__： 定时启动、多账号切换、定时任务、自动对话……

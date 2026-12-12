@@ -110,6 +110,7 @@ class ResourceManagementInterface(VerticalScrollInterface):
         self.ctx: OneDragonContext = ctx
         self.download_queue: DownloadQueueService = download_queue
         self._last_proxy_type: str = ctx.env_config.proxy_type
+        self.code_card: CodeInstallCard | None = None
 
         VerticalScrollInterface.__init__(
             self,
@@ -119,11 +120,6 @@ class ResourceManagementInterface(VerticalScrollInterface):
             nav_text_cn='资源',
         )
 
-        self.fetch_total_runner = FetchTotalRunner(ctx.git_service.fetch_total_commit)
-        self.fetch_total_runner.finished.connect(self.update_total)
-        self.fetch_page_runner = FetchPageRunner(self.fetch_page)
-        self.fetch_page_runner.finished.connect(self.update_page)
-
     def get_content_widget(self) -> QWidget:
         content_widget = Column(spacing=20)
         content_widget.setMaximumWidth(1180)
@@ -132,6 +128,22 @@ class ResourceManagementInterface(VerticalScrollInterface):
             QSizePolicy.Policy.Preferred,
         )
         content_widget.v_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self._add_resource_content(content_widget)
+
+        page_widget = QWidget()
+        page_layout = QHBoxLayout(page_widget)
+        page_layout.setContentsMargins(0, 0, 0, 0)
+        page_layout.addStretch(1)
+        page_layout.addWidget(content_widget, stretch=100)
+        page_layout.addStretch(1)
+        return page_widget
+
+    def _init_code_controls(self) -> None:
+        """一起创建代码同步、分支设置和版本回滚入口。"""
+        self.fetch_total_runner = FetchTotalRunner(self.ctx.git_service.fetch_total_commit)
+        self.fetch_total_runner.finished.connect(self.update_total)
+        self.fetch_page_runner = FetchPageRunner(self.fetch_page)
+        self.fetch_page_runner.finished.connect(self.update_page)
 
         self.code_card = CodeInstallCard(self.ctx)
         self.code_card.titleLabel.setText(gt('代码同步'))
@@ -238,15 +250,6 @@ class ResourceManagementInterface(VerticalScrollInterface):
         self.pager.setVisibleNumber(5)
         self.pager.currentIndexChanged.connect(self.on_page_changed)
         self.pager.setItemAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._add_resource_content(content_widget)
-
-        page_widget = QWidget()
-        page_layout = QHBoxLayout(page_widget)
-        page_layout.setContentsMargins(0, 0, 0, 0)
-        page_layout.addStretch(1)
-        page_layout.addWidget(content_widget, stretch=100)
-        page_layout.addStretch(1)
-        return page_widget
 
     def _add_resource_content(self, content_widget: Column) -> None:
         """添加框架通用资源和项目资源。"""
@@ -316,13 +319,16 @@ class ResourceManagementInterface(VerticalScrollInterface):
         content_widget.add_widget(self.download_settings_group)
 
         self.download_items_group = SettingCardGroup('更新与下载')
-        self.download_items_group.addSettingCard(self.code_card)
-        self.launcher_opt = LauncherDownloadCard(self.ctx)
-        self.launcher_opt.use_download_queue(
-            self.download_queue,
-            self._build_launcher_spec,
-        )
-        self.download_items_group.addSettingCard(self.launcher_opt)
+        if self.ctx.update_service.supports_code_sync:
+            self._init_code_controls()
+            self.download_items_group.addSettingCard(self.code_card)
+        if self.ctx.update_service.supports_launcher_updates:
+            self.launcher_opt = LauncherDownloadCard(self.ctx)
+            self.launcher_opt.use_download_queue(
+                self.download_queue,
+                self._build_launcher_spec,
+            )
+            self.download_items_group.addSettingCard(self.launcher_opt)
 
         self.ocr_opt = self._create_model_card(
             title='OCR识别',
@@ -331,7 +337,10 @@ class ResourceManagementInterface(VerticalScrollInterface):
             config_key='ocr',
             resource_id='ocr',
         )
-        self.ocr_opt.gpu_changed.connect(self._on_ocr_gpu_changed)
+        if self.ctx.supports_gpu_inference:
+            self.ocr_opt.gpu_changed.connect(self._on_ocr_gpu_changed)
+        else:
+            self.ocr_opt.gpu_opt.hide()
         self.download_items_group.addSettingCard(self.ocr_opt)
 
         self._add_model_resource_cards(self.download_items_group)
@@ -366,7 +375,7 @@ class ResourceManagementInterface(VerticalScrollInterface):
         resource: ModelResourceDefinition,
     ) -> None:
         """按声明绑定模型 GPU 配置；未声明时隐藏开关。"""
-        if resource.gpu_config_key is None:
+        if resource.gpu_config_key is None or not self.ctx.supports_gpu_inference:
             card.gpu_opt.hide()
             return
         card.gpu_changed.connect(
@@ -608,11 +617,12 @@ class ResourceManagementInterface(VerticalScrollInterface):
         :return:
         """
         VerticalScrollInterface.on_interface_shown(self)
-        self._refresh_code_settings()
-        self.code_card.git_branch_opt.init_with_value(
-            self.ctx.env_config.git_branch
-        )
-        self.code_card.check_and_update_display()
+        if self.code_card is not None:
+            self._refresh_code_settings()
+            self.code_card.git_branch_opt.init_with_value(
+                self.ctx.env_config.git_branch
+            )
+            self.code_card.check_and_update_display()
         self.resource_source_opt.init_with_adapter(
             self.ctx.env_config.get_prop_adapter('resource_source')
         )
@@ -630,6 +640,8 @@ class ResourceManagementInterface(VerticalScrollInterface):
                 'resource_download_no_confirm'
             )
         )
+        if not self.ctx.supports_gpu_inference:
+            return
         self.ocr_opt.gpu_opt.setChecked(self.ctx.model_config.ocr_use_gpu)
         for resource in self.ctx.model_config.get_model_resources():
             if resource.gpu_config_key is None:
@@ -670,7 +682,7 @@ class ResourceManagementInterface(VerticalScrollInterface):
 
     def _update_developer_visibility(self) -> None:
         """按开发者模式显示代码高级选项。"""
-        if not self._init:
+        if not self._init or self.code_card is None:
             return
         developer_mode = self.ctx.env_config.developer_mode
         self.developer_code_group.setVisible(developer_mode)

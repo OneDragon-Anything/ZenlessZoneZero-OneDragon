@@ -1196,7 +1196,7 @@ class ZzzBackendContext:
             raise BackendNotReadyError('游戏窗口未就绪')
         use_cb = self._resolve_use_clipboard(use_clipboard)
         controller.active_window()
-        if use_cb:
+        if use_cb and getattr(controller, 'supports_clipboard', True) is not False:
             PcClipboard.copy_and_paste(text)
             method = 'clipboard'
         else:

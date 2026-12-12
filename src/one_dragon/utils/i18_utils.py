@@ -1,6 +1,7 @@
 import gettext
 import locale
 import os
+import sys
 
 from one_dragon.utils import os_utils
 
@@ -11,7 +12,12 @@ _default_lang = 'zh'
 def detect_language():
     """自动检测系统语言"""
     try:
-        system_locale = locale.getdefaultlocale()[0]
+        if sys.platform == 'darwin':
+            from one_dragon.utils.macos_desktop import preferred_language
+
+            system_locale = preferred_language()
+        else:
+            system_locale = locale.getdefaultlocale()[0]
         if system_locale and system_locale.startswith('zh'):
             return 'zh'
         else:

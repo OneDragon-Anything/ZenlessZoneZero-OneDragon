@@ -299,6 +299,10 @@ class SettingGameInterface(VerticalScrollInterface):
 
         return key_group
 
+    def _bind_keyboard_settings(self) -> None:
+        for action, card in self._key_cards.items():
+            card.init_with_adapter(self.ctx.game_config.get_prop_adapter(f'key_{action.value.value}'))
+
     def _get_gamepad_group(self) -> ExpandSettingCardGroup:
         gamepad_group = ExpandSettingCardGroup(icon=FluentIcon.GAME, title='手柄按键')
 
@@ -335,7 +339,9 @@ class SettingGameInterface(VerticalScrollInterface):
 
     def on_interface_shown(self) -> None:
         VerticalScrollInterface.on_interface_shown(self)
+        self._bind_game_settings()
 
+    def _bind_game_settings(self) -> None:
         cloud = get_cloud_session(self.ctx) is not None
         for card in (self._background_group, self._gamepad_group, self.hdr_btn, self._launch_group):
             card.setVisible(not cloud)
@@ -372,8 +378,7 @@ class SettingGameInterface(VerticalScrollInterface):
         self.overlay_mask_uid_switch.init_with_adapter(overlay_config.get_prop_adapter('hud_mask_uid'))
         self.overlay_theme_color_card.button.setText(overlay_config.hud_theme_color)
 
-        for action, card in self._key_cards.items():
-            card.init_with_adapter(self.ctx.game_config.get_prop_adapter(f'key_{action.value.value}'))
+        self._bind_keyboard_settings()
 
         self.xbox_key_press_time_opt.init_with_adapter(self.ctx.game_config.get_prop_adapter('xbox_key_press_time'))
         for action, card in self._xbox_cards.items():

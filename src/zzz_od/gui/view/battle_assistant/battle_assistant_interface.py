@@ -264,9 +264,14 @@ class BattleAssistantInterface(AppRunInterface):
         )
 
         # shared
-        self.gpu_opt.init_with_adapter(
-            get_prop_adapter(self.ctx.model_config, 'flash_classifier_gpu')
-        )
+        if not self.ctx.supports_gpu_inference:
+            self.gpu_opt.btn.hide()
+            self.gpu_opt.setTitle(gt('闪避识别'))
+            self.gpu_opt.setContent(gt('当前使用 CPU 识别闪光，macOS 暂不支持声音闪避。'))
+        else:
+            self.gpu_opt.init_with_adapter(
+                get_prop_adapter(self.ctx.model_config, 'flash_classifier_gpu')
+            )
         self.screenshot_opt.init_with_adapter(
             get_prop_adapter(self.ctx.battle_assistant_config, 'screenshot_interval')
         )

@@ -17,6 +17,11 @@ class KeyboardMouseController(PcButtonController):
         self._pressed_keys: set[str] = set()  # 当前按下的键
         self._pressed_lock: threading.Lock = threading.Lock()  # 多个线程会同时按同一个键
 
+    def is_held(self, key: str) -> bool:
+        """查询当前通道已按下且等待显式松开的按键。"""
+        with self._pressed_lock:
+            return key in self._pressed_keys
+
     def tap(self, key: str) -> None:
         """
         按一次按键
@@ -48,12 +53,12 @@ class KeyboardMouseController(PcButtonController):
         with self._pressed_lock:
             # 记账与发键在同一把锁里：reset() 取快照时不会漏掉正在按下的键。
             # 只包这两件事，press_time 的 sleep 留在锁外，否则长按会堵住整个通道。
-            if press_time is None:
-                self._pressed_keys.add(key)
             if is_mouse:
                 self.mouse.press(real_key)
             else:
                 self.keyboard.press(real_key)
+            if press_time is None:
+                self._pressed_keys.add(key)
 
         if press_time is not None:
             time.sleep(press_time)
