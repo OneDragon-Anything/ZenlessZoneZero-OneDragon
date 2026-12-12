@@ -908,16 +908,16 @@ class PluginOperationMixin:
             return
         try:
             if not archive.is_file() or archive.stat().st_size == 0:
-                raise RuntimeError('下载插件包失败')
+                raise RuntimeError(gt('下载插件包失败'))
             release = entry.latest
             # 插件代码会被直接加载运行，没有校验值时不安装
             if release is None or not release.sha256:
-                raise RuntimeError('插件包缺少校验值，无法确认未被篡改')
+                raise RuntimeError(gt('插件包缺少校验值，无法确认未被篡改'))
             digest = self._sha256_of(archive)
             if digest.casefold() != release.sha256.casefold():
-                raise RuntimeError('插件包校验失败，文件可能已损坏')
+                raise RuntimeError(gt('插件包校验失败，文件可能已损坏'))
             if not _plugin_write_lock.acquire(timeout=120):
-                raise RuntimeError('有插件操作正在进行，请稍后再试')
+                raise RuntimeError(gt('有插件操作正在进行，请稍后再试'))
             try:
                 result = self.plugin_import_service.import_plugin(
                     archive,
@@ -927,7 +927,7 @@ class PluginOperationMixin:
             finally:
                 _plugin_write_lock.release()
             if not result.success:
-                raise RuntimeError(result.message or '导入插件失败')
+                raise RuntimeError(result.message or gt('导入插件失败'))
             # 重新扫描并导入插件模块比较耗时，在后台线程里完成，界面线程只处理结果
             self.ctx.request_application_registration_refresh()
         finally:
