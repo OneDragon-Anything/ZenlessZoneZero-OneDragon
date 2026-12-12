@@ -78,7 +78,11 @@ class BattleOpBase(ZOperation):
         """加载自动战斗脚本(op_name=None → 跳过,外层已注入)。"""
         op_name = self._get_auto_battle_op_name()
         if op_name is not None:
-            self.ctx.auto_battle_context.init_auto_op(sub_dir=self._auto_battle_sub_dir, op_name=op_name)
+            self.ctx.auto_battle_context.init_auto_op(
+                sub_dir=self._auto_battle_sub_dir,
+                op_name=op_name,
+                agent_keys=self._get_auto_battle_agent_keys(),
+            )
         return self.round_success()
 
     @node_from(from_name='加载自动战斗指令')
@@ -134,6 +138,13 @@ class BattleOpBase(ZOperation):
     def _get_auto_battle_op_name(self) -> str | None:
         """返回自动战斗脚本名(None=外层已注入,跳过 init)。子类必须覆写。"""
         raise NotImplementedError('子类必须提供 auto_battle 脚本名')
+
+    def _get_auto_battle_agent_keys(self) -> list[str] | None:
+        """返回预置编队代理人 key 列表(None=未指定)。子类按需覆写。"""
+        if self.predefined_team_idx == -1:
+            return None
+        team = self.ctx.team_config.get_team_by_idx(self.predefined_team_idx)
+        return None if team is None else team.agent_id_list
 
     def _check_battle_state(self) -> bool:
         """调 ``ctx.check_battle_state`` 返 in_battle。默认只 normal;子类按需加其他 flag(基类不感知 flag 参数空间)。"""

@@ -320,13 +320,17 @@ class NotoriousHunt(ZOperation):
     def init_auto_battle(self) -> OperationRoundResult:
         if self.plan.predefined_team_idx == -1:
             auto_battle = self.plan.auto_battle_config
+            agent_keys = None
         else:
             team_list = self.ctx.team_config.team_list
-            auto_battle = team_list[self.plan.predefined_team_idx].auto_battle
+            team_info = team_list[self.plan.predefined_team_idx]
+            auto_battle = team_info.auto_battle
+            agent_keys = team_info.agent_id_list
 
         self.ctx.auto_battle_context.init_auto_op(
             sub_dir='auto_battle',
             op_name=auto_battle,
+            agent_keys=agent_keys,
         )
         return self.round_success()
 
