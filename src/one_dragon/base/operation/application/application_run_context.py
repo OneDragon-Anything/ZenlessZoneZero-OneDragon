@@ -405,7 +405,15 @@ class ApplicationRunContext:
             log.error("未初始化控制器")
             return False
 
-        if self.ctx.controller.init_before_context_run():
+        try:
+            init_success = self.ctx.controller.init_before_context_run()
+        except Exception:
+            # 初始化抛异常时运行状态尚未改变，按启动失败返回即可；不在此收口的话，
+            # 异常会冲出调用本方法的运行线程，界面收不到状态变化，日志里也不留记录。
+            log.error("运行前初始化控制器失败", exc_info=True)
+            return False
+
+        if init_success:
             self.last_run_result = None
             self._run_state = ApplicationRunContextStateEnum.RUNNING
             self.event_bus.dispatch_event(
