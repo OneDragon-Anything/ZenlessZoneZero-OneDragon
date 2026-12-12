@@ -44,12 +44,6 @@ flowchart LR
 命令行启动：
 
 ```shell
-uv run --env-file .env python -m zzz_od.backend.entry.server --port 23001
-```
-
-如果项目根目录没有 `.env`，可省略 `--env-file .env`：
-
-```shell
 uv run python -m zzz_od.backend.entry.server --port 23001
 ```
 

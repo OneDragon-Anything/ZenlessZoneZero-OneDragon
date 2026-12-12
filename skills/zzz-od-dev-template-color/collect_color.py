@@ -6,17 +6,11 @@
 import argparse
 import sys
 import time
-from pathlib import Path
 
-# skill 脚本不在 src-layout 的包内 直接运行时要把项目源码目录放进 sys.path
-_PROJECT_SRC = Path(__file__).resolve().parents[2] / 'src'
-if str(_PROJECT_SRC) not in sys.path:
-    sys.path.insert(0, str(_PROJECT_SRC))
+import cv2
+import numpy as np
 
-import cv2  # noqa: E402
-import numpy as np  # noqa: E402
-
-from one_dragon.utils import cv2_utils  # noqa: E402
+from one_dragon.utils import cv2_utils
 
 
 def format_tuple(values) -> str:

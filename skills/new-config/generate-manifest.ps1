@@ -18,17 +18,15 @@ if (-not (Test-Path $ScriptPath)) {
     exit 1
 }
 
-$Env:PYTHONPATH = $SrcPath
-
 Write-Host "项目根目录: $ProjectRoot"
-Write-Host "PYTHONPATH:  $Env:PYTHONPATH"
 Write-Host "脚本:        $ScriptPath"
 
 if ($DryRun) {
     exit 0
 }
 
-uv run python $ScriptPath
+# --project：用本脚本所属项目的虚拟环境。不带它时 uv 按当前目录找项目，从别的目录运行会用错环境或直接报错
+uv run --project "$ProjectRoot" python $ScriptPath
 
 if ($LASTEXITCODE -ne 0) {
     Write-Error "生成失败，退出码: $LASTEXITCODE"

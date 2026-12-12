@@ -18,7 +18,7 @@
 | 测试指令与首选 runner | 详细 API 文档(改成链接) |
 | 仓库礼仪(分支/PR 约定、不主动 commit) | 频繁变动的信息 |
 | 项目特有的架构决策 | 冗长解释 / 教程 |
-| 环境怪癖(必需的 `.env`) | 逐文件描述代码库 |
+| 环境怪癖(项目由 uv 以可编辑安装管理) | 逐文件描述代码库 |
 | 常见 gotcha / 非显然行为 | 「写干净代码」这种废话 |
 
 > 配套判据:"Keep it to facts Claude should hold in **every session**… If an entry is a **multi-step procedure or only matters for one part of the codebase**, move it to a **skill or path-scoped rule**."
