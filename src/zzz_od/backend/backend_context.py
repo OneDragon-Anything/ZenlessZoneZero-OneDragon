@@ -738,7 +738,8 @@ class ZzzBackendContext:
         except Exception as e:  # noqa: BLE001 裸 Exception 统一转 ScreenInfoError(带画面名示例)
             raise _screen_not_found_error(self._ctx.screen_loader, screen_name, e) from e
         action = screen_info.upsert_area(area)
-        self._ctx.screen_loader.save_screen(screen_info)
+        if not self._ctx.screen_loader.save_screen(screen_info):
+            raise ScreenInfoError('画面保存失败：ID/名称可能与其他画面冲突，或文件写入失败')
         return AreaMutationResult(screen_name=screen_name, area_name=area_name,
                                   action=action, area_count=len(screen_info.area_list))
 
@@ -768,7 +769,8 @@ class ZzzBackendContext:
             raise _screen_not_found_error(self._ctx.screen_loader, screen_name, e) from e
         if not screen_info.remove_area_by_name(area_name):
             raise ScreenInfoError(f'未找到 area: {area_name}')
-        self._ctx.screen_loader.save_screen(screen_info)
+        if not self._ctx.screen_loader.save_screen(screen_info):
+            raise ScreenInfoError('画面保存失败：ID/名称可能与其他画面冲突，或文件写入失败')
         return AreaMutationResult(screen_name=screen_name, area_name=area_name,
                                   action='deleted', area_count=len(screen_info.area_list))
 
@@ -829,7 +831,8 @@ class ZzzBackendContext:
                 f'upsert_screen_area 对同名 area 整体覆盖,只传 goto_list 会把文本 / id_mark 等未传字段清成缺省值;改完再删除画面)')
         screen_id = screen_info.screen_id
         removed_area_count = len(screen_info.area_list)
-        loader.delete_screen(screen_id)
+        if not loader.delete_screen(screen_id):
+            raise ScreenInfoError(f'删除画面失败，请检查文件是否被占用或日志详情: {screen_name}')
         # 被删画面若是加载器记着的当前 / 上一个画面,两条记录是画面识别的扩散起点:留着则下一次识别在第一个节点就取不到
         # 画面档、抛裸异常,agent 也没有干净的办法把记录拨回去,所以清掉。不走 update_current_screen_name(None)——它会把
         # 当前值抄给「上一个」,抄过去的还是被删画面名。标定见 zzz-od-test/test/zzz_od/backend/backend_context/test_delete_screen.py
@@ -882,7 +885,8 @@ class ZzzBackendContext:
             'screen_id': screen_id, 'screen_name': screen_name,
             'app_id': app_id or '', 'pc_alt': pc_alt, 'area_list': [],
         })
-        loader.save_screen(screen_info)
+        if not loader.save_screen(screen_info):
+            raise ScreenInfoError('画面保存失败：ID/名称可能与其他画面冲突，或文件写入失败')
         return ScreenCreateResult(screen_id=screen_id, screen_name=screen_name)
 
     def list_screen_names(self) -> list[str]:
