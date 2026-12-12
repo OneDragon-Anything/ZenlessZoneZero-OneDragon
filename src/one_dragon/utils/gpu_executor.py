@@ -1,12 +1,13 @@
 import threading
 from collections.abc import Callable, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
-from typing import TypeVar
+from typing import Any, TypeVar
 
 from one_dragon.utils import thread_utils
 from one_dragon.utils.log_utils import log
 
 T = TypeVar("T")
+ProviderSpec = str | tuple[str, dict[str, Any]]
 _THREAD_PREFIX = "od_gpu"
 _DML_PROVIDER = "DmlExecutionProvider"
 _executor_local = threading.local()
@@ -40,13 +41,23 @@ def run_sync(fn: Callable[..., T], /, *args, **kwargs) -> T:
     return submit(fn, *args, **kwargs).result()
 
 
-def should_serialize_providers(providers: Sequence[str] | None) -> bool:
-    return providers is not None and _DML_PROVIDER in providers
+def has_provider(providers: Sequence[ProviderSpec] | None, provider_name: str) -> bool:
+    """判断执行提供程序列表中是否包含指定名称，兼容字符串与 (名称, 配置字典) 元组。"""
+    if providers is None:
+        return False
+    return any(
+        (provider[0] if isinstance(provider, tuple) and len(provider) > 0 else provider) == provider_name
+        for provider in providers
+    )
+
+
+def should_serialize_providers(providers: Sequence[ProviderSpec] | None) -> bool:
+    return has_provider(providers, _DML_PROVIDER)
 
 
 def create_onnx_session(
         factory: Callable[[], T],
-        providers: Sequence[str] | None,
+        providers: Sequence[ProviderSpec] | None,
 ) -> T:
     if should_serialize_providers(providers):
         return run_sync(factory)
