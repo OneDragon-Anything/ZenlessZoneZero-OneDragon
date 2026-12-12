@@ -87,5 +87,6 @@ class PluginUpdateProvider(PluginOperationMixin, QObject):
                 log.warning(f'插件 {entry.name} 无法更新: {error}')
                 continue
             spec.note = gt('第三方插件更新，未经官方审查')
+            spec.changelog = self.update_changelog(entry, plugin_info.version or '')
             specs.append(spec)
         return specs
