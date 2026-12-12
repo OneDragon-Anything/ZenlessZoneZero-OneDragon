@@ -51,7 +51,7 @@ class WindowStatus:
     """游戏窗口状态。
 
     Attributes:
-        win_title: controller 缓存的游戏窗口标题(预期标题,从配置来);游戏未启动时
+        win_title: controller 的首选候选标题，不一定是实际绑定标题；游戏未启动时
             仍可能为该预期常量、非 None。判窗口是否存在/游戏是否在跑请看 is_win_valid,
             勿据 win_title 是否非空判断。
         is_win_valid: 窗口句柄是否有效。
@@ -605,7 +605,7 @@ class WindowStatusOut(_OutBase):
 
     win_title: str | None = Field(
         default=None,
-        description='controller 缓存的预期窗口标题(来自配置)，游戏未启动时也可能非 None；'
+        description='controller 的首选候选标题，不一定是实际绑定标题；游戏未启动时也可能非 None；'
                     '勿据本字段判断窗口是否存在')
     is_win_valid: bool = Field(
         description='窗口句柄是否有效；判断游戏是否在跑/窗口是否存在看本字段')
