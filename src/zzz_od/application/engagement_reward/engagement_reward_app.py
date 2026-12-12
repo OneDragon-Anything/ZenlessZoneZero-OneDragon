@@ -73,8 +73,14 @@ class EngagementRewardApp(ZApplication):
     @node_notify(when=NotifyTiming.CURRENT_DONE, detail=True)
     @operation_node(name='识别活跃度')
     def check_engagement(self) -> OperationRoundResult:
+        # 领取成功已经证明活跃度满足条件；奖励弹窗和动画尚未消失时，不能再用活跃度标记反推。
+        if self.previous_node.status == self.STATUS_CLAIM_SUCCESS:
+            return self.round_success('活跃度已满', wait=1)
+
         result = self.round_by_find_area(self.last_screenshot, '快捷手册', '活跃度奖励-4')
-        return self.round_success('活跃度已满') if result.is_success else self.round_fail('活跃度未满')
+        if result.is_success:
+            return self.round_success('活跃度已满', wait=1)
+        return self.round_fail('活跃度未满', wait=1)
 
     @node_from(from_name='识别活跃度')
     @node_from(from_name='识别活跃度', success=False)
