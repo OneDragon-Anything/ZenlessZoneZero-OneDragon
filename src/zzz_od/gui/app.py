@@ -84,6 +84,7 @@ try:
 
             self._check_version_runner = CheckVersionRunner(self.ctx)
             self._check_version_runner.get.connect(self._update_version)
+            self.init_runner = CtxInitRunner(self.ctx, self)
 
             # 延迟发送应用启动事件，等待窗口完全显示
             self._launch_timer = QTimer()
@@ -271,8 +272,18 @@ try:
 
         def closeEvent(self, event: QCloseEvent) -> None:
             """窗口关闭事件"""
+            # 基类在构造期间就会显示窗口，此时关窗计时器和启动线程可能尚未创建。
+            if not hasattr(self, 'init_runner'):
+                event.ignore()
+                return
             super().closeEvent(event)
             if not event.isAccepted():
+                return
+            # 取消等待启动的任务后，初始化和版本检查仍可能访问上下文。
+            # 初始化可能在等界面确认下载，不能阻塞 Qt 事件循环。
+            if self.init_runner.isRunning() or self._check_version_runner.isRunning():
+                self._retry_task_close.start(100)
+                event.ignore()
                 return
             if hasattr(self, 'plugin_interface') and self.plugin_interface is not None:
                 self.plugin_interface.shutdown()
@@ -324,8 +335,7 @@ def main() -> None:
     w.activateWindow()
 
     # 加载配置
-    init_runner = CtxInitRunner(_ctx, w)
-    init_runner.start()
+    w.init_runner.start()
 
     # 启动应用程序事件循环
     quit_code = app.exec()
