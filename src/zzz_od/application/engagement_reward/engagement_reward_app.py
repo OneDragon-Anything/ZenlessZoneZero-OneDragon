@@ -16,9 +16,6 @@ class EngagementRewardApp(ZApplication):
 
     STATUS_NO_REWARD: ClassVar[str] = '无奖励可领取'
     STATUS_CLAIM_SUCCESS: ClassVar[str] = '日常奖励领取成功'
-    STATUS_CLAIM_RETRY: ClassVar[str] = '领取失败重试'
-    STATUS_CLAIM_RETRY_EXHAUSTED: ClassVar[str] = '领取失败重试次数用完'
-    MAX_CLAIM_RETRY_TIMES: ClassVar[int] = 3
 
     def __init__(self, ctx: ZContext):
         """
@@ -30,11 +27,10 @@ class EngagementRewardApp(ZApplication):
             app_id=engagement_reward_const.APP_ID,
             op_name=engagement_reward_const.APP_NAME,
         )
-        self.claim_retry_times: int = 0  # 领取失败后回到点击奖励的全局重试次数
+        self._reward_popup_status: str | None = None  # 已点击的奖励弹窗结果，下一帧复验弹窗关闭后返回
 
     @operation_node(name='返回大世界', is_start_node=True)
     def back_at_first(self) -> OperationRoundResult:
-        self.claim_retry_times = 0  # 每次执行从头开始，重试次数清零
         op = BackToNormalWorld(self.ctx)
         return self.round_by_op_result(op.execute())
 
@@ -44,37 +40,70 @@ class EngagementRewardApp(ZApplication):
         return self.round_by_goto_screen(screen_name='快捷手册-日常')
 
     @node_from(from_name='快捷手册-日常')
-    @node_from(from_name='查看奖励结果', success=False, status=STATUS_CLAIM_RETRY)
-    @operation_node(name='点击奖励')
+    @operation_node(name='点击奖励', node_max_retry_times=5)
     def click_reward(self) -> OperationRoundResult:
-        return self.round_by_find_and_click_area(self.last_screenshot, '快捷手册', '今日最大活跃度', success_wait=1, retry_wait=1)
+        # 未弹出确认或奖励预览时在本节点重试点击，不跨节点回跳
+        if (
+            self.round_by_find_area(self.last_screenshot, '快捷手册', '活跃度奖励-确认').is_success
+            or self.round_by_find_area(self.last_screenshot, '快捷手册', '活跃度奖励-奖励预览').is_success
+        ):
+            return self.round_success('奖励弹窗已出现', wait=0)
+
+        result = self.round_by_find_and_click_area(
+            self.last_screenshot, '快捷手册', '今日最大活跃度',
+            pre_delay=0.3, success_wait=0, retry_wait=0,
+        )
+        return self.round_retry(result.status, wait=1)
 
     @node_from(from_name='点击奖励')
-    @operation_node(name='查看奖励结果')
+    @operation_node(name='查看奖励结果', node_max_retry_times=5)
     def check_reward(self) -> OperationRoundResult:
-        result = self.round_by_find_and_click_area(self.last_screenshot, '快捷手册', '活跃度奖励-确认', success_wait=1, retry_wait=1)
-        if result.is_success:
-            return self.round_success('日常奖励领取成功')
+        if self.node_retry_times == 0:
+            self._reward_popup_status = None
 
-        result = self.round_by_find_area(self.last_screenshot, '快捷手册', '活跃度奖励-奖励预览')
+        result = self.round_by_find_and_click_area(
+            self.last_screenshot, '快捷手册', '活跃度奖励-确认',
+            pre_delay=0.3, success_wait=0, retry_wait=0,
+        )
         if result.is_success:
-            result = self.round_by_find_and_click_area(self.last_screenshot, '画面-通用', '关闭', success_wait=1, retry_wait=1)
-            if result.is_success:
-                return self.round_success('日常奖励已领取或活跃度未满')
+            self._reward_popup_status = self.STATUS_CLAIM_SUCCESS
+            return self.round_retry('等待领奖弹窗关闭', wait=1)
 
-        # 全局最多重试3次 失败后回到点击奖励节点
-        if self.claim_retry_times >= self.MAX_CLAIM_RETRY_TIMES:
-            return self.round_fail(self.STATUS_CLAIM_RETRY_EXHAUSTED)
-        self.claim_retry_times += 1
-        return self.round_fail(self.STATUS_CLAIM_RETRY)
+        if self.round_by_find_area(self.last_screenshot, '快捷手册', '活跃度奖励-奖励预览').is_success:
+            close_result = self.round_by_find_and_click_area(
+                self.last_screenshot, '画面-通用', '关闭',
+                pre_delay=0.3, success_wait=0, retry_wait=0,
+            )
+            if close_result.is_success:
+                self._reward_popup_status = '日常奖励已领取或活跃度未满'
+            return self.round_retry('等待奖励预览关闭', wait=1)
+
+        if self._reward_popup_status is not None:
+            return self.round_success(self._reward_popup_status, wait=0)
+
+        return self.round_fail('未找到奖励弹窗', wait=0)
 
     @node_from(from_name='查看奖励结果')
-    @node_from(from_name='查看奖励结果', success=False, status=STATUS_CLAIM_RETRY_EXHAUSTED)
+    @node_from(from_name='查看奖励结果', success=False)
+    @node_from(from_name='点击奖励', success=False)
     @node_notify(when=NotifyTiming.CURRENT_DONE, detail=True)
-    @operation_node(name='识别活跃度')
+    @operation_node(name='识别活跃度', node_max_retry_times=3)
     def check_engagement(self) -> OperationRoundResult:
-        result = self.round_by_find_area(self.last_screenshot, '快捷手册', '活跃度奖励-4')
-        return self.round_success('活跃度已满') if result.is_success else self.round_fail('活跃度未满')
+        # 用进度条亮色连通域判满，兼容领奖后的发光动画与稳态；要求左起连至 400 节点中心，防孤立亮斑误判
+        bar_area = self.ctx.screen_loader.get_area('快捷手册', '活跃度进度条')
+        last_node_area = self.ctx.screen_loader.get_area('快捷手册', '活跃度奖励-4')
+        if bar_area is None or last_node_area is None:
+            return self.round_fail('缺少进度条区域配置', wait=0)
+
+        pipeline_ctx = self.ctx.cv_service.run_pipeline('活跃度进度条检测', self.last_screenshot)
+        left_limit = bar_area.rect.x1 + int(bar_area.rect.width * 0.15)
+        right_target = last_node_area.center.x
+        if any(
+            x1 <= left_limit and x2 >= right_target
+            for x1, _y1, x2, _y2 in pipeline_ctx.get_absolute_rects()
+        ):
+            return self.round_success('活跃度已满', wait=0)
+        return self.round_retry('活跃度未满', wait=1)
 
     @node_from(from_name='识别活跃度')
     @node_from(from_name='识别活跃度', success=False)
