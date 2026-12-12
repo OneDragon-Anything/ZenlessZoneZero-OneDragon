@@ -1,21 +1,35 @@
 # -*- mode: python ; coding: utf-8 -*-
 
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from PyInstaller.building.api import EXE, PYZ
+    from PyInstaller.building.build_main import Analysis
+
+    SPECPATH: str
+
+SPEC_DIR = Path(SPECPATH)
+REPO_ROOT = SPEC_DIR.parent
+SRC_DIR = REPO_ROOT / 'src'
+HOOKS_DIR = SPEC_DIR / 'hooks'
 
 a = Analysis(
-    ['..\\src\\zzz_od\\gui\\zzz_installer.py'],
-    pathex=[],
+    [str(SRC_DIR / 'zzz_od' / 'gui' / 'zzz_installer.py')],
+    pathex=[str(SRC_DIR)],
     binaries=[],
     datas=[
-        ('../config/project.yml', 'resources/config'),
-        ('../config/repository.yml', 'resources/config'),
-        ('../assets/text', 'resources/assets/text'),
-        ('../assets/ui', 'resources/assets/ui')
+        (str(REPO_ROOT / 'config' / 'project.yml'), 'resources/config'),
+        (str(REPO_ROOT / 'config' / 'repository.yml'), 'resources/config'),
+        (str(REPO_ROOT / 'assets' / 'text'), 'resources/assets/text'),
+        (str(REPO_ROOT / 'assets' / 'ui'), 'resources/assets/ui'),
     ],
     hiddenimports=[],
-    hookspath=[],
+    hookspath=[str(HOOKS_DIR)],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    # numpy/scipy 含对 matplotlib 与 pytest 的可选导入，避免将其拉进单文件安装器
+    excludes=['matplotlib', 'mpl_toolkits', 'pytest'],
     noarchive=False,
     optimize=0,
 )
@@ -31,7 +45,7 @@ exe = EXE(
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
-    upx=True,
+    upx=False,
     upx_exclude=[],
     runtime_tmpdir=None,
     console=False,
@@ -41,5 +55,5 @@ exe = EXE(
     codesign_identity=None,
     entitlements_file=None,
     uac_admin=False,
-    icon=['..\\assets\\ui\\logo.ico'],
+    icon=[str(REPO_ROOT / 'assets' / 'ui' / 'logo.ico')],
 )

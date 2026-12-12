@@ -20,7 +20,6 @@ dependencies = [
     "cryptography==50.0.0",
     "mcp==2.0.0",
     "uvicorn==0.52.1",
-    "gensim==4.4.0",
     "pygit2==1.19.3",
     "psutil==7.2.2",
     # pywin32>=312 的 wheel 不再内置 mfc140u.dll，未装 VC++ 2015-2022 Redistributable (x64) 的机器
@@ -31,17 +30,20 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = [
+build = [
     "colorama==0.4.6",
+    "pyinstaller==6.21.0",
+    "pyuac==0.0.3",
+]
+dev = [
+    { include-group = "build" },
     "matplotlib==3.11.0",
     "polib==1.2.0",
     "pre-commit==4.6.0",
-    "pyinstaller==6.21.0",
     "pytest>=8.4.1",
     "pytest-asyncio>=1.4.0",
     "pytest-timeout==2.4.0",
     "ruff>=0.15.18",
-    "pyuac==0.0.3",
     "pyright>=1.1.411",
 ]
 
