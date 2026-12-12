@@ -101,6 +101,15 @@ class CommissionAssistantApp(ZApplication):
         return self.config.pause_in_background and not self.ctx.controller.game_win.is_win_active
 
     def _click_story_skip(self, area: ScreenArea, *, retry: bool = False) -> bool:
+        """点击跳过，补点成功只延长确认期限，不再推迟普通对话。
+
+        Args:
+            area: 剧情右上角的按钮区域。
+            retry: 是否为本轮等待期间的补点。
+
+        Returns:
+            是否成功点击了跳过按钮。
+        """
         result = self.round_by_ocr_and_click(
             self.last_screenshot, '跳过', area=area, pre_delay=0, success_wait=0.4,
             color_range=[[240, 240, 240], [255, 255, 255]],
@@ -116,14 +125,22 @@ class CommissionAssistantApp(ZApplication):
         return True
 
     def _click_dialog_confirm(self) -> OcrClickResultEnum:
+        """优先点击原有确认按钮，等待跳过弹窗时也接受「确定」。
+
+        Returns:
+            当前画面中确认按钮的查找与点击结果。
+        """
         screen_name, area_name = '委托助手', '对话框确认'
+        screen = self.screenshot()
+        click = find_and_click_area(self.ctx, screen, screen_name, area_name)
         waiting_for_skip = (
             self.config.story_mode == StoryMode.SKIP.value.value and time.monotonic() < self._skip_confirm_until
         )
-        click = find_and_click_area(
-            self.ctx, self.screenshot(), screen_name, area_name,
-            exact_text_alias='确定' if waiting_for_skip else None,
-        )
+        if waiting_for_skip and click == OcrClickResultEnum.OCR_CLICK_NOT_FOUND:
+            area = self.ctx.screen_loader.get_area(screen_name, area_name)
+            if area is not None and area.is_text_area and area.can_match:
+                click = self._click_alternate_skip_confirmation(screen, area)
+
         if click == OcrClickResultEnum.OCR_CLICK_SUCCESS:
             self.node_clicked = True
             self.update_screen_after_operation(screen_name, area_name)
@@ -135,6 +152,26 @@ class CommissionAssistantApp(ZApplication):
             self._skip_retry_available = False
             self._skip_confirm_clicked = False
         return click
+
+    def _click_alternate_skip_confirmation(self, screen: MatLike, area: ScreenArea) -> OcrClickResultEnum:
+        """在原确认区域仅匹配完整的「确定」。
+
+        Args:
+            screen: 刚用于匹配原确认按钮的截图。
+            area: 委托助手的对话框确认区域。
+
+        Returns:
+            确定按钮的查找与点击结果。
+        """
+        target = gt('确定', 'game')
+        for result in self.ctx.ocr_service.get_ocr_result_list(
+            image=screen, rect=area.rect, color_range=area.color_range,
+        ):
+            if result.data == target:
+                if self.ctx.controller.click(result.center, pc_alt=area.pc_alt, gamepad_key=area.gamepad_key):
+                    return OcrClickResultEnum.OCR_CLICK_SUCCESS
+                return OcrClickResultEnum.OCR_CLICK_FAIL
+        return OcrClickResultEnum.OCR_CLICK_NOT_FOUND
 
     @node_from(from_name='委托助手')
     @node_from(from_name='自动战斗模式')
@@ -151,9 +188,12 @@ class CommissionAssistantApp(ZApplication):
             self._load_auto_op()
             return self.round_success('自动战斗模式')
 
-        if self._click_dialog_confirm() == OcrClickResultEnum.OCR_CLICK_SUCCESS:
+        confirm = self._click_dialog_confirm()
+        if confirm == OcrClickResultEnum.OCR_CLICK_SUCCESS:
             # 一些对话时出现确认
             return self.round_wait('对话框确认', wait=0.1)
+        if confirm == OcrClickResultEnum.OCR_CLICK_FAIL and time.monotonic() < self._skip_confirm_until:
+            return self.round_wait('等待跳过键和确认框', wait=0.1)
 
         # start = datetime.now()
 
@@ -505,16 +545,21 @@ class CommissionAssistantApp(ZApplication):
 
             # 识别跳过后的确认框
             confirm = self._click_dialog_confirm()
+            # 无弹窗的连续过场允许补点一次。补点后不能再按旧画面点击对话选项。
+            if waiting_for_confirm and self._skip_retry_available and confirm == OcrClickResultEnum.OCR_CLICK_NOT_FOUND:
+                if self._click_story_skip(area, retry=True):
+                    confirm = self._click_dialog_confirm()
+
             if confirm == OcrClickResultEnum.OCR_CLICK_SUCCESS:
                 self.chosen_opt_last_time = 0.
                 self.main_story_click_time = 0
                 return self.round_wait('跳过剧情', wait=0.1)
 
-            # 无弹窗的连续过场允许补点一次。补点只延长「确定」的识别时间。
-            if waiting_for_confirm and self._skip_retry_available and confirm == OcrClickResultEnum.OCR_CLICK_NOT_FOUND:
-                self._click_story_skip(area, retry=True)
-
-            if now - self.main_story_click_time <= 5 or time.monotonic() < self._skip_block_until:
+            if (
+                (confirm == OcrClickResultEnum.OCR_CLICK_FAIL and time.monotonic() < self._skip_confirm_until)
+                or now - self.main_story_click_time <= 5
+                or time.monotonic() < self._skip_block_until
+            ):
                 return self.round_wait('等待跳过键和确认框', wait=0.1)
 
         # region 容易和剧情模式穿插的界面, 放在剧情模式之后检测
