@@ -1178,6 +1178,10 @@ class AutoBattleContext:
         """
         self.dodge_context.stop_context()
 
+        # 初始化尚未完成（或非 PC 平台）时控制器仍为 None，未发出过按键，跳过松键
+        if self.ctx.controller is None:
+            return
+
         log.info('松开所有按键')
         self._release_keys()
         self.switch_next(release=True)
