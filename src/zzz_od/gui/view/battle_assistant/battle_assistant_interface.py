@@ -20,7 +20,6 @@ from qfluentwidgets import (
 from one_dragon.base.operation.context_event_bus import ContextEventItem
 from one_dragon.utils.i18_utils import gt
 from one_dragon_qt.utils.config_utils import get_prop_adapter
-from one_dragon_qt.utils.gamepad_hint import check_background_mode_available
 from one_dragon_qt.view.app_run_interface import AppRunInterface
 from one_dragon_qt.widgets.base_interface import BaseInterface
 from one_dragon_qt.widgets.column import Column
@@ -44,6 +43,7 @@ from zzz_od.application.battle_assistant.auto_battle_config import (
 )
 from zzz_od.application.battle_assistant.dodge_assitant import dodge_assistant_const
 from zzz_od.context.zzz_context import ZContext
+from zzz_od.gui.view.battle_assistant.assistant_input_card import AssistantInputCard
 from zzz_od.gui.view.battle_assistant.battle_state_display import (
     BattleStateDisplay,
     TaskDisplay,
@@ -147,12 +147,7 @@ class BattleAssistantInterface(AppRunInterface):
         )
         top.add_widget(self.screenshot_opt)
 
-        self.background_mode_opt = SwitchSettingCard(
-            icon=FluentIcon.ROBOT,
-            title='后台模式（专享版）',
-            content='仅控制当前功能是否临时启用后台模式；相关配置请前往「设置 → 游戏设置」调整',
-        )
-        self.background_mode_opt.value_changed.connect(self._on_background_mode_changed)
+        self.background_mode_opt = AssistantInputCard(self)
         top.add_widget(self.background_mode_opt)
 
         self.mode_segment.setCurrentItem(self.MODE_AUTO_BATTLE)
@@ -275,9 +270,7 @@ class BattleAssistantInterface(AppRunInterface):
         self.screenshot_opt.init_with_adapter(
             get_prop_adapter(self.ctx.battle_assistant_config, 'screenshot_interval')
         )
-        self.background_mode_opt.init_with_adapter(
-            get_prop_adapter(self.ctx.battle_assistant_config, 'background_mode')
-        )
+        self.background_mode_opt.bind(self.ctx)
 
     # ------------------------------------------------------------------
     # Auto battle config
@@ -337,14 +330,6 @@ class BattleAssistantInterface(AppRunInterface):
         w.yesButton.setText(gt("确认"))
         w.exec()
 
-    def _on_background_mode_changed(self, value: bool) -> None:
-        if value and not check_background_mode_available(self):
-            self.background_mode_opt.setValue(False, emit_signal=False)
-            if self.background_mode_opt.adapter is not None:
-                self.background_mode_opt.adapter.set_value(False)
-            else:
-                self.ctx.battle_assistant_config.background_mode = False
-
     # ------------------------------------------------------------------
     # Lifecycle
     # ------------------------------------------------------------------
@@ -352,7 +337,6 @@ class BattleAssistantInterface(AppRunInterface):
     def on_interface_shown(self) -> None:
         AppRunInterface.on_interface_shown(self)
         self._init_config_cards()
-        self._on_background_mode_changed(self.ctx.battle_assistant_config.background_mode)
         self.ctx.listen_event(AutoBattleApp.EVENT_OP_LOADED, self._on_auto_op_loaded_event)
 
     def on_interface_hidden(self) -> None:

@@ -5,12 +5,15 @@ from cv2.typing import MatLike
 
 from one_dragon.base.controller.pc_controller_base import PcControllerBase
 from one_dragon.utils import cv2_utils
+from one_dragon.utils.log_utils import log
 from zzz_od.config.game_config import GameConfig
 from zzz_od.const import game_const
 from zzz_od.screen_area.screen_normal_world import ScreenNormalWorldEnum
 
 
 class ZPcController(PcControllerBase):
+    cloud_session = None
+    run_start_error: str | None = None
 
     def __init__(
             self,
@@ -30,21 +33,30 @@ class ZPcController(PcControllerBase):
 
         self.is_moving: bool = False  # 是否正在移动
 
+    @property
+    def retry_on_missing_frame(self) -> bool:
+        return self.cloud_session is not None
+
     def sync_game_config(self, game_config: GameConfig) -> None:
         """切换实例后同步控制器持有的账号级配置"""
         self.game_config = game_config
 
-        if self.game_config.background_mode:
+        if self.cloud_session is None and self.game_config.background_mode:
             self.enable_background_mode(self.game_config.background_gamepad_type)
         else:
             self.enable_foreground_mode()
 
     def init_before_context_run(self) -> bool:
         """运行前根据配置启用后台/前台模式"""
-        if self.game_config.background_mode:
-            self.enable_background_mode(self.game_config.background_gamepad_type)
-        else:
-            self.enable_foreground_mode()
+        self.run_start_error = None
+        if self.cloud_session is not None:
+            try:
+                self.cloud_session.prepare_run()
+            except RuntimeError as exc:
+                self.run_start_error = str(exc)
+                log.error(self.run_start_error)
+                return False
+        self.sync_game_config(self.game_config)
         return PcControllerBase.init_before_context_run(self)
 
     def get_mouse_flash_duration(self) -> float:

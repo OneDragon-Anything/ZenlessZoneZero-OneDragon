@@ -50,6 +50,7 @@ from one_dragon_qt.widgets.setting_card.spin_box_setting_card import (
 from one_dragon_qt.widgets.setting_card.switch_setting_card import SwitchSettingCard
 from one_dragon_qt.widgets.setting_card.text_setting_card import TextSettingCard
 from one_dragon_qt.widgets.vertical_scroll_interface import VerticalScrollInterface
+from zzz_od.cloud.client import get_cloud_session
 from zzz_od.config.game_config import (
     GameKeyAction,
     GamepadActionEnum,
@@ -94,7 +95,8 @@ class SettingGameInterface(VerticalScrollInterface):
                                                  options_enum=TypeInputWay)
         basic_group.addSettingCard(self.input_way_opt)
 
-        basic_group.addSettingCard(self._get_background_mode_group())
+        self._background_group = self._get_background_mode_group()
+        basic_group.addSettingCard(self._background_group)
 
         self.hdr_btn_enable = PushButton(text=gt('启用 HDR'), icon=FluentIcon.SETTING, parent=self)
         self.hdr_btn_enable.clicked.connect(self._on_hdr_enable_clicked)
@@ -105,7 +107,8 @@ class SettingGameInterface(VerticalScrollInterface):
                                             btn_list=[self.hdr_btn_disable, self.hdr_btn_enable])
         basic_group.addSettingCard(self.hdr_btn)
 
-        basic_group.addSettingCard(self._get_launch_argument_group())
+        self._launch_group = self._get_launch_argument_group()
+        basic_group.addSettingCard(self._launch_group)
         basic_group.addSettingCard(self._get_overlay_group())
 
         return basic_group
@@ -333,6 +336,13 @@ class SettingGameInterface(VerticalScrollInterface):
     def on_interface_shown(self) -> None:
         VerticalScrollInterface.on_interface_shown(self)
 
+        cloud = get_cloud_session(self.ctx) is not None
+        for card in (self._background_group, self._gamepad_group, self.hdr_btn, self._launch_group):
+            card.setVisible(not cloud)
+        self.help_opt.setContent(gt(
+            '云游戏仅支持前台键鼠，后台手柄、HDR 和启动参数仅对本地游戏生效。'
+            if cloud else '游戏路径、输入方式等基础设置，建议首次使用前检查一遍'
+        ))
         self.input_way_opt.init_with_adapter(self.ctx.game_config.type_input_way_adapter)
 
         self.background_mode_switch.init_with_adapter(self.ctx.game_config.get_prop_adapter('background_mode'))

@@ -6,6 +6,7 @@ from one_dragon.base.operation.operation_round_result import OperationRoundResul
 from one_dragon.envs.env_config import ScreenshotMethodEnum
 from one_dragon.utils.i18_utils import gt
 from one_dragon.utils.log_utils import log
+from zzz_od.cloud.client import get_cloud_session
 from zzz_od.context.zzz_context import ZContext
 from zzz_od.operation.enter_game.enter_game import EnterGame
 from zzz_od.operation.goto.goto_menu import GotoMenu
@@ -16,12 +17,17 @@ class SwitchAccount(ZOperation):
 
     def __init__(self, ctx: ZContext):
         self.ctx: ZContext = ctx
-        ZOperation.__init__(self, ctx, op_name=gt('切换账号'), op_callback=self.restore_screenshot_func)
+        session = get_cloud_session(ctx)
+        self._switch_error = session.account_switch_error if session is not None else None
+        ZOperation.__init__(self, ctx, op_name=gt('切换账号'), op_callback=self.restore_screenshot_func,
+                            need_check_game_win=self._switch_error is None)
 
         self.screenshot_func = self.ctx.controller.screenshot_method
 
     @operation_node(name='打开菜单', is_start_node=True)
     def open_menu(self) -> OperationRoundResult:
+        if self._switch_error is not None:
+            return self.round_fail(self._switch_error)
         if not self.ctx.game_account_config.has_login_info:
             log.warning('多账户切换未配置完整登录信息，后续登录可能失败')
         op = GotoMenu(self.ctx)

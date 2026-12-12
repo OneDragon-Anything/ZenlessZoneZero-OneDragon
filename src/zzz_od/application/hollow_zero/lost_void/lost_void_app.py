@@ -220,7 +220,7 @@ class LostVoidApp(ZApplication):
         area = self.ctx.screen_loader.get_area('迷失之地-矩阵行动-编队选择', '预备编队')
         if area is not None:
             part = cv2_utils.crop_image_only(self.last_screenshot, area.rect)
-            if cv2_utils.is_colorful(part):
+            if self.ctx.cv_service.is_colorful(part):
                 # 按钮已变成彩色，说明加载完成
                 return self.round_success(status='预备编队已加载', wait=1)
 

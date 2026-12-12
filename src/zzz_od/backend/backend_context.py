@@ -187,7 +187,7 @@ class RunSlot:
             instance_idx: 账号实例下标;op 路径 None 时取 ctx.current_instance_idx。
             group_id: 应用组 id(app 路径)。
             display_name: op 路径定位标识(如 op_id);None 时 _run 内 fallback 类名。
-            refresh_config: 配置刷新钩子(app 路径在 run_application 前、_start 已赢锁后调用)。
+            refresh_config: 受理运行后、启动应用或构造操作前刷新当前账号与客户端。
 
         Returns:
             (ok, future):ok=False 表示已有运行在进行(future=None);ok=True 表示已启动。
@@ -226,7 +226,7 @@ class RunSlot:
         """后台线程:按 app / op 分派执行,顶层 try/except/finally 固化终态。
 
         - app 路径:refresh_config → 委托 run_application → 读 last_application_result。
-        - op 路径:start_running → op_factory(ctx) → op.execute() → stop_running。
+        - op 路径:refresh_config → start_running → op_factory(ctx) → op.execute() → stop_running。
 
         任何异常都固化终态(镜像原 RunSlot 安全网),避免卡 terminal_state=None/RUNNING。
         """
@@ -235,10 +235,10 @@ class RunSlot:
         result: OperationResult | None = None
         failed_node: str | None = None
         try:
+            if refresh_config is not None:
+                refresh_config()
             if app_id is not None:
                 # —— app 路径:委托 run_application(共享入口)——
-                if refresh_config is not None:
-                    refresh_config()                       # 槽线程内、_start 已赢锁后、run_application 前(修刷新竞态)
                 # 刷新后再读实例下标(refresh_config 可能切实例),修 instance_idx 回归
                 run_context.current_instance_idx = ctx.current_instance_idx
                 try:
@@ -249,10 +249,7 @@ class RunSlot:
                     app_id, run_context.current_instance_idx, group_id
                 )
                 if run_result.finish_reason == RunFinishReason.NOT_STARTED:
-                    result = OperationResult(
-                        success=False,
-                        status=f'应用运行失败: {run_result.finish_reason}',
-                    )
+                    result = self._start_failure(f'应用运行失败: {run_result.finish_reason}')
                 else:
                     result = run_context.last_application_result
                     if result is None:
@@ -264,7 +261,7 @@ class RunSlot:
                 # —— op 路径:槽自管生命周期(open_game / 自定义 op 通用)——
                 run_context.current_instance_idx = instance_idx if instance_idx is not None else ctx.current_instance_idx
                 if not run_context.start_running():
-                    result = OperationResult(success=False, status='start_running 失败(有其它运行)')
+                    result = self._start_failure('start_running 失败(有其它运行)')
                 else:
                     op: Operation | None = None
                     try:
@@ -298,6 +295,10 @@ class RunSlot:
                 self.failed_node = failed_node if terminal == RunState.FAILED else None   # 仅 FAILED 记失败节点
                 self.finished_at = time.time()
         return result
+
+    def _start_failure(self, fallback: str) -> OperationResult:
+        reason = getattr(self._ctx.controller, 'run_start_error', None)
+        return OperationResult(success=False, status=reason if isinstance(reason, str) and reason else fallback)
 
     def _node_name(self) -> str | None:
         """统一读进度句柄的当前节点(app 路径读 current_application,op 路径读 current_op)。"""
@@ -479,10 +480,9 @@ class ZzzBackendContext:
         if isinstance(active_instance_idx, int) and active_instance_idx != self._ctx.current_instance_idx:
             # GUI 改了当前启用实例时，server 进程要同步切到同一个实例再运行。
             self._ctx.current_instance_idx = active_instance_idx
-            self._ctx.reload_instance_config()
-            self._ctx.on_switch_instance()
-        else:
-            self._ctx.reload_instance_config()
+        # 同一账号也可能在 GUI 中改了客户端、窗口标题或按键方案。
+        self._ctx.reload_instance_config()
+        self._ctx.on_switch_instance()
         # 应用配置和运行记录在工厂里有缓存；运行前清掉，下一次读取会落到最新 YAML。
         self._ctx.run_context.clear_application_cache()
         self._ctx.app_group_manager.clear_config_cache()
@@ -1232,7 +1232,10 @@ class ZzzBackendContext:
             ``(ok, future)``：``ok=False`` 表示已有运行在进行(``future=None``)；
             ``ok=True`` 表示已启动，``future`` 可供阻塞 await 取结果。
         """
-        return self.run_slot._start(source, op_factory=op_factory, display_name=display_name)
+        return self.run_slot._start(
+            source, op_factory=op_factory, display_name=display_name,
+            refresh_config=self._refresh_runtime_config,
+        )
 
     def run_one_dragon(self, source: str) -> tuple[bool, Future | None]:
         """按当前一条龙配置启动完整一条龙运行(app 路径,经 ``_start_app``)。"""

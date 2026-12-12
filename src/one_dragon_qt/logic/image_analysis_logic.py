@@ -20,7 +20,6 @@ class ImageAnalysisLogic:
         业务逻辑的初始化
         """
         self.ctx: OneDragonContext = ctx
-        self.cv_service = ctx.cv_service  # 从上下文中获取核心服务
 
         self.pipeline: CvPipeline = CvPipeline()
         self.context: CvPipelineContext = None
@@ -29,8 +28,13 @@ class ImageAnalysisLogic:
         self.view_options: list[str] = ['原始图像', '遮罩', '最终结果']
         self.current_view_index: int = 0
 
-        # UI层仍然需要知道有哪些可用的步骤，以便在界面上显示
-        self.available_steps: dict[str, type[CvStep]] = self.cv_service.available_steps
+    @property
+    def cv_service(self):
+        return self.ctx.cv_service
+
+    @property
+    def available_steps(self) -> dict[str, type[CvStep]]:
+        return self.cv_service.available_steps
 
     def get_available_step_names(self) -> list[str]:
         """
