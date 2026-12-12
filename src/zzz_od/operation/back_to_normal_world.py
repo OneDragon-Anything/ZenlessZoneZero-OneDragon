@@ -2,7 +2,7 @@ from cv2.typing import MatLike
 
 from one_dragon.base.operation.operation_edge import node_from
 from one_dragon.base.operation.operation_node import operation_node
-from one_dragon.base.operation.operation_round_result import OperationRoundResult
+from one_dragon.base.operation.operation_round_result import OperationRoundResult, OperationRoundResultEnum
 from one_dragon.utils import str_utils
 from one_dragon.utils.i18_utils import gt
 from zzz_od.context.zzz_context import ZContext
@@ -39,6 +39,8 @@ class BackToNormalWorld(ZOperation):
         self.last_dialog_idx: int = -1  # 上次选择的对话选项下标
         self.click_exit_battle: bool = False  # 是否点击了退出战斗
         self.prefer_dialog_confirm: bool = False  # 第一次优先取消，后续确认/取消轮流点击
+        self.clicked_leave_challenge_result: bool = False  # 是否已点过挑战结果页的「暂离」
+        self.leave_confirm_wait_rounds: int = 0  # 点过暂离后等待确认框的轮数
 
     @node_from(from_name='打开地图', success=False)
     @node_from(from_name='执行传送')
@@ -99,6 +101,72 @@ class BackToNormalWorld(ZOperation):
         result = self.round_by_find_and_click_area(self.last_screenshot, '战斗-菜单', '按钮-脱离卡死')
         if result.is_success:
             return self.round_success('脱离卡死', wait=1)
+
+        # 挑战结果结算页（迷失之地等）：页面没有通用返回按钮 只能点画面内的按钮
+        # 该页按钮分阶段出现 ①奖励展示态无按钮 ②确定态出现「暂离」「确定」 ③完成态出现「完成」
+        # 返回大世界要点「暂离」 点「确定」只会进入下一层 所以这里不点确定
+        # 点「暂离」后游戏会弹「是否确认暂停空洞探索，返回街区？」确认框 必须再点一次「确认」页面才会动
+        # 不处理会落到下面的兜底 反复点左上角空白区域 页面一直退不出去
+        # 标题会被暂停遮罩压暗 光靠标题当锚点会漏判 见 _is_challenge_result_page
+        is_challenge_result = self._is_challenge_result_page(self.last_screenshot)
+        if is_challenge_result:
+            if self.clicked_leave_challenge_result:
+                # 暂离确认框和普通对话框同一套版式 复用大世界的「对话框确认」
+                # 实测该区域在结算页本身是空的 不会误点
+                click_result = self.round_by_find_and_click_area(
+                    self.last_screenshot, '大世界', '对话框确认', success_wait=1, retry_wait=0.5,
+                )
+                if click_result.is_success:
+                    return self.round_retry('确认暂离', wait=1)
+
+                self.leave_confirm_wait_rounds += 1
+                if self.leave_confirm_wait_rounds >= 5:
+                    # 等了几轮都没有确认框 说明上一次「暂离」没点中 重置状态重新点
+                    self.clicked_leave_challenge_result = False
+                    self.leave_confirm_wait_rounds = 0
+                # 用 RETRY 而不是 WAIT: WAIT 会把 node_retry_times 清零 确认框一直不出时会无限等
+                return self.round_retry('等待暂离确认框', wait=0.3)
+
+            click_result = self.round_by_find_and_click_area(
+                self.last_screenshot, '迷失之地-挑战结果', '按钮-暂离',
+                success_wait=1, retry_wait=0.5,
+            )
+            if click_result.is_success:
+                # 点完暂离页面不会立刻消失 下一轮先处理弹出的确认框
+                self.clicked_leave_challenge_result = True
+                self.leave_confirm_wait_rounds = 0
+                return self.round_retry(click_result.status, wait=1)
+
+            # 周期奖励已领完时只有「完成」
+            # 退出证据要和入口一致: 标题被遮罩压暗时识别不到 只看标题会误判成已退出
+            # 所以标题 / 暂离 / 完成 三个锚点全部消失才认为离开了本页
+            click_result = self.round_by_find_and_click_area(
+                self.last_screenshot, '迷失之地-挑战结果', '按钮-完成',
+                until_not_find_all=[
+                    ('迷失之地-挑战结果', '标题-挑战结果'),
+                    ('迷失之地-挑战结果', '按钮-暂离'),
+                    ('迷失之地-挑战结果', '按钮-完成'),
+                ],
+                success_wait=1, retry_wait=0.5,
+            )
+            if click_result.is_success:
+                return self.round_retry(click_result.status, wait=1)
+            if click_result.result == OperationRoundResultEnum.WAIT:
+                # 带 until 的点击成功后返回的是等待态 本轮不能再点别的按钮
+                # 同样用 RETRY 让它消耗重试预算 避免页面一直不退出时无限循环
+                return self.round_retry(click_result.status, wait=0.5)
+
+            # 按钮还没渲染出来时识别不到任何按钮 按「暂离」的位置点一下 让页面能推进
+            # 盲点不校验按钮是否存在 一定返回成功 只能放在两个按钮识别之后 否则会挡住它们
+            click_result = self.round_by_click_area('迷失之地-挑战结果', '按钮-暂离', success_wait=1)
+            if click_result.is_success:
+                self.clicked_leave_challenge_result = True
+                self.leave_confirm_wait_rounds = 0
+                return self.round_retry(click_result.status, wait=1)
+        else:
+            # 已经离开结算页 重置暂离相关状态 避免影响下一轮
+            self.clicked_leave_challenge_result = False
+            self.leave_confirm_wait_rounds = 0
 
         # 通用返回按钮（识别点击型）
         # 需要在"完成"前面，否则在丽都城募app（若购买了大月卡）会误点击“已完成购买” issue #2005
@@ -185,6 +253,32 @@ class BackToNormalWorld(ZOperation):
         """打开地图后，传送到录像店房间"""
         op = MapTransport(self.ctx, '录像店', '房间')
         return self.round_by_op_result(op.execute())
+
+    def _is_challenge_result_page(self, screen: MatLike) -> bool:
+        """
+        是否在迷失之地挑战结果页
+        标题 / 暂离 是本页独有的锚点 但暂停遮罩会把标题压暗 所以命中任一即可
+        「完成」和 画面-通用/完成 是同一个按钮 丽都城募已购大月卡时这里显示「已完成购买」
+        lcs_percent 0.5 下也能命中 见 issue #2005 所以还要再排掉两类页面
+        """
+        if self.round_by_find_area(screen, '迷失之地-挑战结果', '标题-挑战结果').is_success:
+            return True
+        if self.round_by_find_area(screen, '迷失之地-挑战结果', '按钮-暂离').is_success:
+            return True
+        if not self.round_by_find_area(screen, '迷失之地-挑战结果', '按钮-完成').is_success:
+            return False
+        # 有通用返回入口的页面交给下面的通用返回 那份顺序就是 #2005 的修复
+        if self.round_by_find_area(screen, '画面-通用', '返回').is_success:
+            return False
+        # 丽都城募页有独有的页签文字 命中说明不是结算页
+        return not self._is_city_fund_page(screen)
+
+    def _is_city_fund_page(self, screen: MatLike) -> bool:
+        """是否在丽都城募页 用两个页签文字判定 结算页上不会出现"""
+        return (
+            self.round_by_find_area(screen, '丽都城募', '成长任务').is_success
+            or self.round_by_find_area(screen, '丽都城募', '等级回馈').is_success
+        )
 
     def _check_agent_dialog(self, screen: MatLike) -> bool:
         """
