@@ -4,6 +4,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from enum import StrEnum
+from threading import Event
 from typing import TYPE_CHECKING, TypeVar
 
 from one_dragon.base.operation.context_event_bus import ContextEventBus
@@ -462,6 +463,7 @@ class ApplicationRunContext:
         instance_idx: int,
         group_id: str,
         init_timeout: int = 60,
+        cancel_event: Event | None = None,
     ) -> ApplicationRunResult:
         """
         同步运行指定的应用。
@@ -473,20 +475,26 @@ class ApplicationRunContext:
             instance_idx: 账号实例下标
             group_id: 应用组ID，可将应用分组运行
             init_timeout: 等待初始化的超时时间(秒)
+            cancel_event: 本次启动的取消信号，可唤醒初始化等待
 
         Returns:
             ApplicationRunResult: 应用运行结束结果。
         """
-        start_time = time.time()
+        if cancel_event is None:
+            cancel_event = Event()
+        start_time = time.monotonic()
         while not self.ctx.ready_for_application:
-            now = time.time()
-            if now - start_time >= init_timeout:
+            remaining = init_timeout - (time.monotonic() - start_time)
+            if remaining <= 0:
                 log.error("等待应用 %s 初始化超时", app_id)
                 return self._create_run_result(
                     RunFinishReason.NOT_STARTED, app_id, instance_idx, group_id
                 )
 
-            time.sleep(1)
+            if cancel_event.wait(min(1, remaining)):
+                return self._create_run_result(
+                    RunFinishReason.NOT_STARTED, app_id, instance_idx, group_id
+                )
 
         if not self.is_app_registered(app_id):
             log.error("应用 %s 未注册", app_id)
@@ -494,7 +502,7 @@ class ApplicationRunContext:
                 RunFinishReason.NOT_STARTED, app_id, instance_idx, group_id
             )
 
-        if not self.start_running():
+        if cancel_event.is_set() or not self.start_running():
             return self._create_run_result(
                 RunFinishReason.NOT_STARTED, app_id, instance_idx, group_id
             )
@@ -517,12 +525,16 @@ class ApplicationRunContext:
             self.current_group_id = group_id
             self.current_application = app
 
-            self.last_application_result = app.execute()
-            finish_reason = (
-                RunFinishReason.COMPLETED
-                if self.last_application_result.success
-                else RunFinishReason.FAILED
-            )
+            # 关窗也可能发生在控制器初始化或应用实例创建期间。
+            if cancel_event.is_set():
+                finish_reason = RunFinishReason.STOPPED
+            else:
+                self.last_application_result = app.execute()
+                finish_reason = (
+                    RunFinishReason.COMPLETED
+                    if self.last_application_result.success
+                    else RunFinishReason.FAILED
+                )
         except Exception as e:
             finish_reason = RunFinishReason.FAILED
             log.error("运行应用 %s 失败", app_id, exc_info=True)

@@ -3,7 +3,7 @@ from __future__ import annotations
 import contextlib
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import QTimer, Signal
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import QMessageBox
 from qfluentwidgets import (
@@ -31,6 +31,7 @@ from one_dragon_qt.services.plugin_cover_service import PluginCoverService
 from one_dragon_qt.services.resource_update_coordinator import (
     ResourceUpdateCoordinator,
 )
+from one_dragon_qt.view.app_run_interface import AppRunner
 from one_dragon_qt.widgets.back_navigation_button import BackNavigationButton
 from one_dragon_qt.widgets.base_interface import BaseInterface
 from one_dragon_qt.widgets.download_queue_dialog import DownloadQueueDialog
@@ -82,6 +83,9 @@ class MainAppWindowBase(AppWindowBase):
         self.download_queue_dialog = DownloadQueueDialog(self.download_queue, self)
         self._download_queue_tip: TeachingTip | None = None
         self._closing_after_cancel: bool = False  # 是否已请求取消下载并等待退出
+        self._retry_task_close = QTimer(self)
+        self._retry_task_close.setSingleShot(True)
+        self._retry_task_close.timeout.connect(self.close)
         self.resource_update_coordinator: ResourceUpdateCoordinator = (
             ResourceUpdateCoordinator(
                 self.ctx,
@@ -250,32 +254,40 @@ class MainAppWindowBase(AppWindowBase):
         self.resource_update_coordinator.add_context_download_request(event)
 
     def closeEvent(self, event: QCloseEvent) -> None:
-        """活动下载存在时先请求异步取消，避免强行结束线程。"""
-        if not self.download_queue.has_active_tasks():
-            super().closeEvent(event)
-            return
-        answer = QMessageBox.question(
-            self,
-            gt('下载仍在进行'),
-            gt('退出前需要取消正在进行的下载，是否取消全部任务？'),
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-        if answer != QMessageBox.StandardButton.Yes:
+        """等下载和界面启动的应用线程收尾后，再销毁窗口。"""
+        # 确认框有自己的事件循环，先撤回上一次关窗请求的延迟回调。
+        self._retry_task_close.stop()
+        self._closing_after_cancel = False
+        if self.download_queue.has_active_tasks():
+            answer = QMessageBox.question(
+                self,
+                gt('下载仍在进行'),
+                gt('退出前需要取消正在进行的下载，是否取消全部任务？'),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                event.ignore()
+                return
+            self.download_queue.cancel_all()
+            if self.download_queue.has_active_tasks():
+                self._closing_after_cancel = True
+                self.show_download_queue()
+                event.ignore()
+                return
+
+        runners = [runner for runner in self.findChildren(AppRunner) if runner.isRunning()]
+        if runners:
+            for runner in runners:
+                runner.cancel_pending_start()
+            if not self.ctx.run_context.is_context_stop:
+                self.ctx.run_context.stop_running()
+            # STOP 状态可能先于线程退出；保持 Qt 事件循环可用，直到线程真正结束。
+            self._retry_task_close.start(100)
             event.ignore()
             return
 
-        # 取消等待任务是同步的 若取消后已无活动任务 直接完成关闭
-        self.download_queue.cancel_all()
-        if not self.download_queue.has_active_tasks():
-            self._closing_after_cancel = False
-            super().closeEvent(event)
-            return
-
-        # 仍有下载线程在收尾 记录退出意图 等队列清空后再真正关闭
-        self._closing_after_cancel = True
-        self.show_download_queue()
-        event.ignore()
+        super().closeEvent(event)
 
     def on_ctx_ready(self) -> None:
         """在 ctx.init() 完成后调用，执行设置提供者扫描"""
