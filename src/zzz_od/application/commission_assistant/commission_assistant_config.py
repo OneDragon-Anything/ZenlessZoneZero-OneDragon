@@ -99,3 +99,11 @@ class CommissionAssistantConfig(ApplicationConfig):
     @sleep_after_empty_screen.setter
     def sleep_after_empty_screen(self, new_value: float) -> None:
         self.update('sleep_after_empty_screen', new_value)
+
+    @property
+    def background_mode(self) -> bool:
+        return self.get('background_mode', False)
+
+    @background_mode.setter
+    def background_mode(self, new_value: bool) -> None:
+        self.update('background_mode', new_value)
