@@ -80,6 +80,10 @@ class ScreenArea:
     def rect(self) -> Rect:
         return self.pc_rect
 
+    def matched_click_point(self, point: Point) -> Point:
+        """识别到区域内的目标后，默认点击识别位置。"""
+        return point
+
     @property
     def center(self) -> Point:
         return self.rect.center

@@ -32,6 +32,7 @@ from one_dragon.base.geometry.rectangle import Rect
 from one_dragon.base.operation.one_dragon_context import OneDragonContext
 from one_dragon.base.screen.screen_area import ScreenArea, ScreenAreaType
 from one_dragon.base.screen.screen_info import ScreenInfo
+from one_dragon.base.screen.screen_loader import ScreenContext
 from one_dragon.base.screen.template_info import (
     TemplateInfo,
     TemplateShapeEnum,
@@ -169,6 +170,7 @@ class DevtoolsScreenManageInterface(VerticalScrollInterface, HistoryMixin):
         self.ctx: OneDragonContext = ctx
 
         self.chosen_screen: ScreenInfo | None = None
+        self._editing_loader = ctx.screen_loader
         self.last_screen_dir: str | None = None  # 上一次选择的图片路径
         self.area_param_rows: dict[str, QWidget] = {}
         self.area_param_inputs: dict[str, LineEdit] = {}
@@ -511,6 +513,7 @@ class DevtoolsScreenManageInterface(VerticalScrollInterface, HistoryMixin):
     def on_interface_shown(self) -> None:
         """子界面显示时 进行初始化。"""
         VerticalScrollInterface.on_interface_shown(self)
+        self._update_existed_yml_options()
         self._update_display_by_screen()
 
     def _update_display_by_screen(self) -> None:
@@ -609,8 +612,9 @@ class DevtoolsScreenManageInterface(VerticalScrollInterface, HistoryMixin):
         """选择了已有的yml。"""
         self.chosen_screen = None
         # 搜索时 输入了一半时候会找到对应的画面
+        self._editing_loader = self.ctx.screen_loader
         with suppress(Exception):
-            self.chosen_screen = self.ctx.screen_loader.get_screen(screen_name, copy=True)
+            self.chosen_screen = self._editing_loader.get_screen(screen_name, copy=True)
         if self.chosen_screen is None:
             return
         # 清除撤回记录
@@ -623,31 +627,50 @@ class DevtoolsScreenManageInterface(VerticalScrollInterface, HistoryMixin):
         if self.chosen_screen is not None:
             return
 
+        self._editing_loader = self.ctx.screen_loader
         self.chosen_screen = ScreenInfo({})
         # 清除撤回记录
         self._clear_history()
         self._whole_update.signal.emit()
+
+    def _loader_for_source(self, screen_id: str) -> ScreenContext:
+        current = self.ctx.screen_loader
+        # 相同文件使用当前索引，保留切换之后保存的其它画面；不同来源保留原分档。
+        if self._editing_loader is not current and (
+            self._editing_loader.screen_source_path(screen_id) == current.screen_source_path(screen_id)
+        ):
+            self._editing_loader = current
+        return self._editing_loader
+
+    def _refresh_after_screen_write(self) -> None:
+        if self._editing_loader is not self.ctx.screen_loader:
+            self.ctx.screen_loader.reload()
+        self._existed_yml_update.signal.emit()
 
     def _on_save_clicked(self) -> None:
         """保存。"""
         if self.chosen_screen is None:
             return
 
-        self.ctx.screen_loader.save_screen(self.chosen_screen)
-        self._existed_yml_update.signal.emit()
+        self._loader_for_source(self.chosen_screen.old_screen_id).save_screen(self.chosen_screen)
+        self._refresh_after_screen_write()
 
     def _on_delete_clicked(self) -> None:
         """删除。"""
         if self.chosen_screen is None:
             return
-        self.ctx.screen_loader.delete_screen(self.chosen_screen.screen_id)
+        source_id = self.chosen_screen.old_screen_id
+        if source_id:
+            self._loader_for_source(source_id).delete_screen(source_id)
         self.chosen_screen = None
         self._whole_update.signal.emit()
-        self._existed_yml_update.signal.emit()
+        self._refresh_after_screen_write()
+        self._editing_loader = self.ctx.screen_loader
 
     def _on_cancel_clicked(self) -> None:
         """取消编辑。"""
         self.chosen_screen = None
+        self._editing_loader = self.ctx.screen_loader
         self.existed_yml_btn.blockSignals(True)
         self.existed_yml_btn.setCurrentIndex(-1)
         self.existed_yml_btn.blockSignals(False)

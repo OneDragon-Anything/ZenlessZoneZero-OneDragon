@@ -9,6 +9,12 @@ class GamePlatformEnum(Enum):
     PC = ConfigItem('PC')
 
 
+class ClientTypeEnum(Enum):
+
+    LOCAL = ConfigItem('本地游戏', 'local')
+    CLOUD = ConfigItem('云游戏', 'cloud')
+
+
 class GameLanguageEnum(Enum):
 
     CN = ConfigItem('简体中文', 'cn')
@@ -35,8 +41,12 @@ class GameAccountConfig(YamlConfig):
         """
         判断两个实例配置的游戏路径是否不同
         """
-        current_game_path = cls(current_idx).game_path
-        next_game_path = cls(next_idx).game_path
+        current = cls(current_idx)
+        following = cls(next_idx)
+        if current.client_type != following.client_type:
+            return True
+        current_game_path = current.game_path
+        next_game_path = following.game_path
         return bool(current_game_path and next_game_path and current_game_path != next_game_path)
 
     @classmethod
@@ -88,12 +98,24 @@ class GameAccountConfig(YamlConfig):
         self.update('custom_win_title', new_value)
 
     @property
+    def client_type(self) -> str:
+        return self.get('client_type', ClientTypeEnum.LOCAL.value.value)
+
+    @client_type.setter
+    def client_type(self, value: str) -> None:
+        self.update('client_type', value)
+
+    @property
     def game_path(self) -> str:
+        """原有 game_path 保留本地客户端路径，切换客户端不会覆盖另一条路径。"""
+        if self.client_type == ClientTypeEnum.CLOUD.value.value:
+            return self.get('cloud_game_path', '')
         return self.get('game_path', '')
 
     @game_path.setter
     def game_path(self, new_value: str) -> None:
-        self.update('game_path', new_value)
+        key = 'cloud_game_path' if self.client_type == ClientTypeEnum.CLOUD.value.value else 'game_path'
+        self.update(key, new_value)
 
     @property
     def game_language(self) -> str:
@@ -139,6 +161,8 @@ class GameAccountConfig(YamlConfig):
         客户端类型: 国服 / B服 / 国际服 是三个不同的游戏客户端, 各自保存独立的登录状态。
         国际服的所有区服(亚服、美服、欧服、港澳台服)共用同一个客户端。
         """
+        if self.client_type == ClientTypeEnum.CLOUD.value.value:
+            return 'cloud'
         if self.game_region == GameRegionEnum.CN.value.value:
             return 'cn'
         elif self.game_region == GameRegionEnum.CNB.value.value:

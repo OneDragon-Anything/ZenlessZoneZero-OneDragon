@@ -5,7 +5,6 @@ from PySide6.QtWidgets import QWidget
 from qfluentwidgets import FluentIcon, ToolButton
 
 from one_dragon.base.operation.application import application_const
-from one_dragon_qt.utils.gamepad_hint import check_background_mode_available
 from one_dragon_qt.view.app_run_interface import AppRunInterface
 from one_dragon_qt.widgets.column import Column
 from one_dragon_qt.widgets.setting_card.editable_combo_box_setting_card import (
@@ -23,6 +22,7 @@ from zzz_od.application.devtools.operation_debug.operation_debug_config import (
     OperationDebugConfig,
 )
 from zzz_od.context.zzz_context import ZContext
+from zzz_od.gui.view.battle_assistant.assistant_input_card import AssistantInputCard
 
 
 class OperationDebugInterface(AppRunInterface):
@@ -64,12 +64,7 @@ class OperationDebugInterface(AppRunInterface):
         self.repeat_opt.value_changed.connect(self._on_repeat_changed)
         top_widget.add_widget(self.repeat_opt)
 
-        self.background_mode_opt = SwitchSettingCard(
-            icon=FluentIcon.ROBOT,
-            title='后台模式（专享版）',
-            content='仅决定当前功能是否启用后台模式，配置与全局的后台模式共享。配置更改请前往「设置 → 游戏设置」',
-        )
-        self.background_mode_opt.value_changed.connect(self._on_background_mode_changed)
+        self.background_mode_opt = AssistantInputCard(self)
         top_widget.add_widget(self.background_mode_opt)
 
         return top_widget
@@ -87,8 +82,7 @@ class OperationDebugInterface(AppRunInterface):
         )
         self._update_auto_battle_config_opts()
         self.config_opt.setValue(self.config.operation_template)
-        self.background_mode_opt.init_with_adapter(self.ctx.battle_assistant_config.get_prop_adapter('background_mode'))
-        self._on_background_mode_changed(self.ctx.battle_assistant_config.background_mode)
+        self.background_mode_opt.bind(self.ctx)
         self.repeat_opt.setValue(self.config.repeat_enabled)
 
     def _update_auto_battle_config_opts(self) -> None:
@@ -127,11 +121,3 @@ class OperationDebugInterface(AppRunInterface):
             os.remove(path)
 
         self._update_auto_battle_config_opts()
-
-    def _on_background_mode_changed(self, value: bool) -> None:
-        if value and not check_background_mode_available(self):
-            self.background_mode_opt.setValue(False, emit_signal=False)
-            if self.background_mode_opt.adapter is not None:
-                self.background_mode_opt.adapter.set_value(False)
-            else:
-                self.ctx.battle_assistant_config.background_mode = False

@@ -1,11 +1,18 @@
+import sys
+
 from qfluentwidgets import FluentIcon
 
 from one_dragon_qt.view.setting.setting_custom_interface import SettingCustomInterface
-from one_dragon_qt.view.setting.setting_env_interface import SettingEnvInterface
 from one_dragon_qt.view.setting.setting_push_interface import SettingPushInterface
 from one_dragon_qt.widgets.pivot_navi_interface import PivotNavigatorInterface
 from zzz_od.context.zzz_context import ZContext
-from zzz_od.gui.view.setting.setting_game_interface import SettingGameInterface
+
+if sys.platform == 'darwin':
+    from zzz_od.macos.desktop import MacSettingEnvInterface as SettingEnvInterface
+    from zzz_od.macos.desktop import MacSettingGameInterface as SettingGameInterface
+else:
+    from one_dragon_qt.view.setting.setting_env_interface import SettingEnvInterface
+    from zzz_od.gui.view.setting.setting_game_interface import SettingGameInterface
 
 
 class AppSettingInterface(PivotNavigatorInterface):

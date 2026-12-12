@@ -1,3 +1,4 @@
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 import yaml
@@ -44,7 +45,8 @@ class ScreenRoute:
 
 class ScreenContext:
 
-    def __init__(self):
+    def __init__(self, extra_screen_dirs: Callable[[], Iterable[tuple[Path, str]]] | None = None):
+        self._extra_screen_dirs = extra_screen_dirs
         self.screen_info_list: list[ScreenInfo] = []
         self.screen_info_map: dict[str, ScreenInfo] = {}
         self._screen_area_map: dict[str, ScreenArea] = {}
@@ -72,6 +74,22 @@ class ScreenContext:
     def get_yml_file_path(self, screen_id: str) -> Path:
         return self.yml_file_dir / f'{screen_id}.yml'
 
+    def screen_source_path(self, screen_id: str) -> Path:
+        """画面编辑保存的实际分档，包含插件自行提供的目录。"""
+        return self._extra_screen_file_path_map.get(screen_id) or self.get_yml_file_path(screen_id)
+
+    def runtime_area(self, screen_name: str, area: ScreenArea) -> ScreenArea:
+        """将源区域用于识别。客户端可提供运行时校准，并保留原始区域的序列化结果。"""
+        return area
+
+    def _index_screen(self, screen: ScreenInfo) -> None:
+        self.screen_info_list.append(screen)
+        self.screen_info_map[screen.screen_name] = screen
+        for idx, source in enumerate(screen.area_list):
+            area = self.runtime_area(screen.screen_name, source)
+            screen.area_list[idx] = area
+            self._screen_area_map[f'{screen.screen_name}.{area.area_name}'] = area
+
     def reload(self, from_memory: bool = False, from_separated_files: bool = False) -> None:
         """
         重新加载配置文件
@@ -89,11 +107,7 @@ class ScreenContext:
 
         if from_memory:
             for screen_info in self._id_2_screen.values():
-                self.screen_info_list.append(screen_info)
-                self.screen_info_map[screen_info.screen_name] = screen_info
-
-                for screen_area in screen_info.area_list:
-                    self._screen_area_map[f'{screen_info.screen_name}.{screen_area.area_name}'] = screen_area
+                self._index_screen(screen_info)
         elif from_separated_files:
             self._id_2_screen.clear()
             for file_path in self.yml_file_dir.iterdir():
@@ -116,12 +130,8 @@ class ScreenContext:
                     log.warning(f"画面ID冲突，已跳过: {screen_info.screen_id}")
                     continue
 
-                self.screen_info_list.append(screen_info)
-                self.screen_info_map[screen_info.screen_name] = screen_info
                 self._id_2_screen[screen_info.screen_id] = screen_info
-
-                for screen_area in screen_info.area_list:
-                    self._screen_area_map[f'{screen_info.screen_name}.{screen_area.area_name}'] = screen_area
+                self._index_screen(screen_info)
         else:
             self._id_2_screen.clear()
             file_path = self.merge_yml_file_path
@@ -148,12 +158,8 @@ class ScreenContext:
                     log.warning(f"画面ID冲突，已跳过: {screen_info.screen_id}")
                     continue
 
-                self.screen_info_list.append(screen_info)
-                self.screen_info_map[screen_info.screen_name] = screen_info
                 self._id_2_screen[screen_info.screen_id] = screen_info
-
-                for screen_area in screen_info.area_list:
-                    self._screen_area_map[f'{screen_info.screen_name}.{screen_area.area_name}'] = screen_area
+                self._index_screen(screen_info)
 
         self.init_screen_route()
 
@@ -161,6 +167,11 @@ class ScreenContext:
         self._global_screen_names = {
             s.screen_name for s in self.screen_info_list if not s.app_id
         }
+
+        # 内存中已经包含插件画面。磁盘重载（含编辑器合并分档）按当前注册顺序重新装入。
+        if not from_memory and self._extra_screen_dirs is not None:
+            for screen_dir, app_id in self._extra_screen_dirs():
+                self.load_extra_screen_dir(str(screen_dir), default_app_id=app_id)
 
     def load_extra_screen_dir(self, dir_path: str, default_app_id: str = '') -> None:
         """从额外目录加载 screen YAML 并注册（用于插件 screen 注入）
@@ -197,14 +208,11 @@ class ScreenContext:
                 log.warning(f"插件画面ID冲突，已跳过: {screen_info.screen_id}")
                 continue
 
-            self.screen_info_list.append(screen_info)
-            self.screen_info_map[screen_info.screen_name] = screen_info
             self._id_2_screen[screen_info.screen_id] = screen_info
+            self._index_screen(screen_info)
             self._extra_screen_ids.add(screen_info.screen_id)
             self._extra_screen_file_path_map[screen_info.screen_id] = file_path
 
-            for screen_area in screen_info.area_list:
-                self._screen_area_map[f'{screen_info.screen_name}.{screen_area.area_name}'] = screen_area
             added = True
 
         if added:

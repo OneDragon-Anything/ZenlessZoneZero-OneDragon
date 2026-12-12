@@ -13,7 +13,10 @@ import win32gui
 from cv2.typing import MatLike
 from pynput import keyboard
 
-from one_dragon.base.controller.controller_base import ControllerBase
+from one_dragon.base.controller.controller_base import (
+    ControllerBase,
+    retries_missing_frames,
+)
 from one_dragon.base.controller.pc_button import pc_button_utils
 from one_dragon.base.controller.pc_button.ds4_button_controller import (
     Ds4ButtonController,
@@ -168,8 +171,9 @@ class PcControllerBase(ControllerBase):
             if not independent and self.screenshot_controller.active_strategy_name is None:
                 self.screenshot_controller.init_screenshot(self.screenshot_method)
             return self.screenshot_controller.get_screenshot(independent)
-        else:
-            raise RuntimeError('游戏窗口未就绪')
+        if retries_missing_frames(self):
+            return None
+        raise RuntimeError('游戏窗口未就绪')
 
     def enable_foreground_mode(self) -> None:
         """
@@ -207,6 +211,11 @@ class PcControllerBase(ControllerBase):
         else:
             self.enable_xbox()
             log.info('已启用后台模式: PostMessage 点击 + Xbox 手柄')
+
+    def move_mouse_relative(self, dx: float, dy: float) -> None:
+        """将前台鼠标的相对位移送入游戏的 Raw Input。"""
+        self._ensure_mouse_mode()
+        ctypes.windll.user32.mouse_event(self.MOUSEEVENTF_MOVE, int(dx), int(dy), 0, 0)
 
     def _ensure_mouse_mode(self) -> bool:
         """确保游戏处于键鼠输入模式。
