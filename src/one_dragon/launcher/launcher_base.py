@@ -1,4 +1,11 @@
 import argparse
+import sys
+
+from one_dragon.devtools.std_stream_bootstrap import (
+    attach_console,
+    stdout_is_redirected,
+)
+from one_dragon.launcher.splash import console_utils
 
 
 class LauncherBase:
@@ -32,8 +39,24 @@ class LauncherBase:
 
     def run(self) -> None:
         """运行启动器"""
+        self._ensure_console_for_argv()
         self.setup_parser()
         self.main(self.args)
+
+    def _ensure_console_for_argv(self) -> None:
+        """带参数启动时按需取一个控制台。
+
+        窗口子系统的构建（打包时的 ``console=False``）默认没有控制台，
+        ``--version`` / ``--help`` 这类直接 print 的功能会把内容写进空设备。
+        但外部程序用管道读输出时不能改绑，否则对方读不到，所以先看是否已重定向。
+        """
+        if len(sys.argv) <= 1:
+            return
+        if console_utils.get_console_hwnd():
+            return
+        if stdout_is_redirected():
+            return
+        attach_console()
 
     def main(self, args) -> None:
         """执行主要逻辑，子类实现"""

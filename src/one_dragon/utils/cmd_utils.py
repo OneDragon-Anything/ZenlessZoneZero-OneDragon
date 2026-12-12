@@ -1,3 +1,4 @@
+import contextlib
 import ctypes
 import platform
 import subprocess
@@ -94,11 +95,46 @@ def run_command_with_code(
     cwd: str | None = None,
     quiet: bool = False,
     mute: bool = False,
+    line_callback: Callable[[str], None] | None = None,
+    hide_window: bool = False,
 ) -> int | None:
-    """执行命令并返回退出码，可静默输出或继承当前终端。"""
-    log.info(' '.join(commands)) if not mute else None
+    """执行命令并返回退出码，可静默输出、继承当前终端或逐行回调给启动加载窗。"""
+    if not mute:
+        log.info(' '.join(commands))
     if cwd is None:
         cwd = os_utils.get_work_dir()
+
+    creationflags = (
+        subprocess.CREATE_NO_WINDOW
+        if (hide_window and platform.system() == 'Windows')
+        else 0
+    )
+
+    if line_callback is not None and not quiet:
+        try:
+            process = subprocess.Popen(
+                commands,
+                cwd=cwd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                encoding='utf-8',
+                errors='replace',
+                bufsize=1,
+                creationflags=creationflags,
+            )
+            if process.stdout is not None:
+                for raw_line in iter(process.stdout.readline, ''):
+                    with contextlib.suppress(Exception):
+                        print(raw_line, end='', flush=True)
+                    cleaned = raw_line.rstrip('\r\n')
+                    if cleaned:
+                        line_callback(cleaned)
+                process.stdout.close()
+            return process.wait()
+        except Exception:
+            log.error("执行命令失败", exc_info=True)
+            return None
 
     output = subprocess.DEVNULL if quiet else None
     try:
@@ -108,6 +144,7 @@ def run_command_with_code(
             stdout=output,
             stderr=output,
             check=False,
+            creationflags=creationflags,
         )
         return result.returncode
     except Exception:

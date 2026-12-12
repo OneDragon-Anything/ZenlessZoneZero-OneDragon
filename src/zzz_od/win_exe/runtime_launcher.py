@@ -1,9 +1,16 @@
+from __future__ import annotations
+
+import contextlib
 import ctypes
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from one_dragon.launcher.runtime_launcher import RuntimeLauncher
 from one_dragon.version import __version__
+
+if TYPE_CHECKING:
+    from one_dragon.launcher.splash.renderer import SplashRendererFactory
 
 # src/ 目录检查
 _SRC_DIR = Path(sys.executable).parent / "src"
@@ -22,6 +29,17 @@ class ZLauncher(RuntimeLauncher):
 
     def __init__(self) -> None:
         RuntimeLauncher.__init__(self, "绝区零 一条龙 启动器", __version__)
+
+    def get_splash_title(self) -> str:
+        return "绝区零 一条龙"
+
+    def create_splash_renderer_factory(self) -> SplashRendererFactory | None:
+        # 业务渲染器从磁盘 src/ 动态加载；缺失或首跑尚未同步时安全回退到框架默认样式
+        with contextlib.suppress(Exception):
+            from zzz_od.win_exe.zzz_splash_renderer import ZzzSplashRenderer
+
+            return ZzzSplashRenderer
+        return None
 
     def _do_run_onedragon(self, launch_args: list[str]) -> None:
         from zzz_od.application.zzz_application_launcher import main
