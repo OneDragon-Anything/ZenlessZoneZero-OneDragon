@@ -12,11 +12,15 @@ from one_dragon.base.operation.operation_base import OperationResult
 from one_dragon.base.operation.operation_edge import node_from
 from one_dragon.base.operation.operation_node import operation_node
 from one_dragon.base.operation.operation_round_result import (
-    OperationRoundResult, OperationRoundResultEnum,
+    OperationRoundResult,
+    OperationRoundResultEnum,
 )
 from one_dragon.utils import cv2_utils, str_utils
 from one_dragon.utils.i18_utils import gt
 from one_dragon.utils.log_utils import log
+from zzz_od.application.battle_assistant.battle_assistant_input_mode import (
+    apply_battle_assistant_input_mode,
+)
 from zzz_od.application.commission_assistant import commission_assistant_const
 from zzz_od.application.commission_assistant.commission_assistant_config import (
     CommissionAssistantConfig,
@@ -90,16 +94,31 @@ class CommissionAssistantApp(ZApplication):
             else:  # 防止并发有问题导致值错乱 最后兜底成初始值
                 self.run_mode = 0
 
+    def _is_background_mode_enabled(self) -> bool:
+        return self.config.background_mode or self.ctx.game_config.background_mode
+
     def _need_pause_in_background(self) -> bool:
+        if self._is_background_mode_enabled():
+            return False
         return self.config.pause_in_background and not self.ctx.controller.game_win.is_win_active
 
+    @operation_node(name='手柄检测', is_start_node=True)
+    def check_gamepad(self) -> OperationRoundResult:
+        """按委托助手及全局后台模式开关切换控制器。"""
+        success, status = apply_battle_assistant_input_mode(
+            self.ctx,
+            background_mode=self._is_background_mode_enabled(),
+        )
+        return self.round_success(status=status) if success else self.round_fail(status=status)
+
+    @node_from(from_name='手柄检测')
     @node_from(from_name='委托助手')
     @node_from(from_name='自动战斗模式')
     @node_from(from_name='剧情模式')
     @node_from(from_name='未知画面')
     @node_from(from_name='钓鱼')
     @node_from(from_name='钓鱼', success=False)
-    @operation_node(name='委托助手', is_start_node=True)
+    @operation_node(name='委托助手')
     def dialog_mode(self) -> OperationRoundResult:
         if self._need_pause_in_background():
             return self.round_wait('等待游戏切换至前台', wait=1)
@@ -232,7 +251,7 @@ class CommissionAssistantApp(ZApplication):
             if self.chosen_opt_last_time > 0 \
                     and now - self.chosen_opt_last_time > self.CHOSEN_OPT_MAX_SEC + self.option_click_interval_min \
                     and mr.data == self.chosen_opt \
-                    and self.check_same_opts(set([i.data for i in ocr_result_list])):
+                    and self.check_same_opts({i.data for i in ocr_result_list}):
                 # 忽略一直选择但是仍然存在的选项
                 continue
 
@@ -401,9 +420,7 @@ class CommissionAssistantApp(ZApplication):
         )
         keywords = ['菜单', '跳过', '自动']
         match_word, _ = ocr_utils.match_word_list_by_priority(ocr_result_map, keywords)
-        if match_word is not None:
-            return True
-        return False
+        return match_word is not None
 
     @node_from(from_name='委托助手', status='检测剧情模式')
     @operation_node(name='剧情模式', node_max_retry_times=5)
