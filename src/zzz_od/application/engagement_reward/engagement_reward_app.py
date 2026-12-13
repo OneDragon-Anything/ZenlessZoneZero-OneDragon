@@ -84,12 +84,13 @@ class EngagementRewardApp(ZApplication):
         return self.round_fail('未找到奖励弹窗', wait=0)
 
     @node_from(from_name='查看奖励结果')
-    @node_from(from_name='查看奖励结果', success=False)
-    @node_from(from_name='点击奖励', success=False)
     @node_notify(when=NotifyTiming.CURRENT_DONE, detail=True)
     @operation_node(name='识别活跃度', node_max_retry_times=3)
     def check_engagement(self) -> OperationRoundResult:
-        # 用进度条亮色连通域判满，兼容领奖后的发光动画与稳态；要求左起连至 400 节点中心，防孤立亮斑误判
+        # 先确认回到日常主视图，再以进度条亮色连通域判满（兼容领奖后的发光动画与稳态）
+        if not self.round_by_find_area(self.last_screenshot, '快捷手册', '今日最大活跃度').is_success:
+            return self.round_retry('未识别到活跃度界面', wait=1)
+
         bar_area = self.ctx.screen_loader.get_area('快捷手册', '活跃度进度条')
         last_node_area = self.ctx.screen_loader.get_area('快捷手册', '活跃度奖励-4')
         if bar_area is None or last_node_area is None:
@@ -107,6 +108,8 @@ class EngagementRewardApp(ZApplication):
 
     @node_from(from_name='识别活跃度')
     @node_from(from_name='识别活跃度', success=False)
+    @node_from(from_name='点击奖励', success=False)
+    @node_from(from_name='查看奖励结果', success=False)
     @operation_node(name='完成后返回大世界')
     def back_afterwards(self) -> OperationRoundResult:
         op = BackToNormalWorld(self.ctx)
