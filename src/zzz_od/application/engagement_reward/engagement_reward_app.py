@@ -40,6 +40,7 @@ class EngagementRewardApp(ZApplication):
         return self.round_by_goto_screen(screen_name='快捷手册-日常')
 
     @node_from(from_name='快捷手册-日常')
+    @node_notify(when=NotifyTiming.CURRENT_FAIL, detail=True)
     @operation_node(name='点击奖励', node_max_retry_times=5)
     def click_reward(self) -> OperationRoundResult:
         # 未弹出确认或奖励预览时在本节点重试点击，不跨节点回跳
@@ -56,6 +57,7 @@ class EngagementRewardApp(ZApplication):
         return self.round_retry(result.status, wait=1)
 
     @node_from(from_name='点击奖励')
+    @node_notify(when=NotifyTiming.CURRENT_FAIL, detail=True)
     @operation_node(name='查看奖励结果', node_max_retry_times=5)
     def check_reward(self) -> OperationRoundResult:
         if self.node_retry_times == 0:
