@@ -211,10 +211,30 @@ class LauncherSplashController:
         with self._lock:
             self._stage_index = max(0, len(self._config.stages) - 1)
             self._stage_title = title
-            self._stage_detail = 'HANDOFF // READY'
+            self._stage_detail = ''
             self._progress = 100.0
             self._is_done = True
         self._notify()
+
+    def last_error_reason(self, max_chars: int = 160) -> str:
+        """取最近一条 ERROR 日志，作为退出码之外的真实失败原因。"""
+        with contextlib.suppress(Exception):
+            for entry in reversed(self._output_hub.snapshot_entries()):
+                if entry.level is not SplashLogLevel.ERROR:
+                    continue
+                text = entry.compact_text.strip()
+                if text:
+                    return text if len(text) <= max_chars else text[:max_chars] + '…'
+        return ''
+
+    @staticmethod
+    def format_exception_brief(tb: str, max_chars: int = 160) -> str:
+        """取 traceback 最后一环（异常类型与消息），用于加载窗错误卡片展示。"""
+        lines = [ln.strip() for ln in tb.strip().splitlines() if ln.strip()]
+        if not lines:
+            return '未知异常'
+        last = lines[-1]
+        return last if len(last) <= max_chars else last[:max_chars] + '…'
 
     def show_error(
         self,

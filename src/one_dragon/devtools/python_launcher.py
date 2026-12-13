@@ -18,7 +18,7 @@ from colorama import Fore, Style, init
 
 from one_dragon.launcher import console_utils
 from one_dragon.launcher.splash.controller import LauncherSplashController
-from one_dragon.launcher.splash.models import SplashConfig, SplashLogLevel, SplashMode
+from one_dragon.launcher.splash.models import SplashConfig, SplashMode
 from one_dragon.launcher.splash.window_probe import (
     WindowProbeResult,
     collect_process_tree_pids,
@@ -40,7 +40,6 @@ if TYPE_CHECKING:
 
 PYTHON_LAUNCHER_FRAMEWORK_LOG_FILE_NAME = 'python_launcher_framework.log'
 _GUI_BOOT_LOG_FILE_NAME = 'gui_boot.log'
-_MAX_REASON_CHARS = 160
 _SOURCE_STAGES: tuple[str, ...] = (
     '01 环境核验',
     '02 代码同步',
@@ -69,6 +68,7 @@ def _resolve_launcher_log_dir() -> Path:
 
 
 def print_message(message: str, level: str = "INFO", flush: bool = False) -> None:
+    # 打印消息，带有时间戳和日志级别
     timestamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S,%f")[:-3]
     colors = {
         "DEBUG": Fore.WHITE,
@@ -85,33 +85,6 @@ def print_message(message: str, level: str = "INFO", flush: bool = False) -> Non
 
     if _active_splash is not None:
         _active_splash.log(message, level=level, replace_last=flush)
-
-
-def _last_error_reason(splash: LauncherSplashController | None) -> str:
-    """取最近一条 ERROR 日志，作为退出码之外的真正失败原因。"""
-    if splash is None:
-        return ''
-    try:
-        entries = splash.output_hub.snapshot_entries()
-    except Exception:
-        return ''
-    for entry in reversed(entries):
-        if entry.level is not SplashLogLevel.ERROR:
-            continue
-        text = entry.compact_text.strip()
-        if not text:
-            continue
-        return text if len(text) <= _MAX_REASON_CHARS else text[:_MAX_REASON_CHARS] + '…'
-    return ''
-
-
-def _exception_brief() -> str:
-    """取当前异常的最后一环（类型与消息），窗口只来得及显示这一行。"""
-    lines = [ln.strip() for ln in traceback.format_exc().strip().splitlines() if ln.strip()]
-    if not lines:
-        return '未知异常'
-    last = lines[-1]
-    return last if len(last) <= _MAX_REASON_CHARS else last[:_MAX_REASON_CHARS] + '…'
 
 
 def create_git_progress_callback():
@@ -236,127 +209,6 @@ def _build_child_env() -> dict[str, str]:
     return env
 
 
-def _run_process_in_job_object(
-    cmd: list[str],
-    *,
-    no_windows: bool,
-    watch_gui_splash: LauncherSplashController | None = None,
-) -> int:
-    """在 Windows Job Object 中同步运行子进程，共享当前控制台并支持 Ctrl+C 整树终止。"""
-    kernel32 = ctypes.WinDLL('kernel32')
-    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
-    JOB_OBJECT_LIMIT_BREAKAWAY_OK = 0x00000800
-    JobObjectExtendedLimitInformation = 9
-
-    class JOBOBJECT_BASIC_LIMIT_INFORMATION(ctypes.Structure):
-        _fields_ = [
-            ("PerProcessUserTimeLimit", ctypes.c_longlong),
-            ("PerJobUserTimeLimit", ctypes.c_longlong),
-            ("LimitFlags", wintypes.DWORD),
-            ("MinimumWorkingSetSize", ctypes.c_size_t),
-            ("MaximumWorkingSetSize", ctypes.c_size_t),
-            ("ActiveProcessLimit", wintypes.DWORD),
-            ("Affinity", ctypes.c_size_t),
-            ("PriorityClass", wintypes.DWORD),
-            ("SchedulingClass", wintypes.DWORD),
-        ]
-
-    class IO_COUNTERS(ctypes.Structure):
-        _fields_ = [
-            ("ReadOperationCount", ctypes.c_ulonglong),
-            ("WriteOperationCount", ctypes.c_ulonglong),
-            ("OtherOperationCount", ctypes.c_ulonglong),
-            ("ReadTransferCount", ctypes.c_ulonglong),
-            ("WriteTransferCount", ctypes.c_ulonglong),
-            ("OtherTransferCount", ctypes.c_ulonglong),
-        ]
-
-    class JOBOBJECT_EXTENDED_LIMIT_INFORMATION(ctypes.Structure):
-        _fields_ = [
-            ("BasicLimitInformation", JOBOBJECT_BASIC_LIMIT_INFORMATION),
-            ("IoInfo", IO_COUNTERS),
-            ("ProcessMemoryLimit", ctypes.c_size_t),
-            ("JobMemoryLimit", ctypes.c_size_t),
-            ("PeakProcessMemoryUsed", ctypes.c_size_t),
-            ("PeakJobMemoryUsed", ctypes.c_size_t),
-        ]
-
-    job_handle = kernel32.CreateJobObjectW(None, None)
-    if not job_handle:
-        raise OSError("CreateJobObjectW failed")
-    job_info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
-    job_info.BasicLimitInformation.LimitFlags = (
-        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK
-    )
-    if not kernel32.SetInformationJobObject(
-        job_handle,
-        JobObjectExtendedLimitInformation,
-        ctypes.byref(job_info),
-        ctypes.sizeof(job_info),
-    ):
-        kernel32.CloseHandle(job_handle)
-        raise OSError("SetInformationJobObject failed")
-
-    process = subprocess.Popen(
-        cmd,
-        stdout=None,
-        stderr=None,
-        stdin=None,
-        env=_build_child_env(),
-        creationflags=subprocess.CREATE_NO_WINDOW if no_windows else 0,
-        text=True,
-        encoding='utf-8',
-    )
-
-    if not kernel32.AssignProcessToJobObject(job_handle, process._handle):
-        try:
-            process.terminate()
-        finally:
-            kernel32.CloseHandle(job_handle)
-        raise OSError("AssignProcessToJobObject failed")
-
-    def _cleanup() -> None:
-        with contextlib.suppress(Exception):
-            kernel32.CloseHandle(job_handle)
-
-    atexit.register(_cleanup)
-
-    kernel32.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
-    kernel32.TerminateJobObject.restype = wintypes.BOOL
-
-    def _on_signal(signum, frame) -> None:
-        del signum, frame
-        if watch_gui_splash is not None:
-            watch_gui_splash.close(fade=False, wait_timeout=0.5)
-        # Qt 事件循环可能忽略 CTRL_BREAK/SIGINT，直接终止 Job Object 确保子进程树无残留
-        with contextlib.suppress(Exception):
-            kernel32.TerminateJobObject(job_handle, 130)
-        with contextlib.suppress(Exception):
-            process.terminate()
-
-    signal.signal(signal.SIGINT, _on_signal)
-    with contextlib.suppress(Exception):
-        signal.signal(signal.SIGTERM, _on_signal)
-
-    if watch_gui_splash is not None and watch_gui_splash.active:
-        watch_gui_splash.start_gui_watchdog(
-            process=process,
-            timeout=90.0,
-            grace_seconds=0.18,
-            on_detected=lambda res: (
-                print_message("主界面已弹出", "PASS")
-                if res is WindowProbeResult.PYSIDE_WINDOW
-                else None
-            ),
-        )
-
-    try:
-        return process.wait()
-    finally:
-        with contextlib.suppress(Exception):
-            kernel32.CloseHandle(job_handle)
-
-
 def wait_for_pyside_window(
         process: subprocess.Popen[bytes] | subprocess.Popen[str],
         timeout: float = 60.0,
@@ -412,17 +264,135 @@ def execute_python_script(
         print_message(f"PYTHONPATH 设置错误，无法找到 {app_file_path}", "ERROR")
         sys.exit(1)
 
+    # 构建 uv run 命令参数
     run_args = ['run', '--frozen', '-m', app_module]
     if args:
         run_args.extend(args)
         print_message(f"传递参数：{' '.join(args)}", "INFO")
 
     if (piped or attach_console) and os.name == 'nt':
-        exit_code = _run_process_in_job_object(
-            [uv_path, *run_args],
-            no_windows=no_windows if piped else False,
-            watch_gui_splash=_active_splash if attach_console else None,
+        # 创建Job对象
+        # 用于管理进程组，解决 `taskkill /f /im OneDragon-Launcher.exe` 后Python.exe进程仍然存活的问题
+        # 设置JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE后， OneDragon-Launcher.exe 退出后将会kill掉所有分配进Job对象的子进程
+        # （若希望进程从中jobobject逃离，则需要设置 JOB_OBJECT_LIMIT_BREAKAWAY_OK，并设置创建进程时使用 creationflags=subprocess.CREATE_BREAKAWAY_FROM_JOB）
+        # https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects
+        # https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-jobobject_basic_limit_information
+        kernel32 = ctypes.WinDLL('kernel32')
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
+        JOB_OBJECT_LIMIT_BREAKAWAY_OK = 0x00000800
+        JobObjectExtendedLimitInformation = 9
+
+        class JOBOBJECT_BASIC_LIMIT_INFORMATION(ctypes.Structure):
+            _fields_ = [
+                ("PerProcessUserTimeLimit", ctypes.c_longlong),
+                ("PerJobUserTimeLimit", ctypes.c_longlong),
+                ("LimitFlags", wintypes.DWORD),
+                ("MinimumWorkingSetSize", ctypes.c_size_t),
+                ("MaximumWorkingSetSize", ctypes.c_size_t),
+                ("ActiveProcessLimit", wintypes.DWORD),
+                ("Affinity", ctypes.c_size_t),
+                ("PriorityClass", wintypes.DWORD),
+                ("SchedulingClass", wintypes.DWORD),
+            ]
+
+        class IO_COUNTERS(ctypes.Structure):
+            _fields_ = [
+                ("ReadOperationCount", ctypes.c_ulonglong),
+                ("WriteOperationCount", ctypes.c_ulonglong),
+                ("OtherOperationCount", ctypes.c_ulonglong),
+                ("ReadTransferCount", ctypes.c_ulonglong),
+                ("WriteTransferCount", ctypes.c_ulonglong),
+                ("OtherTransferCount", ctypes.c_ulonglong),
+            ]
+
+        class JOBOBJECT_EXTENDED_LIMIT_INFORMATION(ctypes.Structure):
+            _fields_ = [
+                ("BasicLimitInformation", JOBOBJECT_BASIC_LIMIT_INFORMATION),
+                ("IoInfo", IO_COUNTERS),
+                ("ProcessMemoryLimit", ctypes.c_size_t),
+                ("JobMemoryLimit", ctypes.c_size_t),
+                ("PeakProcessMemoryUsed", ctypes.c_size_t),
+                ("PeakJobMemoryUsed", ctypes.c_size_t),
+            ]
+
+        job_handle = kernel32.CreateJobObjectW(None, None)
+        if not job_handle:
+            raise OSError("CreateJobObjectW failed")
+        job_info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
+        job_info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK
+        if not kernel32.SetInformationJobObject(
+            job_handle,
+            JobObjectExtendedLimitInformation,
+            ctypes.byref(job_info),
+            ctypes.sizeof(job_info),
+        ):
+            kernel32.CloseHandle(job_handle)
+            raise OSError("SetInformationJobObject failed")
+        # 创建进程
+        # stdout, stderr 设置为 None 将会输出到当前程序相应的管道中
+        child_no_windows = no_windows if piped else False
+        process = subprocess.Popen(
+            [uv_path] + run_args,
+            stdout=None,
+            stderr=None,
+            stdin=None,
+            env=_build_child_env(),
+            creationflags=subprocess.CREATE_NO_WINDOW if child_no_windows else 0,
+            text=True,
+            encoding='utf-8'
         )
+
+        # 将进程加入Job对象
+        if not kernel32.AssignProcessToJobObject(job_handle, process._handle):
+            try:
+                process.terminate()
+            finally:
+                kernel32.CloseHandle(job_handle)
+            raise OSError("AssignProcessToJobObject failed")
+
+        # 注册退出处理函数，当前程序退出时，尝试主动关闭Job对象
+        def _cleanup():
+            with contextlib.suppress(Exception):
+                kernel32.CloseHandle(job_handle)
+        atexit.register(_cleanup)
+
+        kernel32.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
+        kernel32.TerminateJobObject.restype = wintypes.BOOL
+        watch_gui_splash = _active_splash if attach_console else None
+
+        # 注册信号处理，当前程序收到CTRL+C信号时终止 Job Object 确保子进程树无残留
+        def _on_signal(signum, frame):
+            del signum, frame
+            if watch_gui_splash is not None:
+                watch_gui_splash.close(fade=False, wait_timeout=0.5)
+            with contextlib.suppress(Exception):
+                kernel32.TerminateJobObject(job_handle, 130)
+            with contextlib.suppress(Exception):
+                process.terminate()
+        signal.signal(signal.SIGINT, _on_signal)
+        with contextlib.suppress(Exception):
+            signal.signal(signal.SIGTERM, _on_signal)
+
+        if watch_gui_splash is not None and watch_gui_splash.active:
+            watch_gui_splash.start_gui_watchdog(
+                process=process,
+                timeout=90.0,
+                grace_seconds=0.18,
+                on_detected=lambda res: (
+                    print_message("主界面已弹出", "PASS")
+                    if res is WindowProbeResult.PYSIDE_WINDOW
+                    else None
+                ),
+            )
+
+        # 等待进程结束
+        exit_code = 0
+        try:
+            exit_code = process.wait()
+        finally:
+            with contextlib.suppress(Exception):
+                kernel32.CloseHandle(job_handle)
+        # 如果子进程退出码不为0，则以同样的退出码退出当前程序
         if exit_code != 0:
             sys.exit(exit_code)
         return bool(attach_console)
@@ -573,7 +543,7 @@ def run_python(
 
     try:
         if splash is not None:
-            splash.set_stage(0, '正在校验运行目录与环境...', 10.0, 'ENV CHECK // PYTHONPATH & UV')
+            splash.set_stage(0, '正在校验运行目录与环境...', 10.0)
         print_message(f"OneDragon 启动器 {__version__}", "INFO")
         cwd = verify_working_directory()
         from one_dragon.base.operation.one_dragon_env_context import OneDragonEnvContext
@@ -581,15 +551,15 @@ def run_python(
         configure_environment(ctx, cwd)
 
         if splash is not None:
-            splash.set_stage(1, '正在检查并同步最新代码...', 24.0, 'GIT SYNC // CHECKING REMOTE')
+            splash.set_stage(1, '正在检查并同步最新代码...', 24.0)
         fetch_latest_code(ctx)
 
         if splash is not None:
-            splash.set_stage(2, '正在检查并同步运行依赖...', 62.0, 'UV SYNC // LOCKED ENVIRONMENT')
+            splash.set_stage(2, '正在检查并同步运行依赖...', 62.0)
         sync_dependencies(ctx)
 
         if splash is not None:
-            splash.set_stage(3, '正在拉起主界面...', 88.0, 'PROCESS TREE // WATCHING Qt*QWindow*')
+            splash.set_stage(3, '正在拉起主界面...', 88.0)
         if attach_console:
             window_detected = execute_python_script(
                 ctx, app_path, no_windows, args, piped, attach_console=True
@@ -601,7 +571,7 @@ def run_python(
             splash.mark_done('主界面已弹出')
             time.sleep(0.18)
     except _SplashFatalError as e:
-        reason = _last_error_reason(splash)
+        reason = splash.last_error_reason() if splash is not None else ''
         print_message(e.title, "ERROR")
         if splash is not None and splash.active:
             detail = reason if reason and reason != e.title else e.detail
@@ -609,7 +579,7 @@ def run_python(
             window_detected = True
         sys.exit(1)
     except SystemExit as e:
-        reason = _last_error_reason(splash)
+        reason = splash.last_error_reason() if splash is not None else ''
         print_message(f"程序已退出，状态码：{e.code}", "ERROR")
         if e.code not in (None, 0) and splash is not None and splash.active:
             detail = f'{reason}（退出码 {e.code}）' if reason else f'程序已退出，状态码：{e.code}'
@@ -619,7 +589,8 @@ def run_python(
     except Exception as e:
         print_message(f"出现未处理的异常：{e}", "ERROR")
         if splash is not None and splash.active:
-            splash.show_error('启动出现未处理异常', _exception_brief(), wait_for_close=True)
+            brief = LauncherSplashController.format_exception_brief(traceback.format_exc())
+            splash.show_error('启动出现未处理异常', brief, wait_for_close=True)
             window_detected = True
     finally:
         if splash is not None:
