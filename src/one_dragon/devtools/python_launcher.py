@@ -40,12 +40,6 @@ if TYPE_CHECKING:
 
 PYTHON_LAUNCHER_FRAMEWORK_LOG_FILE_NAME = 'python_launcher_framework.log'
 _GUI_BOOT_LOG_FILE_NAME = 'gui_boot.log'
-_SOURCE_STAGES: tuple[str, ...] = (
-    '01 环境核验',
-    '02 代码同步',
-    '03 依赖检查',
-    '04 拉起面板',
-)
 
 # 初始化 colorama
 init(autoreset=True)
@@ -523,10 +517,8 @@ def run_python(
     if show_splash:
         cfg = SplashConfig(
             title=splash_title,
-            subtitle='LAUNCHER',
             mode=SplashMode.SOURCE,
             version=__version__,
-            stages=_SOURCE_STAGES,
             log_file_path=_resolve_launcher_log_dir() / 'launcher.log',
             can_toggle_console=console_utils.owns_console(),
         )
@@ -543,7 +535,7 @@ def run_python(
 
     try:
         if splash is not None:
-            splash.set_stage(0, '正在校验运行目录与环境...', 10.0)
+            splash.set_stage('正在校验运行目录与环境...', 10.0)
         print_message(f"OneDragon 启动器 {__version__}", "INFO")
         cwd = verify_working_directory()
         from one_dragon.base.operation.one_dragon_env_context import OneDragonEnvContext
@@ -551,15 +543,15 @@ def run_python(
         configure_environment(ctx, cwd)
 
         if splash is not None:
-            splash.set_stage(1, '正在检查并同步最新代码...', 24.0)
+            splash.set_stage('正在检查并同步最新代码...', 24.0)
         fetch_latest_code(ctx)
 
         if splash is not None:
-            splash.set_stage(2, '正在检查并同步运行依赖...', 62.0)
+            splash.set_stage('正在检查并同步运行依赖...', 62.0)
         sync_dependencies(ctx)
 
         if splash is not None:
-            splash.set_stage(3, '正在拉起主界面...', 88.0)
+            splash.set_stage('正在拉起主界面...', 88.0)
         if attach_console:
             window_detected = execute_python_script(
                 ctx, app_path, no_windows, args, piped, attach_console=True

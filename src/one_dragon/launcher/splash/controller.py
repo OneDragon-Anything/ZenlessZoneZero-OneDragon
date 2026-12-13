@@ -15,8 +15,6 @@ from one_dragon.launcher.splash.models import (
     SplashConfig,
     SplashLogLevel,
     SplashSnapshot,
-    SplashStage,
-    SplashStageStatus,
 )
 from one_dragon.launcher.splash.output_hub import LauncherOutputHub
 from one_dragon.launcher.splash.renderer import SplashRendererFactory
@@ -92,10 +90,7 @@ class LauncherSplashController:
         self._on_toggle_console = on_toggle_console
 
         self._lock = threading.Lock()
-        self._start_mono = time.monotonic()
-        self._stage_index: int = 0
         self._stage_title: str = '正在初始化启动环境...'
-        self._stage_detail: str = ''
         self._progress: float = 4.0
         self._expanded: bool = False
         self._scroll_offset: int = 0
@@ -103,8 +98,6 @@ class LauncherSplashController:
         self._error_title: str = ''
         self._is_done: bool = False
         self._console_visible: bool = False
-        self._toast_text: str = ''
-        self._toast_until: float = 0.0
 
         self._output_hub = LauncherOutputHub(
             max_entries=config.max_log_entries,
@@ -147,7 +140,6 @@ class LauncherSplashController:
     def start(self) -> bool:
         if not self._enabled or sys.platform != 'win32':
             return False
-        self._start_mono = time.monotonic()
         try:
             win = self._window_factory(
                 self.build_snapshot,
@@ -162,28 +154,18 @@ class LauncherSplashController:
             self._window = None
         return False
 
-    def set_stage(self, index: int, title: str, progress: float, detail: str = '') -> None:
-        """切换当前阶段。``index`` 为 ``SplashConfig.stages`` 的 0 基下标（调用期即时生效）。"""
+    def set_stage(self, title: str, progress: float) -> None:
+        """更新当前阶段文案与进度。"""
         with self._lock:
-            max_idx = max(0, len(self._config.stages) - 1)
-            self._stage_index = max(0, min(int(index), max_idx))
             self._stage_title = str(title)
-            self._stage_detail = str(detail)
             self._progress = max(self._progress, max(0.0, min(100.0, float(progress))))
         self._notify()
 
-    def set_progress(
-        self,
-        progress: float,
-        title: str | None = None,
-        detail: str | None = None,
-    ) -> None:
+    def set_progress(self, progress: float, title: str | None = None) -> None:
         with self._lock:
             self._progress = max(self._progress, max(0.0, min(100.0, float(progress))))
             if title is not None:
                 self._stage_title = str(title)
-            if detail is not None:
-                self._stage_detail = str(detail)
         self._notify()
 
     def log(
@@ -209,9 +191,7 @@ class LauncherSplashController:
 
     def mark_done(self, title: str = '主界面已就绪') -> None:
         with self._lock:
-            self._stage_index = max(0, len(self._config.stages) - 1)
             self._stage_title = title
-            self._stage_detail = ''
             self._progress = 100.0
             self._is_done = True
         self._notify()
@@ -325,30 +305,12 @@ class LauncherSplashController:
     def build_snapshot(self) -> SplashSnapshot:
         entries = self._output_hub.snapshot_entries()
         with self._lock:
-            stages: list[SplashStage] = []
-            for i, label in enumerate(self._config.stages):
-                if self._is_done:
-                    st = SplashStageStatus.DONE
-                elif self._is_error and i == self._stage_index:
-                    st = SplashStageStatus.ERROR
-                elif i < self._stage_index:
-                    st = SplashStageStatus.DONE
-                elif i == self._stage_index:
-                    st = SplashStageStatus.CURRENT
-                else:
-                    st = SplashStageStatus.PENDING
-                stages.append(SplashStage(label=label, status=st))
-
             ver = f' · {self._config.version}' if self._config.version else ''
             return SplashSnapshot(
                 title=self._config.title,
-                subtitle=self._config.subtitle,
                 mode_tag=f'{self._config.mode.badge_label}{ver}',
-                stage_index=self._stage_index,
                 stage_title=self._stage_title,
-                stage_detail=self._stage_detail,
                 progress=self._progress,
-                stages=tuple(stages),
                 logs=entries,
                 expanded=self._expanded,
                 scroll_offset=self._scroll_offset,
@@ -357,16 +319,7 @@ class LauncherSplashController:
                 is_done=self._is_done,
                 can_toggle_console=self._config.can_toggle_console,
                 console_visible=self._console_visible,
-                toast_text=self._toast_text,
-                toast_until=self._toast_until,
             )
-
-    def _set_toast(self, text: str, duration: float = 2.0) -> None:
-        elapsed = max(0.0, time.monotonic() - self._start_mono)
-        with self._lock:
-            self._toast_text = text
-            self._toast_until = elapsed + duration
-        self._notify()
 
     def _handle_action(self, action: str) -> None:
         if action == 'toggle_log':
@@ -379,14 +332,13 @@ class LauncherSplashController:
             visible = self._on_toggle_console()
             with self._lock:
                 self._console_visible = visible
-            self._set_toast('已呼出原生控制台' if visible else '已隐藏原生控制台')
+            self._notify()
         elif action == 'copy_log':
             full = self._output_hub.format_full_log_text()
-            ok = self._on_copy_clipboard(full) if full else False
-            self._set_toast('已复制完整启动日志' if ok else '暂无可复制日志')
+            if full:
+                self._on_copy_clipboard(full)
         elif action == 'open_log':
-            ok = self._on_open_log(self._config.log_file_path)
-            self._set_toast('已打开日志路径' if ok else '日志文件尚未生成')
+            self._on_open_log(self._config.log_file_path)
         elif action == 'close' and self._window is not None:
             self._window.request_close(fade=True)
 

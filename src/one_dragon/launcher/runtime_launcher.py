@@ -12,13 +12,6 @@ from one_dragon.launcher.exe_launcher import ExeLauncher
 from one_dragon.launcher.splash.controller import LauncherSplashController
 from one_dragon.launcher.splash.models import SplashConfig, SplashMode
 
-_RUNTIME_STAGES: tuple[str, ...] = (
-    '01 启动自检',
-    '02 代码同步',
-    '03 加载面板',
-    '04 面板就绪',
-)
-
 
 class RuntimeLauncher(ExeLauncher):
     """集成启动器基类
@@ -38,10 +31,8 @@ class RuntimeLauncher(ExeLauncher):
         )
         cfg = SplashConfig(
             title=self.get_splash_title(),
-            subtitle='LAUNCHER',
             mode=SplashMode.RUNTIME,
             version=self.version,
-            stages=_RUNTIME_STAGES,
             # 框架 logger 已写入 .log/log.txt，此处直接指向该文件，避免重复落盘
             log_file_path=log_dir / 'log.txt',
             persist_log_file=False,
@@ -65,7 +56,7 @@ class RuntimeLauncher(ExeLauncher):
 
         if splash is not None:
             splash.attach_logger(log)
-            splash.set_stage(0, '正在校验运行环境...', 16.0)
+            splash.set_stage('正在校验运行环境...', 16.0)
 
         log.info(f"OneDragon 集成启动器 {__version__}")
 
@@ -77,12 +68,11 @@ class RuntimeLauncher(ExeLauncher):
         if not first_run and not env_config.auto_update_code:
             log.info(gt('未开启代码自动更新，跳过'))
             if splash is not None:
-                splash.set_stage(1, '已跳过代码自动更新', 65.0)
+                splash.set_stage('已跳过代码自动更新', 65.0)
             return
 
         if splash is not None:
             splash.set_stage(
-                1,
                 '首次运行，正在同步代码仓库...' if first_run else '正在检查并同步最新代码...',
                 24.0,
             )
@@ -190,7 +180,7 @@ class RuntimeLauncher(ExeLauncher):
                     signal.signal(signal.SIGINT, signal.SIG_DFL)
 
             if splash_started:
-                splash.set_stage(2, '正在加载主界面与资源服务...', 78.0)
+                splash.set_stage('正在加载主界面与资源服务...', 78.0)
                 splash.log('正在加载主界面模块...', 'INFO', write_file=False)
                 splash.start_gui_watchdog(
                     pids={os.getpid()},

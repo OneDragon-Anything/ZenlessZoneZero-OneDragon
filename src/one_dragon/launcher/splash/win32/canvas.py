@@ -4,13 +4,12 @@ import ctypes
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
-from one_dragon.launcher.splash.canvas import Align, CornerRadius
+from one_dragon.launcher.splash.canvas import Align
 from one_dragon.launcher.splash.win32.gdiplus import (
     COMBINE_MODE_REPLACE,
     FONT_STYLE_BOLD,
     FONT_STYLE_ITALIC,
     FONT_STYLE_REGULAR,
-    MATRIX_ORDER_PREPEND,
     PIXEL_FORMAT_32BPP_PARGB,
     WRAP_MODE_TILE_FLIP_XY,
     GdiplusApi,
@@ -39,17 +38,8 @@ class Win32SplashCanvas:
         if self._state_stack:
             self._api.dll.GdipRestoreGraphics(self._gfx, ctypes.c_uint32(self._state_stack.pop()))
 
-    def translate(self, dx: float, dy: float) -> None:
-        self._api.dll.GdipTranslateWorldTransform(self._gfx, dx, dy, MATRIX_ORDER_PREPEND)
-
-    def rotate(self, degrees: float) -> None:
-        self._api.dll.GdipRotateWorldTransform(self._gfx, degrees, MATRIX_ORDER_PREPEND)
-
-    def scale(self, sx: float, sy: float) -> None:
-        self._api.dll.GdipScaleWorldTransform(self._gfx, sx, sy, MATRIX_ORDER_PREPEND)
-
     def clip_rounded_rect(
-        self, x: float, y: float, w: float, h: float, radius: CornerRadius
+        self, x: float, y: float, w: float, h: float, radius: float
     ) -> None:
         path = self._api.rounded_rect_path(x, y, w, h, radius)
         self._api.dll.GdipSetClipPath(self._gfx, path, COMBINE_MODE_REPLACE)
@@ -82,7 +72,7 @@ class Win32SplashCanvas:
         self._api.dll.GdipDeleteBrush(grad)
 
     def fill_rounded_rect(
-        self, x: float, y: float, w: float, h: float, radius: CornerRadius, color: int
+        self, x: float, y: float, w: float, h: float, radius: float, color: int
     ) -> None:
         path = self._api.rounded_rect_path(x, y, w, h, radius)
         brush = self._api.solid_brush(color)
@@ -91,25 +81,13 @@ class Win32SplashCanvas:
         self._api.dll.GdipDeletePath(path)
 
     def stroke_rounded_rect(
-        self, x: float, y: float, w: float, h: float, radius: CornerRadius, color: int, width: float
+        self, x: float, y: float, w: float, h: float, radius: float, color: int, width: float
     ) -> None:
         path = self._api.rounded_rect_path(x, y, w, h, radius)
         pen = self._api.pen(color, width)
         self._api.dll.GdipDrawPath(self._gfx, pen, path)
         self._api.dll.GdipDeletePen(pen)
         self._api.dll.GdipDeletePath(path)
-
-    def fill_ellipse(self, x: float, y: float, w: float, h: float, color: int) -> None:
-        brush = self._api.solid_brush(color)
-        self._api.dll.GdipFillEllipse(self._gfx, brush, x, y, w, h)
-        self._api.dll.GdipDeleteBrush(brush)
-
-    def stroke_ellipse(
-        self, x: float, y: float, w: float, h: float, color: int, width: float
-    ) -> None:
-        pen = self._api.pen(color, width)
-        self._api.dll.GdipDrawEllipse(self._gfx, pen, x, y, w, h)
-        self._api.dll.GdipDeletePen(pen)
 
     def fill_radial_ellipse(
         self,
@@ -146,49 +124,6 @@ class Win32SplashCanvas:
         d.GdipFillPath(self._gfx, brush, path)
         d.GdipDeleteBrush(brush)
         d.GdipDeletePath(path)
-
-    def fill_polygon(self, points: Sequence[tuple[float, float]], color: int) -> None:
-        count = len(points)
-        if count < 3:
-            return
-        pts = (PointF * count)(*(PointF(px, py) for px, py in points))
-        brush = self._api.solid_brush(color)
-        self._api.dll.GdipFillPolygon(self._gfx, brush, pts, count, 0)
-        self._api.dll.GdipDeleteBrush(brush)
-
-    def stroke_polygon(
-        self, points: Sequence[tuple[float, float]], color: int, width: float
-    ) -> None:
-        count = len(points)
-        if count < 3:
-            return
-        pts = (PointF * count)(*(PointF(px, py) for px, py in points))
-        pen = self._api.pen(color, width)
-        self._api.dll.GdipDrawPolygon(self._gfx, pen, pts, count)
-        self._api.dll.GdipDeletePen(pen)
-
-    def draw_line(
-        self, x0: float, y0: float, x1: float, y1: float, color: int, width: float
-    ) -> None:
-        pen = self._api.pen(color, width)
-        self._api.dll.GdipDrawLine(self._gfx, pen, x0, y0, x1, y1)
-        self._api.dll.GdipDeletePen(pen)
-
-    def draw_polyline(
-        self,
-        points: Sequence[tuple[float, float]],
-        color: int,
-        width: float,
-        *,
-        round_cap: bool = False,
-    ) -> None:
-        count = len(points)
-        if count < 2:
-            return
-        pts = (PointF * count)(*(PointF(px, py) for px, py in points))
-        pen = self._api.pen(color, width, round_cap=round_cap)
-        self._api.dll.GdipDrawLines(self._gfx, pen, pts, count)
-        self._api.dll.GdipDeletePen(pen)
 
     def draw_image(self, path: str, x: float, y: float, w: float, h: float) -> None:
         bmp = self._api.load_image(path)
@@ -228,12 +163,11 @@ class Win32SplashCanvas:
         italic: bool = False,
         h_align: Align = Align.NEAR,
         v_align: Align = Align.NEAR,
-        transformed: bool = False,
     ) -> None:
         self._api.draw_text(
             self._gfx, text, self._resolve_family(font_family, text), size_px, color, x, y, w, h,
             style=self._font_style(bold, italic),
-            h_align=int(h_align), v_align=int(v_align), allow_dwrite=not transformed,
+            h_align=int(h_align), v_align=int(v_align), allow_dwrite=True,
         )
 
 

@@ -252,7 +252,7 @@ class ZzzSplashRenderer:
         # 错误详情由 controller 追加进日志，这里取最后一条；取不到再退回阶段文案
         detail = snapshot.logs[-1].compact_text if snapshot.logs else ''
         if not detail:
-            detail = snapshot.stage_detail or snapshot.stage_title or ''
+            detail = snapshot.stage_title or ''
         lines = self._wrap_text(canvas, detail, 14 * s, cw - 92 * s, 3)
         for index, line in enumerate(lines):
             canvas.draw_text(

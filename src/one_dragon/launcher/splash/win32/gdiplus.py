@@ -5,7 +5,6 @@ import ctypes
 import sys
 from ctypes import wintypes
 
-from one_dragon.launcher.splash.canvas import CornerRadius, expand_radii
 from one_dragon.launcher.splash.win32.dwrite_text import (
     DirectWriteTextEngine,
     QueuedTextDraw,
@@ -22,13 +21,10 @@ UNIT_PIXEL = 2
 FONT_STYLE_REGULAR = 0
 FONT_STYLE_BOLD = 1
 FONT_STYLE_ITALIC = 2
-LINE_CAP_ROUND = 2
-LINE_JOIN_ROUND = 2
 WRAP_MODE_TILE_FLIP_XY = 3
 STRING_ALIGNMENT_NEAR = 0
 STRING_FORMAT_FLAG_NO_WRAP = 0x00001000
 COMBINE_MODE_REPLACE = 0
-MATRIX_ORDER_PREPEND = 0
 
 
 class GdiplusStartupInput(ctypes.Structure):
@@ -178,10 +174,6 @@ class GdiplusApi:
             ('GdipSetInterpolationMode', [vp, ci]),
             ('GdipSaveGraphics', [vp, ctypes.POINTER(cu)]),
             ('GdipRestoreGraphics', [vp, cu]),
-            ('GdipTranslateWorldTransform', [vp, cf, cf, ci]),
-            ('GdipRotateWorldTransform', [vp, cf, ci]),
-            ('GdipScaleWorldTransform', [vp, cf, cf, ci]),
-            ('GdipResetWorldTransform', [vp]),
             ('GdipSetClipPath', [vp, vp, ci]),
             ('GdipDrawImageRectI', [vp, vp, ci, ci, ci, ci]),
             ('GdipCreateSolidFill', [cu, pvp]),
@@ -191,9 +183,6 @@ class GdiplusApi:
             ('GdipSetPathGradientCenterPoint', [vp, p_pt]),
             ('GdipDeleteBrush', [vp]),
             ('GdipCreatePen1', [cu, cf, ci, pvp]),
-            ('GdipSetPenStartCap', [vp, ci]),
-            ('GdipSetPenEndCap', [vp, ci]),
-            ('GdipSetPenLineJoin', [vp, ci]),
             ('GdipDeletePen', [vp]),
             ('GdipCreatePath', [ci, pvp]),
             ('GdipDeletePath', [vp]),
@@ -204,12 +193,6 @@ class GdiplusApi:
             ('GdipFillPath', [vp, vp, vp]),
             ('GdipDrawPath', [vp, vp, vp]),
             ('GdipFillRectangle', [vp, vp, cf, cf, cf, cf]),
-            ('GdipFillEllipse', [vp, vp, cf, cf, cf, cf]),
-            ('GdipDrawEllipse', [vp, vp, cf, cf, cf, cf]),
-            ('GdipFillPolygon', [vp, vp, p_pt, ci, ci]),
-            ('GdipDrawPolygon', [vp, vp, p_pt, ci]),
-            ('GdipDrawLine', [vp, vp, cf, cf, cf, cf]),
-            ('GdipDrawLines', [vp, vp, p_pt, ci]),
             ('GdipCreateFontFamilyFromName', [wstr, vp, pvp]),
             ('GdipGetGenericFontFamilySansSerif', [pvp]),
             ('GdipDeleteFontFamily', [vp]),
@@ -243,33 +226,27 @@ class GdiplusApi:
         self.dll.GdipCreateSolidFill(color, ctypes.byref(brush))
         return brush
 
-    def pen(self, color: int, width: float, *, round_cap: bool = False) -> ctypes.c_void_p:
+    def pen(self, color: int, width: float) -> ctypes.c_void_p:
         p = ctypes.c_void_p()
         self.dll.GdipCreatePen1(color, width, UNIT_PIXEL, ctypes.byref(p))
-        if round_cap:
-            self.dll.GdipSetPenStartCap(p, LINE_CAP_ROUND)
-            self.dll.GdipSetPenEndCap(p, LINE_CAP_ROUND)
-            self.dll.GdipSetPenLineJoin(p, LINE_JOIN_ROUND)
         return p
 
     def rounded_rect_path(
-        self, x: float, y: float, w: float, h: float, radius: CornerRadius
+        self, x: float, y: float, w: float, h: float, radius: float
     ) -> ctypes.c_void_p:
-        max_r = min(w, h) / 2.0
-        r_tl, r_tr, r_br, r_bl = (max(0.0, min(r, max_r)) for r in expand_radii(radius))
+        r = max(0.0, min(radius, min(w, h) / 2.0))
         path = ctypes.c_void_p()
         self.dll.GdipCreatePath(0, ctypes.byref(path))
-        corners = (
-            (r_tl, x, y, x, y, 180.0),
-            (r_tr, x + w - r_tr * 2, y, x + w, y, 270.0),
-            (r_br, x + w - r_br * 2, y + h - r_br * 2, x + w, y + h, 0.0),
-            (r_bl, x, y + h - r_bl * 2, x, y + h, 90.0),
-        )
-        for r, ax, ay, lx, ly, start_angle in corners:
-            if r > 0:
-                self.dll.GdipAddPathArc(path, ax, ay, r * 2, r * 2, start_angle, 90.0)
-            else:
-                self.dll.GdipAddPathLine(path, lx, ly, lx, ly)
+        if r > 0:
+            d = r * 2
+            self.dll.GdipAddPathArc(path, x, y, d, d, 180.0, 90.0)
+            self.dll.GdipAddPathArc(path, x + w - d, y, d, d, 270.0, 90.0)
+            self.dll.GdipAddPathArc(path, x + w - d, y + h - d, d, d, 0.0, 90.0)
+            self.dll.GdipAddPathArc(path, x, y + h - d, d, d, 90.0, 90.0)
+        else:
+            self.dll.GdipAddPathLine(path, x, y, x + w, y)
+            self.dll.GdipAddPathLine(path, x + w, y, x + w, y + h)
+            self.dll.GdipAddPathLine(path, x + w, y + h, x, y + h)
         self.dll.GdipClosePathFigure(path)
         return path
 
