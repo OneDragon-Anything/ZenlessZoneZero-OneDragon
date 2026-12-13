@@ -7,8 +7,8 @@ import sys
 import traceback
 from pathlib import Path
 
+from one_dragon.launcher import console_utils
 from one_dragon.launcher.exe_launcher import ExeLauncher
-from one_dragon.launcher.splash import console_utils
 from one_dragon.launcher.splash.controller import LauncherSplashController
 from one_dragon.launcher.splash.models import SplashConfig, SplashLogLevel, SplashMode
 

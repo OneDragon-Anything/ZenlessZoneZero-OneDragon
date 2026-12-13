@@ -4,8 +4,8 @@ import argparse
 import sys
 from typing import TYPE_CHECKING
 
+from one_dragon.launcher import console_utils
 from one_dragon.launcher.launcher_base import LauncherBase
-from one_dragon.launcher.splash import console_utils
 
 if TYPE_CHECKING:
     from one_dragon.launcher.splash.renderer import SplashRendererFactory

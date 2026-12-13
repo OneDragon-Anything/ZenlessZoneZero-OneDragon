@@ -1,3 +1,10 @@
+"""启动器层的控制台、标准流与 UAC 提权工具（Windows 优先，非 Windows 安全降级）。
+
+统一收口标准流兜底（``consoleAllocationPolicy=detached`` 等无控制台启动场景）、
+按需附着/分配控制台、控制台显隐与归属探测以及纯 ``ctypes`` 提权，避免冻结包
+（``one_dragon.launcher``）反向依赖 ``one_dragon.devtools`` 或散落多套实现。
+"""
+
 from __future__ import annotations
 
 import contextlib
@@ -7,11 +14,13 @@ import subprocess
 import sys
 from ctypes import wintypes
 from pathlib import Path
+from typing import IO
 
 _SW_HIDE = 0
 _SW_SHOWNORMAL = 1
 _SW_SHOW = 5
 _ERROR_CANCELLED = 1223
+_ATTACH_PARENT_PROCESS = 0xFFFFFFFF
 
 # 使用私有 WinDLL 实例，避免修改全局 ctypes.windll.* 的 argtypes/restype 污染同进程第三方库
 _KERNEL32: ctypes.WinDLL | None = None
@@ -22,9 +31,13 @@ _SHELL32: ctypes.WinDLL | None = None
 def _k32() -> ctypes.WinDLL:
     global _KERNEL32
     if _KERNEL32 is None:
-        k = ctypes.WinDLL('kernel32')
+        k = ctypes.WinDLL('kernel32', use_last_error=True)
         k.GetConsoleWindow.restype = wintypes.HWND
         k.FreeConsole.restype = wintypes.BOOL
+        k.AttachConsole.argtypes = [wintypes.DWORD]
+        k.AttachConsole.restype = wintypes.BOOL
+        k.AllocConsole.argtypes = []
+        k.AllocConsole.restype = wintypes.BOOL
         _KERNEL32 = k
     return _KERNEL32
 
@@ -52,6 +65,80 @@ def _s32() -> ctypes.WinDLL:
         s.IsUserAnAdmin.restype = wintypes.BOOL
         _SHELL32 = s
     return _SHELL32
+
+
+def _open_fd(fd: int, mode: str) -> IO[str] | None:
+    """接管已存在的标准输出句柄；句柄无效时返回 None。"""
+    try:
+        # 管道或文件重定向场景下该文件描述符有效
+        return open(fd, mode, encoding='utf-8', errors='replace', closefd=False)
+    except OSError:
+        return None
+
+
+def bootstrap_standard_streams() -> None:
+    """无控制台启动时确保 ``sys.stdout`` / ``sys.stderr`` 可用。
+
+    在 Win11 24H2+ ``consoleAllocationPolicy=detached`` 双击/提权或窗口子系统下，
+    进程没有控制台时 ``sys.stdout`` / ``sys.stderr`` 为 ``None``，任何 ``print`` 都会崩溃：
+    - 若父进程传入了有效管道/重定向句柄，直接接管对应 fd；
+    - 否则兜底重定向到 ``os.devnull``，保证日志写文件与界面启动不受影响。
+    """
+    if sys.stdout is not None and sys.stderr is not None:
+        return
+
+    for name, fd, mode in (('stdout', 1, 'w'), ('stderr', 2, 'w')):
+        if getattr(sys, name) is not None:
+            continue
+        stream = _open_fd(fd, mode)
+        if stream is None:
+            # 空设备供整个进程生命周期使用，不能交给 with 管理
+            stream = open(os.devnull, mode, encoding='utf-8')  # noqa: SIM115
+        setattr(sys, name, stream)
+
+
+def stdout_is_redirected() -> bool:
+    """标准输出是否指向有效句柄（管道或文件重定向）。
+
+    Windows UCRT 保留了 fd 0/1/2 槽位，``bootstrap_standard_streams`` 兜底打开
+    ``os.devnull`` 时会分配 fd >= 3，因此 ``os.fstat(1)`` 成功说明输出已被外部接管，
+    不应再改绑到新建控制台。
+    """
+    try:
+        os.fstat(1)
+    except OSError:
+        return False
+    return True
+
+
+def attach_console() -> bool:
+    """无控制台场景下按需附着父控制台或新建控制台，并把标准流改绑到 ``CONIN$`` / ``CONOUT$``。
+
+    用于 ``consoleAllocationPolicy=detached`` 下通过快捷方式、计划任务或普通终端 UAC 提权
+    带参数启动（如 ``--onedragon`` / ``--console``）时确保控制台可见且可实时输出。
+    """
+    if sys.platform != 'win32':
+        return False
+
+    kernel32 = _k32()
+    if not kernel32.AttachConsole(_ATTACH_PARENT_PROCESS):
+        if not kernel32.AllocConsole():
+            return False
+
+    for name, target, mode in (
+        ('stdin', 'CONIN$', 'r'),
+        ('stdout', 'CONOUT$', 'w'),
+        ('stderr', 'CONOUT$', 'w'),
+    ):
+        with contextlib.suppress(OSError):
+            # 行缓冲：否则控制台输出会滞留在缓冲区直到进程结束
+            # 控制台流供整个进程生命周期使用，不能交给 with 管理
+            stream = open(  # noqa: SIM115
+                target, mode, encoding='utf-8', errors='replace',
+                buffering=1 if mode == 'w' else -1,
+            )
+            setattr(sys, name, stream)
+    return True
 
 
 def _redirect_dead_console_stdio() -> None:

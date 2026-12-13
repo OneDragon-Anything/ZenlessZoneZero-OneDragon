@@ -6,8 +6,12 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from one_dragon.launcher.console_utils import bootstrap_standard_streams
 from one_dragon.launcher.runtime_launcher import RuntimeLauncher
 from one_dragon.version import __version__
+
+# detached 无控制台启动时 sys.stdout/stderr 为 None，先把标准流接好避免后续 print 崩
+bootstrap_standard_streams()
 
 if TYPE_CHECKING:
     from one_dragon.launcher.splash.renderer import SplashRendererFactory

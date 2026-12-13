@@ -90,6 +90,7 @@ exe = EXE(
     upx=True,
     console=True,
     hide_console='hide-early',
+    manifest='OneDragon-Launcher.manifest',
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,

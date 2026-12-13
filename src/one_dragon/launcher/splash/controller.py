@@ -10,7 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol
 
-from one_dragon.launcher.splash import console_utils
+from one_dragon.launcher import console_utils
 from one_dragon.launcher.splash.models import (
     SplashConfig,
     SplashLogLevel,

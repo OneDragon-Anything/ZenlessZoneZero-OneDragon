@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 
 from colorama import Fore, Style, init
 
-from one_dragon.launcher.splash import console_utils
+from one_dragon.launcher import console_utils
 from one_dragon.launcher.splash.controller import LauncherSplashController
 from one_dragon.launcher.splash.models import SplashConfig, SplashLogLevel, SplashMode
 from one_dragon.launcher.splash.window_probe import (
