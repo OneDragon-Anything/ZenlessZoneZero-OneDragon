@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from PyInstaller.utils.hooks import collect_submodules
+from PyInstaller.utils.hooks import collect_dynamic_libs, collect_submodules
 
 if TYPE_CHECKING:
     from PyInstaller.building.api import COLLECT, EXE, PYZ
@@ -58,11 +58,16 @@ for tree_path in KEEP_TREES:
 # 排除所有不在保留列表中的模块
 excludes = sorted(all_src_modules - keep_modules)
 
+# vgamepad 在 import 时用 ctypes.CDLL 按模块文件同级的相对路径加载 ViGEmClient.dll，
+# 这种加载方式 PyInstaller 静态分析发现不了；不显式收集，冻结后 import vgamepad 会因找不到 DLL 失败，
+# 后台模式（虚拟手柄）不可用。
+vgamepad_binaries = collect_dynamic_libs('vgamepad')
+
 
 a = Analysis(
     ['..\\src\\zzz_od\\win_exe\\runtime_launcher.py', 'module_manifest.py'],
     pathex=[],
-    binaries=[],
+    binaries=vgamepad_binaries,
     datas=[
         ('module_manifest.py', '.'),
         ('../config/project.yml', 'resources/config'),

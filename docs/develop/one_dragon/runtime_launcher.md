@@ -60,6 +60,8 @@ LauncherBase          → 基础参数解析、run() 入口
 
 这些模块及其所有父包和子模块会被保留，其余 `one_dragon.*`、`zzz_od.*` 等全部排除。
 
+第三方库里由 ctypes 按自身路径动态加载的 DLL（如 vgamepad 的 `ViGEmClient.dll`）不在 PyInstaller 静态分析的范围内，`module_manifest.py` 也只记录 import，不会带上这类文件。新增这类依赖时，必须在 spec 中显式收集（如 `collect_dynamic_libs`），并在构建产物的 `.runtime/` 下确认该文件已进入对应路径。
+
 ### 运行时钩子与路径注入
 
 `hook_path_inject.py` 是 PyInstaller 的 runtime_hook，在主脚本执行前运行，完成两件事：

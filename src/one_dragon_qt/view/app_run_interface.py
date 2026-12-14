@@ -41,18 +41,23 @@ class AppRunner(QThread):
         运行 最后发送结束信号
         :return:
         """
-        self.ctx.run_context.event_bus.listen_event(ApplicationRunContextStateEventEnum.START, self._on_state_changed)
-        self.ctx.run_context.event_bus.listen_event(ApplicationRunContextStateEventEnum.PAUSE, self._on_state_changed)
-        self.ctx.run_context.event_bus.listen_event(ApplicationRunContextStateEventEnum.STOP, self._on_state_changed)
-        self.ctx.run_context.event_bus.listen_event(ApplicationRunContextStateEventEnum.RESUME, self._on_state_changed)
+        try:
+            self.ctx.run_context.event_bus.listen_event(ApplicationRunContextStateEventEnum.START, self._on_state_changed)
+            self.ctx.run_context.event_bus.listen_event(ApplicationRunContextStateEventEnum.PAUSE, self._on_state_changed)
+            self.ctx.run_context.event_bus.listen_event(ApplicationRunContextStateEventEnum.STOP, self._on_state_changed)
+            self.ctx.run_context.event_bus.listen_event(ApplicationRunContextStateEventEnum.RESUME, self._on_state_changed)
 
-        self.run_result = self.ctx.run_context.run_application(
-            app_id=self.app_id,
-            instance_idx=self.ctx.current_instance_idx,
-            group_id=application_const.DEFAULT_GROUP_ID,
-        )
-
-        self.ctx.run_context.event_bus.unlisten_all_event(self)
+            self.run_result = self.ctx.run_context.run_application(
+                app_id=self.app_id,
+                instance_idx=self.ctx.current_instance_idx,
+                group_id=application_const.DEFAULT_GROUP_ID,
+            )
+        finally:
+            self.ctx.run_context.event_bus.unlisten_all_event(self)
+            if self.ctx.run_context.is_context_stop:
+                # 未能启动的运行不会派发运行状态事件，界面无从得知线程已经结束，只能由运行线程自己补发；
+                # 上下文仍在运行说明是别的运行线程在跑，界面状态由它刷新，这里不补发
+                self.state_changed.emit()
 
     def _on_state_changed(self, ignored) -> None:
         """
@@ -159,10 +164,21 @@ class AppRunInterface(VerticalScrollInterface):
         """
         运行应用
         """
+        self._start_app_runner(self.app_id)
+
+    def _start_app_runner(self, app_id: str) -> None:
+        """
+        启动应用的运行线程
+        """
         if self.app_runner.isRunning():
             log.error('已有应用在运行中')
             return
-        self.app_runner.app_id = self.app_id
+        self.app_runner.app_id = app_id
+        # 运行前初始化（如后台模式创建虚拟手柄）先于 START 事件执行，日志卡此时还没开始接收；
+        # 提前开启接收，这一阶段的报错才能显示出来，否则启动失败时日志区仍是空白。
+        # 已有其它运行在进行时这次启动必然失败，界面状态由那次运行负责刷新，不提前开启
+        if self.ctx.run_context.is_context_stop:
+            self.log_card.start()
         self.app_runner.start()
 
     def on_context_state_changed(self) -> None:
