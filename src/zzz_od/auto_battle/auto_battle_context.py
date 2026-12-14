@@ -82,6 +82,7 @@ class AutoBattleContext:
         self._last_check_end_time: float = 0
         self._last_check_distance_time: float = 0
         self._last_chain_front_correction_time: float = 0  # 上一次连携前台角色修正的时间
+        self._last_chain_agent_desc: str = ''  # 上一次打印的连携角色信息
 
         # 识别结果
         self.last_check_in_battle: bool = False  # 是否在战斗画面
@@ -214,6 +215,7 @@ class AutoBattleContext:
         self._last_check_end_time: float = 0
         self._last_check_distance_time: float = 0
         self._last_chain_front_correction_time: float = 0  # 上一次连携前台角色修正的时间
+        self._last_chain_agent_desc = ''
 
         # 识别结果
         self.last_check_end_result: str | None = None  # 识别战斗结束的结果
@@ -710,6 +712,15 @@ class AutoBattleContext:
             chain_agent_names.add(result_agent_list[i].agent_name)
 
         if len(state_records) > 0:
+            # 检测到连携（失衡）时输出左右连携角色
+            chain_desc = ' | '.join(
+                f'连携技-{i + 1}={a.agent_name}({a.agent_type.value})' if a is not None else f'连携技-{i + 1}=未识别'
+                for i, a in enumerate(result_agent_list)
+            )
+            if chain_desc != self._last_chain_agent_desc:
+                self._last_chain_agent_desc = chain_desc
+                log.info(f'检测到连携，左右连携：{chain_desc}')
+
             # 有其中一个能识别时 另一个不能识别的就是邦布
             for i in range(len(result_agent_list)):
                 if result_agent_list[i] is not None:
