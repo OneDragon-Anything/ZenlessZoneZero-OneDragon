@@ -324,7 +324,40 @@ class IntelBoardApp(ZApplication):
 
         return self.round_wait(wait=self.ctx.battle_assistant_config.screenshot_interval)
 
-    @node_from(from_name='战斗中')
+    @node_from(from_name='战斗中', status='普通战斗-撤退')
+    @operation_node(name='战败撤退', node_max_retry_times=15, timeout_seconds=20)
+    def retreat_after_defeat(self) -> OperationRoundResult:
+        return self.round_by_find_and_click_area(
+            screen_name='战斗画面',
+            area_name='战斗结果-撤退',
+            until_not_find_all=[('战斗画面', '战斗结果-撤退')],
+            success_wait=1,
+            retry_wait=1,
+        )
+
+    @node_from(from_name='战败撤退')
+    @operation_node(name='战败退出副本', node_max_retry_times=30, timeout_seconds=40)
+    def exit_after_defeat(self) -> OperationRoundResult:
+        if self.check_and_update_current_screen(screen_name_list=['大世界-普通', '大世界-勘域']):
+            return self.round_fail('委托战斗失败')
+
+        if self.round_by_find_area(self.last_screenshot, '情报板', '点数兑换').is_success:
+            result = BackToNormalWorld(self.ctx, timeout_seconds=20).execute()
+            if not result.success:
+                return self.round_fail(f'委托战斗失败，返回大世界失败 ({result.status})')
+            return self.round_fail('委托战斗失败')
+
+        result = self.round_by_find_and_click_area(
+            screen_name='战斗画面',
+            area_name='战斗结果-退出',
+            success_wait=1,
+            retry_wait=1,
+        )
+        if result.is_success:
+            return self.round_wait(result.status)
+        return result
+
+    @node_from(from_name='战斗中', status='普通战斗-完成')
     @node_from(from_name='点击结算按钮')
     @operation_node(name='检查回到委托列表')
     def check_back_to_list(self) -> OperationRoundResult:
