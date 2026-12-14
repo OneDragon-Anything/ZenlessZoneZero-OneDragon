@@ -267,4 +267,4 @@ DetectionTask(
 - [ ] 图像分析工具能看到新步骤。
 - [ ] 保存后的 pipeline YAML 能被 `CvService.load_pipeline()` 重新加载。
 - [ ] 如果新增 `TargetCheckWay`，`TargetStateChecker._check_way_handlers` 已注册。
-- [ ] 对改动文件运行 `uv run --env-file .env ruff check <file>`。
+- [ ] 对改动文件运行 `uv run ruff check <file>`。

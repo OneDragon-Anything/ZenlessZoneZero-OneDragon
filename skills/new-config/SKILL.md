@@ -30,7 +30,7 @@ skills/new-config/
 powershell -File skills/new-config/new-config.ps1
 ```
 
-设置 PYTHONPATH 到 `src`，运行 `src/zzz_od/auto_battle/build_utils.py` 构建所有合并 YAML。
+运行 `src/zzz_od/auto_battle/build_utils.py` 构建所有合并 YAML。
 
 ### compile-po.ps1 — 编译 PO 翻译文件
 

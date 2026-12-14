@@ -1,6 +1,6 @@
 # new-config.ps1
 # ZenlessZoneZero-OneDragon 新建配置构建脚本
-# 设置 PYTHONPATH 到 src 目录，运行 build_utils.py 构建合并 YAML
+# 运行 build_utils.py 构建合并 YAML
 
 param(
     [switch]$DryRun
@@ -20,10 +20,7 @@ if (-not (Test-Path $BuildScript)) {
     exit 1
 }
 
-$Env:PYTHONPATH = $SrcPath
-
 Write-Host "项目根目录: $ProjectRoot"
-Write-Host "PYTHONPATH:   $Env:PYTHONPATH"
 Write-Host "构建脚本:     $BuildScript"
 
 if ($DryRun) {
@@ -34,7 +31,8 @@ if ($DryRun) {
 
 Write-Host ""
 Write-Host "开始构建 merged.yml..."
-uv run python $BuildScript
+# --project：用本脚本所属项目的虚拟环境。不带它时 uv 按当前目录找项目，从别的目录运行会用错环境或直接报错
+uv run --project "$ProjectRoot" python $BuildScript
 
 if ($LASTEXITCODE -ne 0) {
     Write-Error "构建失败，退出码: $LASTEXITCODE"

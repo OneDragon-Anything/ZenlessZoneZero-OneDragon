@@ -110,10 +110,8 @@ if ($oldProcs) {
 Write-Host ""
 
 # ── 2. 分离启动:server 挂独立进程树,本脚本启动后即退出 ──
-# --env-file 仅在 .env 是普通文件时传(目录或缺失都不传;缺失时 uv 启动失败导致自启起不来)
 # 经 cmd /c 重定向:stdout/stderr 合并写字节流;规避 PS 原生重定向编码问题
-$EnvArg = if (Test-Path ".env" -PathType Leaf) { "--env-file .env" } else { "" }
-$CmdLine = "uv run $EnvArg python -m zzz_od.backend.entry.server --host $HostName --port $Port > `"$LogPath`" 2>&1"
+$CmdLine = "uv run python -m zzz_od.backend.entry.server --host $HostName --port $Port > `"$LogPath`" 2>&1"
 Start-Process -FilePath "cmd.exe" -ArgumentList "/c $CmdLine" `
     -WorkingDirectory $ProjectRoot -WindowStyle Hidden
 Write-Host "[start] server 进程已发出(独立进程树,隐藏窗口)"

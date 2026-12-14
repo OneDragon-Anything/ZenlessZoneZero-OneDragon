@@ -41,7 +41,7 @@ OneDragon-Launcher.exe -i 1,2         # 指定账号实例 1 和 2 运行
 
 ```shell
 uv sync --group dev
-uv run --env-file .env src/zzz_od/gui/app.py
+uv run src/zzz_od/gui/app.py
 ```
 
 ## 必要设置
