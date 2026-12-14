@@ -3390,6 +3390,15 @@
     - 1052
     text: 完成
     lcs_percent: 0.5
+  - area_name: 按钮-暂离
+    area_type: text
+    pc_rect:
+    - 612
+    - 885
+    - 908
+    - 976
+    text: 暂离
+    lcs_percent: 0.5
   - area_name: 奖励-零号业绩
     area_type: template
     pc_rect:
