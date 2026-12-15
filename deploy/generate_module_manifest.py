@@ -20,7 +20,6 @@ DEPLOY_DIR_NAME = "deploy"  # 部署目录名
 EXCLUDE_SRCPATHS: list[str] = [
     "one_dragon/devtools",  # 开发/编译与源码启动器专用工具（依赖 polib/colorama 在 dev 组），不进集成启动器
     "one_dragon/utils/mini_map_angle_visualizer.py",  # 开发调试可视化工具（依赖 matplotlib 在 dev 组），运行时无调用方
-    "zzz_od/backend",  # MCP/HTTP 服务层:独立可选 dev 服务,GUI 不依赖;依赖 mcp/uvicorn 在 dev 组
 ]
 
 # 卫生级排除:扫描时跳过这些目录名(匹配路径任意层级,不仅 src/ 下)。
