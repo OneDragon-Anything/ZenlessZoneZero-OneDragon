@@ -510,11 +510,9 @@ class AutoBattleAgentContext:
         # 2. 其他所有可用的模板
         priority_list: list[list[tuple[Agent, str]]] = [[], []]
         for agent, specific_template_id in possible_agents:
-            for t_id in agent.template_id_list:
-                if specific_template_id is not None and t_id == specific_template_id:
-                    priority_list[0].append((agent, t_id))
-                else:
-                    priority_list[1].append((agent, t_id))
+            for idx, template_id in enumerate(agent.get_template_id_priority_list(specific_template_id)):
+                priority_idx = 0 if specific_template_id is not None and idx == 0 else 1
+                priority_list[priority_idx].append((agent, template_id))
 
         # 裁剪图匹配时设置 crop_offset，让 overlay 识别框坐标回到原图坐标系 见 crop_and_match_template_binary
         bus = getattr(self.ctx, 'debug_trace_bus', None)
@@ -525,6 +523,8 @@ class AutoBattleAgentContext:
             for agent_template_list in priority_list:
                 for agent, template_id in agent_template_list:
                     template_name = prefix + template_id
+                    if self.ctx.template_loader.get_template('battle', template_name) is None:
+                        continue
                     mrl = self.ctx.tm.match_template(img, "battle", template_name, threshold=0.8)
                     if mrl.max is None:
                         continue

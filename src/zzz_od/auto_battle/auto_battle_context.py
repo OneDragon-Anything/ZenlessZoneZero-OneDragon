@@ -758,19 +758,13 @@ class AutoBattleContext:
             bus.set_crop_offset(area_rect.x1, area_rect.y1)
         try:
             for agent, specific_template_id in possible_agents:
-                # 上次识别过的模板 ID，接着用
-                if specific_template_id:
-                    template_to_check = prefix + specific_template_id
+                for template_id in agent.get_template_id_priority_list(specific_template_id):
+                    template_to_check = prefix + template_id
+                    if self.ctx.template_loader.get_template('battle', template_to_check) is None:
+                        continue
                     mrl = self.ctx.tm.match_template(img, 'battle', template_to_check, threshold=0.8)
                     if mrl.max is not None:
                         return agent
-                # 没有上次识别过的模板 ID，匹配所有可能的模板 ID
-                else:
-                    for template_id in agent.template_id_list:
-                        template_to_check = prefix + template_id
-                        mrl = self.ctx.tm.match_template(img, 'battle', template_to_check, threshold=0.8)
-                        if mrl.max is not None:
-                            return agent
         finally:
             if bus is not None:
                 bus.reset_crop_offset()
@@ -921,19 +915,13 @@ class AutoBattleContext:
             bus.set_crop_offset(area_rect.x1, area_rect.y1)
         try:
             for agent, specific_template_id in possible_agents:
-                # 上次识别过的模板 ID，接着用
-                if specific_template_id:
-                    template_to_check = prefix + specific_template_id
+                for template_id in agent.get_template_id_priority_list(specific_template_id):
+                    template_to_check = prefix + template_id
+                    if self.ctx.template_loader.get_template('battle', template_to_check) is None:
+                        continue
                     mrl = self.ctx.tm.match_template(img, 'battle', template_to_check, threshold=0.8)
                     if mrl.max is not None:
                         return agent
-                # 没有上次识别过的模板 ID，匹配所有可能的模板 ID
-                else:
-                    for template_id in agent.template_id_list:
-                        template_to_check = prefix + template_id
-                        mrl = self.ctx.tm.match_template(img, 'battle', template_to_check, threshold=0.8)
-                        if mrl.max is not None:
-                            return agent
         finally:
             if bus is not None:
                 bus.reset_crop_offset()

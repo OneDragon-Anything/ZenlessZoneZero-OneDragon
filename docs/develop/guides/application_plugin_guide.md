@@ -200,9 +200,9 @@ class MyPluginFactory(ApplicationFactory):
 | --- | --- |
 | [`plugin-template`](https://github.com/OneDragon-Anyone/plugin-template)（插件模板仓） | 作者用它创建插件仓库。自带校验、打包脚本和发版工作流，推送 tag 自动发布 `<插件ID>.zip` |
 | [`plugin-data`](https://github.com/OneDragon-Anyone/plugin-data)（数据仓） | 存放收录配置：每个已收录插件一个 `market/plugins/<id>.json`（仓库地址、标签、状态、审核记录）和 `market/policy.json`（限制与保留 ID） |
-| [`plugin-market`](https://github.com/OneDragon-Anyone/plugin-market)（市场代码仓） | 构建脚本、提交机器人和商店网页，产出 `https://onedragon-anyone.github.io/plugin-data/api/v1/plugins.json`，客户端从这里读取插件列表 |
+| [`plugin-market`](https://github.com/OneDragon-Anyone/plugin-market)（市场代码仓） | 构建脚本、提交机器人和商店网页，产出 `https://zzz-plugin-data.onedragon-anyone.top/api/v1/plugins.json`，客户端从这里读取插件列表 |
 
-插件源码、Release 和更新都留在作者自己的仓库。作者只在首次上架时提交一次，之后每次发新 Release，商店定时任务（目前每小时一次）会自动抓取、校验并更新索引。
+插件源码、Release 和更新都留在作者自己的仓库。作者只在首次上架时提交一次，之后每次发新 Release，商店会在几分钟内自动抓取、校验并更新索引。
 
 ### 作者仓库的结构
 

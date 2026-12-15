@@ -1,0 +1,11 @@
+# 挽昼强化特殊技：消耗能量，切换形态并发动协同攻击
+operations:
+  - op_name: "设置状态"
+    state: "自定义-动作不打断"
+    seconds: 3
+  - op_name: "按键-特殊攻击"
+    post_delay: 0.1
+    repeat: 5
+  - op_name: "按键-普通攻击"
+    post_delay: 0.1
+    repeat: 25

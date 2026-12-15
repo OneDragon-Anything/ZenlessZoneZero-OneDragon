@@ -8,7 +8,7 @@ class DailySignInConfig(ApplicationConfig):
 
     @property
     def selected_sign(self) -> str:
-        """选择签到的商店，默认为 hou_hou_bakery"""
+        """选择的每日抽签方式，默认为 hou_hou_bakery"""
         return self.get('selected_sign', 'hou_hou_bakery')
 
     @selected_sign.setter

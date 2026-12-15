@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
 
 class DailySignInFactory(ApplicationFactory):
-    """每日签到应用工厂。"""
+    """每日抽签应用工厂。"""
 
     def __init__(self, ctx: ZContext):
         ApplicationFactory.__init__(self, daily_signin_const)
