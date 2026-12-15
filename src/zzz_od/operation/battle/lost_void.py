@@ -39,6 +39,8 @@ class LostVoidBattleOp(BattleOpBase):
 
     STATUS_AGENT_DEAD: str = '代理人阵亡'       # 与 LostVoidRunLevel.STATUS_AGENT_DEAD 同值 外层据此重开
 
+    EXPLORATION_HUD_CONFIRM_TIMES: int = 3      # 连续命中探索态 HUD 才判脱战 防单帧模板抖动
+    EXPLORATION_HUD_GRACE_SECONDS: float = 2.0  # 自动战斗开始后的宽限期 避开进层/开战 HUD 切换
     _interact_as_wait_fallback: bool = True    # 迷失之地开战后画面可能出现「按键-交互」
 
     def __init__(self, ctx: ZContext, region_type: LostVoidRegionType, wait_battle: bool = False) -> None:
@@ -58,6 +60,9 @@ class LostVoidBattleOp(BattleOpBase):
         self._last_check_finish_time: float = 0     # 上一次识别结束的时间(not-in_battle 分支 1s 节流)
         self._no_in_battle_times: int = 0           # 识别到不在战斗的次数(in>=10 / not-in>=3 分流)
         self._agent_dead_times: int = 0             # 连续识别到代理人阵亡的次数(>=2 判定阵亡)
+        self._battle_start_time: float = 0          # 本次自动战斗开始时间(探索态 HUD 宽限期起点)
+        self._battle_hud_seen: bool = False         # 本次战斗内是否观察到战斗态 HUD(探索态 HUD 消失)
+        self._exploration_hud_times: int = 0        # 连续识别到探索态 HUD 的次数
         # detector 前置断言(由 ctx.lost_void.init_before_run() 初始化)
         self.detector: LostVoidDetector = ctx.lost_void.detector
         if self.detector is None:
@@ -96,6 +101,10 @@ class LostVoidBattleOp(BattleOpBase):
         self._last_det_time = self.last_screenshot_time
         self._last_check_finish_time = self.last_screenshot_time
         self._agent_dead_times = 0
+        self._no_in_battle_times = 0
+        self._battle_start_time = self.last_screenshot_time
+        self._battle_hud_seen = False
+        self._exploration_hud_times = 0
         return self.round_success()
 
     # auto_battle 继承基类(@node_from from 开始自动战斗 + _do_auto_battle_round;不覆写)
@@ -111,11 +120,43 @@ class LostVoidBattleOp(BattleOpBase):
         return self.ctx.auto_battle_context.check_battle_state(
             self.last_screenshot, self.last_screenshot_time)
 
+    def _is_battle_finished_by_exploration_hud(self) -> bool:
+        """按探索态 HUD 判断当前战斗是否已经结束。
+
+        迷失之地大世界普攻按钮常驻,战斗中也不消失,check_battle_state 无法据此区分
+        战斗与探索;探索态 HUD(「迷失之地-大世界」id_mark:小地图/TAB 图标 + 战斗-菜单)
+        在战斗中隐藏、回到探索态即恢复,且不依赖镜头朝向。战斗结束后若探索目标不在当前
+        视野内,YOLO 探索图标与「前往下一个区域」文本都不会命中,仅靠它们会一直保持
+        自动战斗输入;本信号用于覆盖这种情况。
+        自动战斗开始后先等宽限期(避开进层/开战 HUD 切换),连续命中确认次数才判脱战。
+        本次战斗内必须至少观察到一次战斗态 HUD(探索态 HUD 消失)才允许按探索态 HUD 判脱战:
+        挑战确认/进层过渡时探索 HUD 可能短暂残留,避免开战前误停自动战斗。
+        """
+        if self.last_screenshot_time - self._battle_start_time < self.EXPLORATION_HUD_GRACE_SECONDS:
+            self._exploration_hud_times = 0
+            return False
+        if not self.ctx.lost_void.is_exploration_hud(self.last_screenshot):
+            if not self._battle_hud_seen:
+                log.info('识别到战斗态 HUD（探索态 HUD 消失）')
+            self._battle_hud_seen = True
+            self._exploration_hud_times = 0
+            return False
+        if not self._battle_hud_seen:
+            self._exploration_hud_times = 0
+            return False
+        self._exploration_hud_times += 1
+        if self._exploration_hud_times < self.EXPLORATION_HUD_CONFIRM_TIMES:
+            return False
+        self._exploration_hud_times = 0
+        log.info('识别到探索态 HUD，判定战斗结束')
+        return True
+
     def _check_in_battle_secondary(self, in_battle: bool) -> str | None:
         """战中副判:迷失之地 detector + OCR 状态机(复制自 lost_void_run_level.py 的 in_battle,与其保持同步)。
 
         - in_battle 分支:detector(ELITE/BOSS 跳)或 OCR「前往下一个区域」识别脱战
           → _no_in_battle_times >= 10 → STATUS_NEED_MOVE;
+          探索态 HUD 连续命中 → STATUS_NEED_MOVE(探索目标不在视野内时也能判脱战);
           战斗中同时检测「代理人阵亡」模板 连续命中 2 次 → STATUS_AGENT_DEAD(外层决定是否重开)。
         - not-in_battle 分支:画面识别(武备/通用选择/挑战结果/战斗失败)
           → _no_in_battle_times >= 3 后分流(战斗失败 vs STATUS_NEED_MOVE)。
@@ -129,8 +170,12 @@ class LostVoidBattleOp(BattleOpBase):
         if in_battle:  # 当前回到可战斗画面
             if (not self._last_frame_in_battle  # 之前在非战斗画面
                     or now - self._last_det_time >= 0.8  # 0.8秒识别一次
-                    or (self._no_in_battle_times > 0 and now - self._last_det_time >= 0.1)):  # 之前也识别到脱离战斗 0.1秒识别一次
+                    or (self._no_in_battle_times > 0 and now - self._last_det_time >= 0.1)  # 之前也识别到脱离战斗 0.1秒识别一次
+                    or (self._exploration_hud_times > 0 and now - self._last_det_time >= 0.1)):  # 探索态 HUD 已命中 0.1秒确认一次
                 self._last_det_time = now  # 门条件后统一更新 ELITE/BOSS 同样节流
+                if self._is_battle_finished_by_exploration_hud():
+                    self._no_in_battle_times = 0
+                    return BattleOpBase.STATUS_NEED_MOVE
                 no_in_battle = False
                 found_next_region_hint = False
 

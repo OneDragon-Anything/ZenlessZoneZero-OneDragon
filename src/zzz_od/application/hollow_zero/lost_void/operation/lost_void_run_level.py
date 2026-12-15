@@ -50,6 +50,9 @@ from zzz_od.application.hollow_zero.lost_void.operation.lost_void_move_by_det im
     LostVoidMoveByDet,
     LostVoidStuckState,
 )
+from zzz_od.application.hollow_zero.lost_void.operation.lost_void_supply_crate import (
+    LostVoidSupplyCrate,
+)
 from zzz_od.application.hollow_zero.lost_void.operation.update_priority_operation import (
     UpdatePriorityOperation,
 )
@@ -66,6 +69,13 @@ class LostVoidRunLevel(ZOperation):
     STATUS_AGENT_DEAD: ClassVar[str] = '代理人阵亡'
 
     IT_BATTLE: ClassVar[str] = 'xxxx-战斗'
+    EXPLORATION_HUD_CONFIRM_TIMES: ClassVar[int] = 3  # 连续命中探索态 HUD 才判脱战 防单帧模板抖动
+    EXPLORATION_HUD_GRACE_SECONDS: ClassVar[float] = 2.0  # 自动战斗开始后的宽限期 避开进层/开战 HUD 切换
+    CHALLENGE_REGION_TYPES: ClassVar[tuple[LostVoidRegionType, ...]] = (
+        LostVoidRegionType.CHANLLENGE_FLAWLESS,
+        LostVoidRegionType.CHANLLENGE_TIME_TRAIL,
+        LostVoidRegionType.CHANLLENGE_ENEMY_TRAIL,
+    )
 
     def __init__(self, ctx: ZContext, region_type: LostVoidRegionType):
         """
@@ -128,6 +138,9 @@ class LostVoidRunLevel(ZOperation):
         self.last_det_time: float = 0  # 上一次进行识别的时间
         self.not_in_battle_times: int = 0  # 识别到不在战斗的次数
         self.last_check_finish_time: float = 0  # 上一次识别结束的时间
+        self.battle_start_time: float = 0  # 本次自动战斗开始时间 探索态 HUD 宽限期起点
+        self.battle_hud_seen: bool = False  # 本次战斗内是否观察到战斗态 HUD(探索态 HUD 消失)
+        self.exploration_hud_times: int = 0  # 连续识别到探索态 HUD 的次数
         self.talk_opt_idx = 0  # 交互选择的选项
         self.reward_eval_found: bool = False  # 挑战结果中可以识别到业绩点
         self.reward_dn_found: bool = False  # 挑战结果中可以识别到丁尼
@@ -248,7 +261,7 @@ class LostVoidRunLevel(ZOperation):
     @node_from(from_name='非战斗画面识别', status=LostVoidDetector.CLASS_DISTANCE)  # 朝白点移动后重新循环
     @node_from(from_name='非战斗画面识别', status=LostVoidMoveByDet.STATUS_NEED_DETECT)  # 之前判断是入口 进入后发现有更高优先级的目标 重新识别
     @node_from(from_name='交互后处理', status='大世界')  # 目前交互之后都不会有战斗
-    @node_from(from_name='战斗中', status='识别需移动交互')  # 战斗后出现距离 或者下层入口
+    @node_from(from_name='清理物资箱')  # 挑战战斗结束后先清理物资箱
     @node_from(from_name='尝试交互', success=False)  # 没能交互到
     @node_from(from_name='更新优先级')  # 更新优先级后
     @node_from(from_name='追加代理人类型优先级', status='非战斗区域')
@@ -408,6 +421,22 @@ class LostVoidRunLevel(ZOperation):
             return self.enter_battle(screenshot_time=time.time(), end_boss_pre_battle=self.boss_pre_battle)
 
         return self.round_wait(status='转动识别目标')
+
+    @node_from(from_name='战斗中', status='识别需移动交互')  # 战斗后先处理可能残留的挑战物资箱
+    @operation_node(name='清理物资箱', timeout_seconds=65)
+    def clear_supply_crate(self) -> OperationRoundResult:
+        """挑战区战斗结束后击破场景里的物资箱，再回到层间目标识别。"""
+        if self.region_type not in self.CHALLENGE_REGION_TYPES:
+            return self.round_success('无需清理物资箱', wait=0.2)
+
+        op_result = LostVoidSupplyCrate(self.ctx).execute()
+        if not op_result.success:
+            # 物资箱属于附加奖励，清理失败不能阻断离开当前区域
+            log.warning('清理物资箱未正常结束 %s，继续层间移动', op_result.status)
+        elif op_result.status == LostVoidSupplyCrate.STATUS_LEFT_WORLD:
+            # 清理途中出现选择/结果等界面，交给交互处理节点路由
+            return self.round_success('物资箱交互', wait=0.5)
+        return self.round_success('物资箱清理结束', wait=0.2)
 
     @node_from(from_name='非战斗画面识别', status='需要更新优先级')
     @operation_node(name='更新优先级')
@@ -644,6 +673,7 @@ class LostVoidRunLevel(ZOperation):
     @node_from(from_name='等待加载', status='识别正在交互')
     @node_from(from_name='尝试交互', status='交互成功')
     @node_from(from_name='战斗中', status='识别正在交互')
+    @node_from(from_name='清理物资箱', status='物资箱交互')
     @operation_node(name='交互处理')
     def handle_interact(self) -> OperationRoundResult:
         """
@@ -1101,7 +1131,42 @@ class LostVoidRunLevel(ZOperation):
     @operation_node(name='准备自动战斗')
     def init_auto_op(self) -> OperationRoundResult:
         self.ctx.auto_battle_context.start_auto_battle()
+        self.battle_start_time = self.last_screenshot_time
+        self.battle_hud_seen = False
+        self.not_in_battle_times = 0
+        self.exploration_hud_times = 0
         return self.round_success()
+
+    def _is_battle_finished_by_exploration_hud(self) -> bool:
+        """按探索态 HUD 判断当前战斗是否已经结束。
+
+        迷失之地大世界普攻按钮常驻，战斗中也不消失，check_battle_state 无法据此区分
+        战斗与探索；探索态 HUD（「迷失之地-大世界」id_mark：小地图/TAB 图标 + 战斗-菜单）
+        在战斗中隐藏、回到探索态即恢复，且不依赖镜头朝向。战斗结束后若探索目标不在当前
+        视野内，YOLO 探索图标与「前往下一个区域」文本都不会命中，仅靠它们会一直保持
+        自动战斗输入；本信号用于覆盖这种情况。
+        自动战斗开始后先等宽限期（避开进层/开战 HUD 切换），连续命中确认次数才判脱战。
+        本次战斗内必须至少观察到一次战斗态 HUD（探索态 HUD 消失）才允许按探索态 HUD 判脱战：
+        挑战确认/进层过渡时探索 HUD 可能短暂残留，避免开战前误停自动战斗。
+        """
+        if self.last_screenshot_time - self.battle_start_time < self.EXPLORATION_HUD_GRACE_SECONDS:
+            self.exploration_hud_times = 0
+            return False
+        if not self.ctx.lost_void.is_exploration_hud(self.last_screenshot):
+            if not self.battle_hud_seen:
+                log.info('识别到战斗态 HUD（探索态 HUD 消失）')
+            self.battle_hud_seen = True
+            self.exploration_hud_times = 0
+            return False
+        if not self.battle_hud_seen:
+            self.exploration_hud_times = 0
+            return False
+        self.exploration_hud_times += 1
+        if self.exploration_hud_times < self.EXPLORATION_HUD_CONFIRM_TIMES:
+            return False
+        self.exploration_hud_times = 0
+        log.info('识别到探索态 HUD，判定战斗结束')
+        return True
 
     @node_from(from_name='准备自动战斗')
     @operation_node(name='战斗中', mute=True, timeout_seconds=600)
@@ -1113,8 +1178,13 @@ class LostVoidRunLevel(ZOperation):
             if (not self.last_frame_in_battle  # 之前在非战斗画面
                     or self.last_screenshot_time - self.last_det_time >= 0.8  # 0.8秒识别一次
                     or (self.not_in_battle_times > 0 and self.last_screenshot_time - self.last_det_time >= 0.1)  # 之前也识别到脱离战斗 0.1秒识别一次
+                    or (self.exploration_hud_times > 0 and self.last_screenshot_time - self.last_det_time >= 0.1)  # 探索态 HUD 已命中 0.1秒确认一次
             ):
                 self.last_det_time = self.last_screenshot_time
+                if self._is_battle_finished_by_exploration_hud():
+                    self.not_in_battle_times = 0
+                    self.ctx.auto_battle_context.stop_auto_battle()
+                    return self.round_success('识别需移动交互')
                 not_in_battle = False
                 found_next_region_hint = False
 

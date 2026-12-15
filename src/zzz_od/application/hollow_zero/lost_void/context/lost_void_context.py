@@ -22,6 +22,9 @@ from zzz_od.application.hollow_zero.lost_void.context.lost_void_detector import 
 from zzz_od.application.hollow_zero.lost_void.context.lost_void_investigation_strategy import (
     LostVoidInvestigationStrategy,
 )
+from zzz_od.application.hollow_zero.lost_void.context.lost_void_supply_crate_detector import (
+    LostVoidSupplyCrateDetector,
+)
 from zzz_od.application.hollow_zero.lost_void.lost_void_challenge_config import (
     LostVoidChallengeConfig,
     LostVoidRegionType,
@@ -45,6 +48,9 @@ class LostVoidContext:
 
         self.detector: LostVoidDetector | None = None
         self.challenge_config: LostVoidChallengeConfig | None = None
+        self.supply_crate_detector: LostVoidSupplyCrateDetector = LostVoidSupplyCrateDetector(
+            ctx.template_loader,
+        )
 
         self.all_artifact_list: list[LostVoidArtifact] = []  # 武备 + 鸣徽
         self.gear_by_name: dict[str, LostVoidArtifact] = {}  # key=名称 value=武备
@@ -164,6 +170,18 @@ class LostVoidContext:
 
         result = screen_utils.find_area(self.ctx, screen, '迷失之地-大世界', '按键-交互-不可用')
         return result == FindAreaResultEnum.TRUE
+
+    def is_exploration_hud(self, screen: MatLike) -> bool:
+        """
+        判断当前画面是否已回到迷失之地探索态
+
+        「迷失之地-大世界」的 id_mark 是探索态 HUD（小地图/TAB 图标 + 战斗-菜单）：
+        普攻按钮在迷失之地大世界常驻、战斗中也不消失，无法据此区分战斗与探索；
+        探索态 HUD 在战斗中隐藏、回到探索态即恢复，且与镜头朝向无关，用作战斗结束信号。
+        @param screen: 游戏画面
+        @return: 是否命中探索态画面
+        """
+        return screen_utils.is_target_screen(self.ctx, screen, '迷失之地-大世界')
 
     def is_boss_health_bar_present(self, screen: MatLike) -> bool:
         """判断当前画面是否已出现 BOSS 血条。"""

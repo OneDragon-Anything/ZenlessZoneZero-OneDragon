@@ -34,6 +34,12 @@
 
 模型由迷失之地、恶名狩猎和情报板共同使用。三个应用都在各自流程的 `初始化加载` 节点调用 `LostVoidContext.init_lost_void_det_model`;模型尚未创建或 GPU 配置变化时同步初始化，否则直接复用。战斗前移动只消费已经初始化的模型，不在进入战斗画面后临时加载。
 
+挑战区战斗结束后场景里可能残留带青色「X」标记的物资箱，该对象不在检测模型标签中。
+`LostVoidContext.supply_crate_detector` 使用模板 `assets/template/lost_void/supply_crate_x`
+在 1080p 画面半分辨率上做多尺度匹配，只匹配「X」标记像素（掩码抠掉箱体与背景），
+再把坐标还原到 1080p。层间移动在 `战斗中` 返回「识别需移动交互」后先执行
+`LostVoidSupplyCrate` 转向靠近并用普通攻击击破，随后才进入常规层间目标识别。
+
 ## 4. 模型获取与发布规范
 
 **下载与解压**:`OnnxModelLoader`(`src/one_dragon/yolo/onnx_model_loader.py`)从 `zzz_model` release 下载 `<模型名>.zip`,`extractall` 到 `assets/models/lost_void_det/<模型名>/`。
