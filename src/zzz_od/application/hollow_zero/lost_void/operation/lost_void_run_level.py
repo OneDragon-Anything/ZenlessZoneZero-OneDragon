@@ -157,11 +157,19 @@ class LostVoidRunLevel(ZOperation):
 
         # 1. 在精英怪后 点击完挑战结果后 加载挚交会谈前 可能会弹出奖励
         # 2. 有战略可以导致进入新一层时获取战利品
-        # 因此在加载这里判断是否有奖励需要选择
+        # 3. 兼容从迷失之地局内任意中间界面（商店/路径迭换/抽奖机/挑战结果/战斗失败）接续启动
         possible_screen_name_list = [
-            '迷失之地-武备选择', '迷失之地-通用选择',
+            '迷失之地-武备选择',
+            '迷失之地-通用选择',
+            '迷失之地-邦布商店',
+            '迷失之地-路径迭换',
+            '迷失之地-抽奖机',
+            '迷失之地-挑战结果',
+            '迷失之地-战斗失败',
         ]
         screen_name = self.check_and_update_current_screen(self.last_screenshot, screen_name_list=possible_screen_name_list)
+        if screen_name == '迷失之地-战斗失败':
+            return self.round_success('迷失之地-战斗失败')
         if screen_name is not None:
             self.interact_target = LostVoidInteractTarget(name='未知', icon='感叹号', is_exclamation=True)
             return self.round_success('识别正在交互')
@@ -1386,6 +1394,7 @@ class LostVoidRunLevel(ZOperation):
         op = ExitInBattle(self.ctx, '迷失之地-挑战结果', '按钮-完成')
         return self.round_by_op_result(op.execute())
 
+    @node_from(from_name='等待加载', status='迷失之地-战斗失败')
     @node_from(from_name='战斗中', status='迷失之地-战斗失败')
     @node_notify(when=NotifyTiming.PREVIOUS_DONE, detail=True)
     @operation_node(name='处理战斗失败')
