@@ -2,10 +2,12 @@ from __future__ import annotations
 
 from typing import ClassVar
 
+from one_dragon.base.geometry.rectangle import Rect
 from one_dragon.base.operation.operation_edge import node_from
 from one_dragon.base.operation.operation_node import operation_node
 from one_dragon.base.operation.operation_round_result import OperationRoundResult
 from one_dragon.utils.i18_utils import gt
+from one_dragon.utils.log_utils import log
 from zzz_od.context.zzz_context import ZContext
 from zzz_od.operation.back_to_normal_world import BackToNormalWorld
 from zzz_od.operation.transport import Transport
@@ -13,25 +15,32 @@ from zzz_od.operation.zzz_operation import ZOperation
 
 
 class TaskHostingTransport(ZOperation):
-    """任务托管模式下的自动传送操作。
+    """任务托管模式下的自动定位与传送操作。
 
-    支持两种传送策略：
-    1. 地图直传：任务追踪栏已明确写出目标区域与传送点时，直接调用 `Transport`。
-    2. 绳网原生导航：经「大世界 → 菜单 → 绳网 → 按钮-GO」触发游戏自带的任务追踪传送，
-       并处理随后弹出的确认框、3D 地图「前往」按钮或加载等待。
+    支持三种策略（按优先级）：
+    1. 按键 V 原生任务地图定位（默认首选）：在大世界点按 `V` 呼出当前追踪任务对应的地图位置；
+       若弹出传送确认框或地图右侧出现「前往/传送」按钮则点击传送并等待落地；
+       若地图无传送按钮（目标就在本区附近）则关闭地图返回大世界；若仅刷新大世界指引标则直接交回寻路。
+    2. 地图直传：任务追踪栏已明确写出目标区域与传送点时，直接调用 `Transport`。
+    3. 绳网原生导航（兜底）：经「大世界 → 菜单 → 绳网 → 按钮-GO」触发游戏自带的任务追踪传送。
     """
 
+    STATUS_VIA_V_KEY: ClassVar[str] = '按键V呼出地图'
     STATUS_DIRECT_MAP: ClassVar[str] = '地图直传'
     STATUS_VIA_INTER_KNOT: ClassVar[str] = '经绳网前往'
     STATUS_CONFIRMED_TP: ClassVar[str] = '已确认传送'
     STATUS_TRANSPORTED: ClassVar[str] = '传送完成'
     STATUS_NO_TRACKING: ClassVar[str] = '绳网无追踪任务'
 
+    # 2D/3D 地图右下角动作按钮兜底搜索区（兼容「前往」「传送」按钮位置略有偏移的场景）
+    _MAP_ACTION_BTN_RECT: ClassVar[Rect] = Rect(1260, 760, 1890, 1020)
+
     def __init__(
         self,
         ctx: ZContext,
         area_name: str | None = None,
         tp_name: str | None = None,
+        prefer_v_key: bool = True,
         prefer_inter_knot: bool = False,
     ) -> None:
         ZOperation.__init__(
@@ -42,14 +51,19 @@ class TaskHostingTransport(ZOperation):
         )
         self.area_name: str | None = area_name
         self.tp_name: str | None = tp_name
+        self.prefer_v_key: bool = prefer_v_key
         self.prefer_inter_knot: bool = prefer_inter_knot
         self._map_idle_rounds: int = 0
+        self._world_stay_rounds: int = 0
 
     def handle_init(self) -> None:
         self._map_idle_rounds = 0
+        self._world_stay_rounds = 0
 
     @operation_node(name='分析传送策略', is_start_node=True, screenshot_before_round=False)
     def choose_strategy(self) -> OperationRoundResult:
+        if self.prefer_v_key:
+            return self.round_success(status=self.STATUS_VIA_V_KEY, wait=0.0)
         if (
             not self.prefer_inter_knot
             and self.area_name is not None
@@ -58,6 +72,28 @@ class TaskHostingTransport(ZOperation):
         ):
             return self.round_success(status=self.STATUS_DIRECT_MAP, wait=0.0)
         return self.round_success(status=self.STATUS_VIA_INTER_KNOT, wait=0.0)
+
+    @node_from(from_name='分析传送策略', status=STATUS_VIA_V_KEY)
+    @operation_node(name='按键V呼出地图', node_max_retry_times=3)
+    def press_v_for_map(self) -> OperationRoundResult:
+        """在大世界点按 V 键呼出当前追踪任务对应的地图位置。"""
+        # 若已经在 2D/3D 地图界面，直接进入地图结果处理
+        if (
+            self.round_by_find_area(self.last_screenshot, '3D地图', '按钮-快捷导航').is_success
+            or self.round_by_find_area(self.last_screenshot, '地图', '左上角返回').is_success
+        ):
+            return self.round_success(status='已呼出地图', wait=0.3)
+
+        world_screen = self.check_and_update_current_screen(
+            self.last_screenshot,
+            screen_name_list=['大世界-普通', '大世界-勘域'],
+        )
+        if world_screen is None:
+            return self.round_fail(status='非大世界界面，跳过V键定位', wait=0.2)
+
+        log.info('任务托管检测到追踪任务，点按 V 键呼出任务地图位置')
+        self.ctx.controller.btn_press('v', press_time=0.1)
+        return self.round_success(status='已呼出地图', wait=0.9)
 
     @node_from(from_name='分析传送策略', status=STATUS_DIRECT_MAP)
     @operation_node(name='地图直传', screenshot_before_round=False)
@@ -153,6 +189,7 @@ class TaskHostingTransport(ZOperation):
         op.execute()
         return self.round_success(status=self.STATUS_NO_TRACKING, wait=0.2)
 
+    @node_from(from_name='按键V呼出地图', status='已呼出地图')
     @node_from(from_name='绳网点击前往', status='已点击绳网GO')
     @operation_node(name='处理前往跳转', node_max_retry_times=12)
     def handle_go_result(self) -> OperationRoundResult:
@@ -171,9 +208,10 @@ class TaskHostingTransport(ZOperation):
                 retry_wait=0.0,
             )
             if confirm_res.is_success:
+                log.info('任务托管点击传送确认: %s/%s', screen_name, area_name)
                 return self.round_success(status=self.STATUS_CONFIRMED_TP, wait=1.5)
 
-        # 2. 跳转到 3D 地图并选中了任务传送点时，点击「前往」
+        # 2. 3D 地图选中任务点/传送点时，优先点击标准「按钮-前往」
         go_3d_res = self.round_by_find_and_click_area(
             self.last_screenshot,
             '3D地图',
@@ -183,46 +221,71 @@ class TaskHostingTransport(ZOperation):
             retry_wait=0.0,
         )
         if go_3d_res.is_success:
+            log.info('任务托管在 3D地图 点击「前往」')
             return self.round_success(status=self.STATUS_CONFIRMED_TP, wait=1.5)
 
-        # 3. 已直接回到大世界或切入剧情/战斗，说明无需额外确认
+        # 3. 检测是否处于 2D/3D 地图界面；若右下角存在「前往/传送」文字按钮则兜底点击
+        in_3d_map = self.round_by_find_area(self.last_screenshot, '3D地图', '按钮-快捷导航').is_success
+        in_2d_map = self.round_by_find_area(self.last_screenshot, '地图', '左上角返回').is_success
+        if in_3d_map or in_2d_map:
+            ocr_list = self.ctx.ocr_service.get_ocr_result_list(
+                image=self.last_screenshot,
+                rect=self._MAP_ACTION_BTN_RECT,
+                crop_first=True,
+            )
+            for item in ocr_list:
+                text = (item.data or '').strip()
+                if text in ('前往', '传送') or (len(text) <= 4 and ('前往' in text or '传送' in text)):
+                    log.info('任务托管在地图右下角命中动作按钮: %s (%s)', text, item.center)
+                    self.ctx.controller.click(item.center)
+                    return self.round_success(status=self.STATUS_CONFIRMED_TP, wait=1.5)
+
+            # 连续几轮停留在地图且无可点传送按钮：说明目标就在本区域附近或当前视角无需传送，退出地图开始走动
+            self._map_idle_rounds += 1
+            if self._map_idle_rounds >= 2:
+                log.info('地图中未检测到可传送按钮，退出地图返回大世界开始追踪移动')
+                if in_3d_map:
+                    res = self.round_by_find_and_click_area(
+                        self.last_screenshot,
+                        '3D地图',
+                        '菜单-返回',
+                        pre_delay=0.1,
+                        success_wait=0.8,
+                        retry_wait=0.0,
+                    )
+                    if not res.is_success:
+                        self.ctx.controller.btn_tap('esc')
+                else:
+                    res = self.round_by_find_and_click_area(
+                        self.last_screenshot,
+                        '地图',
+                        '左上角返回',
+                        pre_delay=0.1,
+                        success_wait=0.8,
+                        retry_wait=0.0,
+                    )
+                    if not res.is_success:
+                        self.ctx.controller.btn_tap('esc')
+                return self.round_success(status=self.STATUS_CONFIRMED_TP, wait=0.8)
+            return self.round_retry(status='地图已打开，等待前往按钮出现', wait=0.4)
+
+        # 4. 仍在大世界：首次等一帧防止按 V 打开地图动画延迟；连续 2 轮仍在大世界说明目标已在附近
         world_screen = self.check_and_update_current_screen(
             self.last_screenshot,
             screen_name_list=['大世界-普通', '大世界-勘域'],
         )
         if world_screen is not None:
-            return self.round_success(status=self.STATUS_TRANSPORTED, wait=0.5)
+            self._world_stay_rounds += 1
+            if self._world_stay_rounds >= 2:
+                log.info('按 V 后仍留在大世界（目标在附近或已刷新指引），直接进入追踪寻路')
+                return self.round_success(status=self.STATUS_TRANSPORTED, wait=0.2)
+            return self.round_wait(status='等待地图响应', wait=0.4)
 
+        # 5. 已直接切入战斗或剧情
         if self._is_in_battle_or_story():
             return self.round_success(status=self.STATUS_TRANSPORTED, wait=0.3)
 
-        # 4. 停留在 2D/3D 地图且连续几轮无「前往/确认」按钮，说明目标就在附近或需退出地图走过去
-        in_2d_map = self.round_by_find_area(self.last_screenshot, '地图', '左上角返回').is_success
-        in_3d_map = self.round_by_find_area(self.last_screenshot, '3D地图', '按钮-快捷导航').is_success
-        if in_2d_map or in_3d_map:
-            self._map_idle_rounds += 1
-            if self._map_idle_rounds >= 3:
-                if in_3d_map:
-                    self.round_by_find_and_click_area(
-                        self.last_screenshot,
-                        '3D地图',
-                        '菜单-返回',
-                        pre_delay=0.1,
-                        success_wait=1.0,
-                        retry_wait=0.0,
-                    )
-                else:
-                    self.round_by_find_and_click_area(
-                        self.last_screenshot,
-                        '地图',
-                        '左上角返回',
-                        pre_delay=0.1,
-                        success_wait=1.0,
-                        retry_wait=0.0,
-                    )
-                return self.round_success(status=self.STATUS_CONFIRMED_TP, wait=1.0)
-
-        return self.round_retry(status='等待绳网GO跳转结果', wait=0.5)
+        return self.round_retry(status='等待地图/传送跳转结果', wait=0.5)
 
     @node_from(from_name='处理前往跳转', status=STATUS_CONFIRMED_TP)
     @operation_node(name='等待传送落地', node_max_retry_times=30)
@@ -237,17 +300,22 @@ class TaskHostingTransport(ZOperation):
         if self._is_in_battle_or_story():
             return self.round_success(status=self.STATUS_TRANSPORTED, wait=0.3)
 
-        # 处理偶发二次确认弹窗
-        confirm_res = self.round_by_find_and_click_area(
-            self.last_screenshot,
-            '大世界',
-            '对话框确认',
-            pre_delay=0.1,
-            success_wait=1.0,
-            retry_wait=0.0,
-        )
-        if confirm_res.is_success:
-            return self.round_wait(status='处理传送二次确认', wait=1.0)
+        # 处理偶发二次确认弹窗（例如在地图点「前往」后又弹出确认框）
+        for screen_name, area_name in (
+            ('地图', '确认'),
+            ('大世界', '对话框确认'),
+            ('委托助手', '对话框确认'),
+        ):
+            confirm_res = self.round_by_find_and_click_area(
+                self.last_screenshot,
+                screen_name,
+                area_name,
+                pre_delay=0.1,
+                success_wait=1.0,
+                retry_wait=0.0,
+            )
+            if confirm_res.is_success:
+                return self.round_wait(status='处理传送二次确认', wait=1.0)
 
         return self.round_retry(status='等待传送加载完成', wait=1.0)
 
