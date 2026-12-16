@@ -3,6 +3,7 @@ import time
 from cv2.typing import MatLike
 
 from one_dragon.base.geometry.point import Point
+from one_dragon.base.geometry.rectangle import Rect
 from one_dragon.base.matcher.match_result import MatchResult
 from one_dragon.base.matcher.ocr import ocr_utils
 from one_dragon.base.operation.application import application_const
@@ -44,6 +45,8 @@ from zzz_od.application.commission_assistant.task_hosting.tracking_utils import 
     detect_minimap_guidance,
     detect_overworld_screen,
     detect_tracking_target,
+    find_tutorial_action_point,
+    is_grayscale_replay_screen,
     is_hdd_terminal_prompt,
     is_interact_btn_active,
     is_photo_target_detected,
@@ -107,6 +110,8 @@ class CommissionAssistantApp(ZApplication):
         self._hosting_v_locate_done: bool = False
         self._hosting_just_teleported: bool = False
         self._hosting_secondary_ui_rounds: int = 0
+        self._hosting_tutorial_tip_rounds: int = 0
+        self._hosting_black_screen_rounds: int = 0
         self._hosting_transport_attempts: int = 0
         self._hosting_need_transport: bool = False
         self._hosting_prefer_v_key: bool = True
@@ -137,6 +142,8 @@ class CommissionAssistantApp(ZApplication):
         self._hosting_v_locate_done = False
         self._hosting_just_teleported = False
         self._hosting_secondary_ui_rounds = 0
+        self._hosting_tutorial_tip_rounds = 0
+        self._hosting_black_screen_rounds = 0
         self._hosting_transport_attempts = 0
         self._hosting_need_transport = False
         self._hosting_prefer_v_key = True
@@ -574,10 +581,9 @@ class CommissionAssistantApp(ZApplication):
             ):
                 return self.round_success('返回托管分派', wait=0.1)
             # 对话结束后若直接弹出 HDD / 出战编队界面，立即交回托管分派处理
+            if is_in_hdd_screen(self, self.last_screenshot):
+                return self.round_success('返回托管分派', wait=0.1)
             for hdd_screen, hdd_area in (
-                ('HDD', '街区'),
-                ('HDD', '下一步'),
-                ('HDD', '出战'),
                 ('通用-出战', '按钮-下一步'),
                 ('通用-出战', '按钮-出战'),
             ):
@@ -609,17 +615,25 @@ class CommissionAssistantApp(ZApplication):
                 return self.round_wait('确认是否误入二级界面', wait=0.6)
             return self.round_wait('处于二级界面, 等待用户操作', wait=1)
         self._hosting_secondary_ui_rounds = 0
-        # 排除勘域中的对话
-        result = self.round_by_find_area(self.last_screenshot, '大世界-勘域', '勘域-菜单')
-        if result.is_success:
-            return self.round_wait('在勘域中, 不自动点击鼠标', wait=1)
+        # 排除勘域中的对话（正常勘域大世界已在上方 detect_overworld_screen 交回托管分派；
+        # 若走到此处仍命中勘域-菜单，说明处于暗屏教程/叠加对话态，不再盲目 ping-pong 回分派）
+        if not self.config.task_hosting_mode:
+            result = self.round_by_find_area(self.last_screenshot, '大世界-勘域', '勘域-菜单')
+            if result.is_success:
+                return self.round_wait('在勘域中, 不自动点击鼠标', wait=1)
         # 排除主线空洞中的对话
-        result = self.round_by_find_area(self.last_screenshot, '委托助手', '战斗-菜单')
-        if result.is_success:
-            return self.round_wait('在空洞自由行动场景中, 不自动点击鼠标', wait=1)
-        # 判断玩法引导
+        if not self.config.task_hosting_mode:
+            result = self.round_by_find_area(self.last_screenshot, '委托助手', '战斗-菜单')
+            if result.is_success:
+                return self.round_wait('在空洞自由行动场景中, 不自动点击鼠标', wait=1)
+        # 判断玩法引导（任务托管模式下自动翻页/点击右上角红 X 关闭，避免阻塞主线推进）
         result = self.check_game_tutorial()
         if result.is_success:
+            if self.config.task_hosting_mode:
+                pt, action_label = find_tutorial_action_point(self.last_screenshot)
+                log.info('任务托管检测到「%s」弹窗，自动点击 %s (%s)', result.status, action_label, pt)
+                self.ctx.controller.click(pt)
+                return self.round_wait(action_label, wait=0.6)
             return self.round_wait(result.status, wait=1)
         # 判断短信
         result = self.check_knock_knock()
@@ -634,6 +648,18 @@ class CommissionAssistantApp(ZApplication):
         # 跳过剧情模式：文本-剧情右上角，很多情况下是没有内容可点击的
         # 自动点击模式
         result = self._do_dialog_click(check_center_words=(self.config.story_mode != StoryMode.SKIP.value.value))
+        if self.config.task_hosting_mode:
+            if result.status == '黑屏点击':
+                self._hosting_black_screen_rounds += 1
+                if self._hosting_black_screen_rounds >= 20:
+                    self._hosting_black_screen_rounds = 0
+                    return self._pause_hosting(
+                        status='暗屏或特殊玩法界面无响应，已暂停交由玩家处理',
+                        reason='连续 20 次黑屏点击仍未脱离当前画面',
+                        reset_stage=False,
+                    )
+            else:
+                self._hosting_black_screen_rounds = 0
         # endregion
 
         return result
@@ -788,6 +814,82 @@ class CommissionAssistantApp(ZApplication):
             if res.is_success:
                 return self.round_wait(status=f'托管点击 {area_name}', wait=wait_sec)
 
+        # 1.5 单按钮居中系统/章节完成弹窗：
+        #     - 章节/任务完成奖励弹窗（「已完成」+ 居中「确认」）：先标记完成并点击确认领奖，返回大世界后自动暂停；
+        #     - 居中系统提示框（如「传送功能暂时无法使用。」+ 居中「确认」）：直接点击确认关闭。
+        center_modal_ocr = self.ctx.ocr_service.get_ocr_result_list(
+            image=self.last_screenshot,
+            rect=Rect(600, 360, 1320, 770),
+            crop_first=True,
+        )
+        if center_modal_ocr:
+            modal_texts = ''.join((item.data or '').strip() for item in center_modal_ocr)
+            is_complete_modal = any(
+                kw in modal_texts for kw in ('已完成', '任务完成', '委托完成', '委托达成')
+            )
+            is_alert_modal = any(
+                kw in modal_texts for kw in ('无法使用', '无法传送', '暂不可用', '禁止传送')
+            )
+            if is_complete_modal or is_alert_modal:
+                for item in center_modal_ocr:
+                    if (
+                        (item.data or '').strip() == '确认'
+                        and 840 <= item.center.x <= 1080
+                        and 560 <= item.center.y <= 765
+                    ):
+                        if is_complete_modal:
+                            log.info('任务托管检测到任务/章节完成领奖弹窗，点击确认领取并准备暂停')
+                            self._hosting_saw_complete_banner = True
+                            self.ctx.controller.click(item.center)
+                            return self.round_wait(status='确认任务完成领奖弹窗', wait=0.8)
+                        log.info('任务托管检测到居中系统提示框「%s」，点击居中确认关闭', modal_texts[:24])
+                        self.ctx.controller.click(item.center)
+                        return self.round_wait(status='关闭居中系统提示框', wait=0.6)
+
+        # 1.6 暗屏高亮玩法提示遮罩（如「点击[屏幕任意处]继续下一步」/「点按右键进入潜行」）：
+        #     依次尝试点击屏幕中央 → 原始左键 → 原始右键(dodge) → 空格；若仍未关闭则暂停交由玩家处理，绝不死循环
+        tutorial_tip_ocr = self.ctx.ocr_service.get_ocr_result_list(
+            image=self.last_screenshot,
+            rect=Rect(1260, 20, 1900, 220),
+            crop_first=True,
+        )
+        if tutorial_tip_ocr:
+            tip_text = ''.join((item.data or '').strip() for item in tutorial_tip_ocr)
+            if any(kw in tip_text for kw in ('屏幕任意处', '继续下一步', '任意位置继续')):
+                self._hosting_tutorial_tip_rounds += 1
+                if self._hosting_tutorial_tip_rounds == 1:
+                    log.info('任务托管检测到暗屏玩法提示「%s」，点击屏幕中央继续', tip_text[:28])
+                    self.ctx.controller.click(Point(960, 540))
+                    return self.round_wait(status='点击暗屏玩法提示继续', wait=0.6)
+                if self._hosting_tutorial_tip_rounds == 2:
+                    log.info('暗屏玩法提示未响应普通点击，尝试原始鼠标左键')
+                    self.ctx.controller.normal_attack(press=True, press_time=0.12)
+                    return self.round_wait(status='左键响应玩法提示', wait=0.6)
+                if self._hosting_tutorial_tip_rounds == 3:
+                    log.info('暗屏玩法提示尝试右键(闪避/潜行)')
+                    self.ctx.controller.dodge(press=True, press_time=0.12)
+                    return self.round_wait(status='右键响应玩法提示', wait=0.6)
+                if self._hosting_tutorial_tip_rounds == 4:
+                    log.info('暗屏玩法提示尝试空格键继续')
+                    self.ctx.controller.btn_press('space', press_time=0.12)
+                    return self.round_wait(status='空格响应玩法提示', wait=0.6)
+                self._hosting_tutorial_tip_rounds = 0
+                return self._pause_hosting(
+                    status='交互式玩法提示需手动操作，已暂停交由玩家处理',
+                    reason=f'暗屏玩法提示「{tip_text[:24]}」连续尝试多种输入后仍未关闭',
+                    reset_stage=False,
+                )
+        self._hosting_tutorial_tip_rounds = 0
+        self._hosting_black_screen_rounds = 0
+
+        # 1.7 特殊潜行/小游戏失败重试界面（全屏黑白 REPLAY + 底部居中「继续」）：立即暂停交由玩家手动处理
+        if is_grayscale_replay_screen(self.ctx, self.last_screenshot):
+            return self._pause_hosting(
+                status='检测到潜行/玩法重试界面（REPLAY），已暂停交由玩家处理',
+                reason='特殊潜行/玩法关卡触发 REPLAY 重试，交由玩家手动通过',
+                reset_stage=False,
+            )
+
         # 2. 大世界探索态：永远最先读取并追踪当前任务（切换时段 → 按 V 呼出地图定位 → 交互/寻路）
         #    避免站在 HDD 终端或路人 NPC 前时，未先追踪当前任务就误按交互键抢跑进 HDD
         world_screen = detect_overworld_screen(self.ctx, self.last_screenshot)
@@ -872,24 +974,29 @@ class CommissionAssistantApp(ZApplication):
                     reset_stage=False,
                 )
 
-            # 步骤 B：检测到正在追踪的任务后，若目标不在当前小地图近圈（r>75px 或无小地图指引），先点按 V 呼出地图传送；
-            #         若目标已在同场景小地图内圈（r<=75px，如室内/刚结束前置对话），免去重复传送回出生点直接寻路
+            # 步骤 B：检测到正在追踪的任务后，若目标不在当前小地图内圈且并非主线「行动中」禁传模式，先点按 V 呼出地图传送；
+            #         - 主线「行动中」大世界（大世界-剧情）游戏本身禁用传送功能，直接跳过按 V 走小地图寻路；
+            #         - 普通/勘域大世界若目标贴在小地图外沿（r>75px）或无星标，优先按 V 快速传送（避免长距离绕行或遇到「禁止通行」空气墙）
             mm_guidance = detect_minimap_guidance(self.last_screenshot)
             if not self._hosting_v_locate_done:
                 self._hosting_v_locate_done = True
-                if mm_guidance is None or mm_guidance.star_distance_px > 75.0:
+                if (
+                    world_screen != '大世界-剧情'
+                    and (mm_guidance is None or mm_guidance.star_distance_px > 75.0)
+                ):
                     self._hosting_pending_area = track_info.matched_area_name
                     self._hosting_pending_tp = track_info.matched_tp_name
                     self._hosting_prefer_v_key = True
                     self._hosting_prefer_inter_knot = False
                     return self.round_success('执行自动传送', wait=0.0)
 
-            # 步骤 C：若寻路未找到追踪点或连续脱困超限，按次数回退至地图直传 / 绳网 GO
+            # 步骤 C：若寻路未找到追踪点或连续脱困超限，按次数回退至地图直传 / 绳网 GO（主线「行动中」禁传态跳过传送）
             if self._hosting_need_transport and self._hosting_transport_attempts < 3:
                 self._hosting_need_transport = False
-                self._hosting_pending_area = track_info.matched_area_name
-                self._hosting_pending_tp = track_info.matched_tp_name
-                return self.round_success('执行自动传送', wait=0.0)
+                if world_screen != '大世界-剧情':
+                    self._hosting_pending_area = track_info.matched_area_name
+                    self._hosting_pending_tp = track_info.matched_tp_name
+                    return self.round_success('执行自动传送', wait=0.0)
 
             # 步骤 D：已完成本阶段定位后，仅在「非刚传送落地」「小地图星标与 3D 距离确认目标在近处」「非 HDD 终端」时才允许交互
             #         防止传送落地站在咖啡店/拉面店门口或跨楼层经过录像店电脑桌时误打开店铺或 HDD 界面
@@ -918,10 +1025,45 @@ class CommissionAssistantApp(ZApplication):
             else:
                 self._hosting_consecutive_interact_count = 0
 
+            # 步骤 D2：勘域/主线空洞探索区同时支持实时战斗：若普攻按钮亮起且无远距移动目标，转入自动战斗；
+            #          若有远距追踪目标则允许边移动边应对遇敌（allow_battle_zone_move=True）
+            in_world_combat_capable = (
+                world_screen in ('大世界-勘域', '大世界-剧情')
+                and self.ctx.auto_battle_context.is_normal_attack_btn_available(self.last_screenshot)
+            )
+            if in_world_combat_capable:
+                has_far_mm = mm_guidance is not None and (
+                    mm_guidance.has_path_dots or mm_guidance.star_distance_px > 28.0
+                )
+                dist_now = detect_tracking_target(self.ctx, self.last_screenshot, use_yolo=False)
+                has_far_3d = (
+                    dist_now is not None
+                    and dist_now.distance is not None
+                    and dist_now.distance >= 8.0
+                )
+                if not has_far_mm and not has_far_3d:
+                    return self.round_success('执行自动战斗', wait=0.0)
+                self._hosting_allow_battle_zone_move = True
+                return self.round_success('执行追踪寻路', wait=0.0)
+
             self._hosting_allow_battle_zone_move = False
             return self.round_success('执行追踪寻路', wait=0.0)
 
-        # 3. 处于 HDD 界面：暂不处理 HDD 内部行动，立即暂停进程交由玩家操作（完成后按 F9 恢复）
+        # 3. 若滞留在 3D 地图界面，点击左上角返回退出回到大世界（放在 HDD 检测前，防止地名含「街/区」误判）
+        if self.round_by_find_area(self.last_screenshot, '3D地图', '按钮-快捷导航').is_success:
+            back_res = self.round_by_find_and_click_area(
+                self.last_screenshot,
+                '3D地图',
+                '菜单-返回',
+                pre_delay=0.1,
+                success_wait=0.8,
+                retry_wait=0.0,
+            )
+            if not back_res.is_success:
+                self.ctx.controller.click(Point(116, 51))
+            return self.round_wait(status='退出滞留的3D地图', wait=0.8)
+
+        # 3.5 处于 HDD 界面：暂不处理 HDD 内部行动，立即暂停进程交由玩家操作（完成后按 F9 恢复）
         if is_in_hdd_screen(self, self.last_screenshot):
             return self._pause_for_hdd_handover('检测到已进入 HDD 界面')
 

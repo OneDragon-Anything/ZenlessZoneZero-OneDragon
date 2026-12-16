@@ -340,6 +340,14 @@ class TaskHostingNavigator(ZOperation):
         in_battle_hud = self._has_battle_hud()
 
         if world_screen is not None:
+            # 勘域/主线空洞中一旦遭遇战斗（普攻键亮起）且已到达战区或未启用战区赶路，立刻停步交由自动战斗接管
+            if in_battle_hud and (
+                not self.allow_battle_zone_move
+                or mm_guidance is None
+                or (not mm_guidance.has_path_dots and mm_guidance.star_distance_px <= 28.0)
+            ):
+                self._stop_all_movement()
+                return self.round_success(status=self.STATUS_ENTER_BATTLE, wait=0.1)
             # 高频移动中每 8 帧检查一次左上角任务追踪栏，避免每帧额外 OCR 拖慢 10Hz 转向闭环
             if self._frame_count == 1 or self._frame_count % 8 == 0:
                 track_info = read_task_track_info(self.ctx, self.last_screenshot)
@@ -356,7 +364,22 @@ class TaskHostingNavigator(ZOperation):
             return self.round_success(status=self.STATUS_ENTER_DIALOG, wait=0.2)
 
         # 3. 大世界优先使用右上角小地图 360° 导航（直接跟踪游戏自带虚线路径与星标，无惧目标在身后或绕障）
+        #    例外：当小地图星标已极近（r<=24px 且无绕墙虚线）时，优先交由 3D 距离标（<=6m）精确贴近交互点，
+        #    避免星标与玩家箭头重叠导致的近距角度抖动把视角带偏
         if world_screen is not None and mm_guidance is not None:
+            if mm_guidance.star_distance_px <= 24.0 and not mm_guidance.has_path_dots:
+                close_3d = detect_tracking_target(
+                    self.ctx,
+                    self.last_screenshot,
+                    last_center=self._last_target_center,
+                    last_distance=self._last_distance,
+                    use_yolo=False,
+                    ignore_centers=self._ignored_hud_centers,
+                )
+                if close_3d is not None and close_3d.distance is not None and close_3d.distance <= 6.0:
+                    self._scan_steps = 0
+                    self._lost_target_rounds = 0
+                    return self._steer_and_move(close_3d)
             self._scan_steps = 0
             self._lost_target_rounds = 0
             return self._steer_by_minimap(mm_guidance)

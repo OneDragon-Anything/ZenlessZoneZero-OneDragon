@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import ClassVar
 
+from one_dragon.base.geometry.point import Point
 from one_dragon.base.geometry.rectangle import Rect
 from one_dragon.base.operation.operation_edge import node_from
 from one_dragon.base.operation.operation_node import operation_node
@@ -58,10 +59,12 @@ class TaskHostingTransport(ZOperation):
         self.prefer_inter_knot: bool = prefer_inter_knot
         self._map_idle_rounds: int = 0
         self._world_stay_rounds: int = 0
+        self._tp_disabled: bool = False
 
     def handle_init(self) -> None:
         self._map_idle_rounds = 0
         self._world_stay_rounds = 0
+        self._tp_disabled = False
 
     @operation_node(name='分析传送策略', is_start_node=True, screenshot_before_round=False)
     def choose_strategy(self) -> OperationRoundResult:
@@ -256,7 +259,7 @@ class TaskHostingTransport(ZOperation):
                         retry_wait=0.0,
                     )
                     if not res.is_success:
-                        self.ctx.controller.btn_tap('esc')
+                        self.ctx.controller.click(Point(116, 51))
                 else:
                     res = self.round_by_find_and_click_area(
                         self.last_screenshot,
@@ -267,7 +270,7 @@ class TaskHostingTransport(ZOperation):
                         retry_wait=0.0,
                     )
                     if not res.is_success:
-                        self.ctx.controller.btn_tap('esc')
+                        self.ctx.controller.btn_press('esc', press_time=0.12)
                 return self.round_success(status=self.STATUS_CONFIRMED_TP, wait=0.8)
             return self.round_retry(status='地图已打开，等待前往按钮出现', wait=0.4)
 
@@ -295,6 +298,39 @@ class TaskHostingTransport(ZOperation):
 
         if self._is_in_battle_or_story():
             return self.round_success(status=self.STATUS_TRANSPORTED, wait=0.3)
+
+        # 处理单按钮居中系统提示框（如主线行动中「传送功能暂时无法使用。」+ 居中「确认」）
+        center_modal_ocr = self.ctx.ocr_service.get_ocr_result_list(
+            image=self.last_screenshot,
+            rect=Rect(600, 460, 1320, 660),
+            crop_first=True,
+        )
+        if center_modal_ocr:
+            modal_texts = ''.join((item.data or '').strip() for item in center_modal_ocr)
+            is_tp_blocked = any(kw in modal_texts for kw in ('无法使用', '无法传送', '暂不可用', '禁止传送'))
+            for item in center_modal_ocr:
+                if (item.data or '').strip() == '确认' and 840 <= item.center.x <= 1080 and 560 <= item.center.y <= 665:
+                    if is_tp_blocked:
+                        log.info('当前场景传送功能暂时无法使用，关闭提示框并退出地图回大世界寻路')
+                        self._tp_disabled = True
+                    self.ctx.controller.click(item.center)
+                    return self.round_wait(status='关闭居中传送提示框', wait=0.6)
+
+        if self._tp_disabled and (
+            self.round_by_find_area(self.last_screenshot, '3D地图', '按钮-快捷导航').is_success
+            or self.round_by_find_area(self.last_screenshot, '地图', '左上角返回').is_success
+        ):
+            back_res = self.round_by_find_and_click_area(
+                self.last_screenshot,
+                '3D地图',
+                '菜单-返回',
+                pre_delay=0.1,
+                success_wait=0.8,
+                retry_wait=0.0,
+            )
+            if not back_res.is_success:
+                self.ctx.controller.click(Point(116, 51))
+            return self.round_wait(status='传送受限，退出地图返回大世界', wait=0.8)
 
         # 处理偶发二次确认弹窗（例如在地图点「前往」后又弹出确认框）
         for screen_name, area_name in (

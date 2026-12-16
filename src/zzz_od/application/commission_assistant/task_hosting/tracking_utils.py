@@ -311,26 +311,32 @@ def _estimate_hsv_cone_angle(mm_hsv: MatLike, radius: int) -> float | None:
 
 
 def _detect_tracked_quest_color(screen: MatLike) -> str | None:
-    """读取左上角任务追踪栏 `J ★` 星标颜色，锁死小地图导航色系，彻底免疫橙色 VR/咖啡店等无关图标干扰。"""
+    """读取左上角任务追踪栏 `J ★` 星标颜色，锁死小地图导航色系，彻底免疫橙色 VR/咖啡店与背景绿植干扰。"""
     if screen is None or screen.ndim != 3:
         return None
     img_h, img_w = screen.shape[:2]
-    if img_w < 120 or img_h < 170:
+    if img_w < 110 or img_h < 280:
         return None
-    roi = screen[120:165, 70:115]
-    hsv = cv2.cvtColor(roi, cv2.COLOR_RGB2HSV)
-    hi = hsv[(hsv[:, :, 1] > 120) & (hsv[:, :, 2] > 120)]
-    if len(hi) < 40:
-        return None
-    h = hi[:, 0]
-    counts = {
-        'red': int(np.count_nonzero((h <= 10) | (h >= 165))),
-        'blue': int(np.count_nonzero((h >= 90) & (h <= 125))),
-        'gold': int(np.count_nonzero((h >= 15) & (h <= 36))),
-        'green': int(np.count_nonzero((h >= 45) & (h <= 85))),
-    }
-    best_color = max(counts, key=counts.__getitem__)
-    return best_color if counts[best_color] >= 40 else None
+    # 实测 1920x1080 下 J ★ 圆形星标精确固定在两处（黑底外框内）：
+    # - 普通/剧情大世界: x=[80..102], y=[139..162]
+    # - 勘域/空洞探索态（上方显示代理人血条）: x=[79..101], y=[249..272]
+    for y1, y2 in ((135, 166), (245, 276)):
+        roi = screen[y1:y2, 76:107]
+        hsv = cv2.cvtColor(roi, cv2.COLOR_RGB2HSV)
+        hi = hsv[(hsv[:, :, 1] >= 170) & (hsv[:, :, 2] >= 180)]
+        if len(hi) < 40:
+            continue
+        h = hi[:, 0]
+        counts = {
+            'red': int(np.count_nonzero((h <= 10) | (h >= 165))),
+            'blue': int(np.count_nonzero((h >= 90) & (h <= 125))),
+            'gold': int(np.count_nonzero((h >= 15) & (h <= 36))),
+            'green': int(np.count_nonzero((h >= 45) & (h <= 85))),
+        }
+        best_color = max(counts, key=counts.__getitem__)
+        if counts[best_color] >= 40:
+            return best_color
+    return None
 
 
 def _trace_minimap_trajectory(
@@ -363,7 +369,7 @@ def _trace_minimap_trajectory(
         if id(c) not in star_ids
         and 6 <= c[0] <= 65
         and 14.0 <= c[3] <= 96.0
-        and math.hypot(c[1] - sx, c[2] - sy) >= 13.0
+        and math.hypot(c[1] - sx, c[2] - sy) >= 16.0
     ]
     if not dot_candidates:
         return sx, sy, 0
@@ -609,12 +615,14 @@ def detect_overworld_screen(ctx: ZContext, screen: MatLike) -> str | None:
         ctx.screen_loader.update_current_screen_name(matched)
         return matched
 
-    # 快速双模板/小地图通道（0 OCR）：右上角「功能导览」+（「地图」按钮 或 小地图橙色玩家箭头）
-    has_func_menu = (
+    # 快速双模板/小地图通道（0 OCR）：
+    # （右上角「功能导览」或 左上角「勘域-菜单」）+（「地图」按钮 或 小地图橙色玩家箭头）
+    has_world_anchor = (
         screen_utils.find_area(ctx, screen, '大世界-普通', '功能导览') == FindAreaResultEnum.TRUE
         or screen_utils.find_area(ctx, screen, '大世界-勘域', '功能导览') == FindAreaResultEnum.TRUE
+        or screen_utils.find_area(ctx, screen, '大世界-勘域', '勘域-菜单') == FindAreaResultEnum.TRUE
     )
-    if has_func_menu:
+    if has_world_anchor:
         if (
             screen_utils.find_area(ctx, screen, '大世界', '地图') == FindAreaResultEnum.TRUE
             or _find_minimap_player_arrow(screen) is not None
@@ -694,13 +702,13 @@ def detect_minimap_guidance(
     if view_angle is None:
         return None
 
-    # 2. 优先沿用本次寻路已锁定的任务色系（防止半透明左上角图标受背景黄灯影响单帧误切为 gold）；
-    #    未锁定时读取左上角任务追踪栏 `J ★` 星标色系（主线红/支线蓝/特殊金/信赖绿），彻底免疫无关店铺/VR 图标干扰
+    # 2. 优先读取左上角任务追踪栏 `J ★` 紧框高饱和星标色系（主线红/支线蓝/特殊金/信赖绿），
+    #    仅在星标瞬时不可见时回退到上次锁定的任务色系，彻底免疫无关店铺/VR 图标与绿植背景干扰
     tl_quest_color = _detect_tracked_quest_color(screen)
-    if preferred_color is not None:
-        allowed_colors: tuple[str, ...] = (preferred_color,)
-    elif tl_quest_color is not None:
-        allowed_colors = (tl_quest_color,)
+    if tl_quest_color is not None:
+        allowed_colors: tuple[str, ...] = (tl_quest_color,)
+    elif preferred_color is not None:
+        allowed_colors = (preferred_color,)
     else:
         allowed_colors = ('red', 'blue', 'gold', 'green')
 
@@ -714,7 +722,8 @@ def detect_minimap_guidance(
         extra_dot_comps: list[tuple[int, float, float, float]] = []
         if color_name == 'red':
             # 纯正高饱和高亮主线红（H<=5 或 H>=172, S>=215, V>=215），彻底滤除半透明底下的红墙/红书脊/暗红室内装饰(V<=210)与橙色VR图标
-            ring = (dist2 >= 14**2) & outer_ok
+            # 内圈半径放宽至 10px（玩家箭头为橙黄 H∈[12,30]，不会误入红通道），防止目标距离 2~3m（r=12~17px）时星标被裁半掉帧
+            ring = (dist2 >= 10**2) & outer_ok
             mask = (
                 ((hsv[:, :, 0] <= 5) | (hsv[:, :, 0] >= 172))
                 & (hsv[:, :, 1] >= 215)
@@ -737,14 +746,14 @@ def detect_minimap_guidance(
                     dy = float(ccents[idx][1]) - radius
                     extra_dot_comps.append((area, dx, dy, math.hypot(dx, dy)))
         elif color_name == 'blue':
-            ring = ((dist2 >= 14**2) & outer_ok).astype(np.uint8) * 255
+            ring = ((dist2 >= 10**2) & outer_ok).astype(np.uint8) * 255
             mask = cv2.inRange(hsv, (92, 130, 145), (122, 255, 255)) & ring
         elif color_name == 'gold':
             ring = ((dist2 >= 32**2) & outer_ok).astype(np.uint8) * 255
             mask = cv2.inRange(hsv, (16, 155, 190), (35, 255, 255)) & ring
         elif color_name == 'green':
-            ring = ((dist2 >= 14**2) & outer_ok).astype(np.uint8) * 255
-            mask = cv2.inRange(hsv, (48, 130, 150), (84, 255, 255)) & ring
+            ring = ((dist2 >= 10**2) & outer_ok).astype(np.uint8) * 255
+            mask = cv2.inRange(hsv, (48, 175, 190), (84, 255, 255)) & ring
         else:
             continue
 
@@ -1100,6 +1109,47 @@ def is_photo_target_detected(ctx: ZContext, screen: MatLike) -> bool:
 
 
 _HDD_TERMINAL_PROMPT_RECT: Rect = Rect(680, 180, 1240, 420)
+# 玩法引导 / 战斗引导弹窗右上角红色关闭 X 按钮检测区与默认翻页坐标（1920x1080 实测红 X 中心 (1560, 242)）
+_TUTORIAL_CLOSE_BTN_RECT: Rect = Rect(1500, 200, 1620, 290)
+_TUTORIAL_NEXT_PAGE_POINT: Point = Point(1126, 830)
+
+
+def is_grayscale_replay_screen(ctx: ZContext, screen: MatLike) -> bool:
+    """判断当前是否处于潜行/特殊玩法失败后的全屏黑白 REPLAY 重试画面（极低饱和度 + 底部居中「继续」按钮）。"""
+    if screen is None or screen.ndim != 3:
+        return False
+    # 快速色度预筛：REPLAY 画面全屏近乎纯黑白（实测平均饱和度 ~0.14），正常彩色画面直接跳过 OCR
+    small = screen[::8, ::8]
+    hsv_s = cv2.cvtColor(small, cv2.COLOR_RGB2HSV)[:, :, 1]
+    if float(hsv_s.mean()) >= 12.0:
+        return False
+    ocr_list = ctx.ocr_service.get_ocr_result_list(
+        image=screen,
+        rect=Rect(780, 825, 1140, 935),
+        crop_first=True,
+    )
+    return any((item.data or '').strip() == '继续' for item in ocr_list)
+
+
+def find_tutorial_action_point(screen: MatLike) -> tuple[Point, str]:
+    """在「玩法引导 / 战斗引导」弹窗中定位关闭红叉按钮；若尚未出现红叉（多页引导）则点击「下一页」。"""
+    if screen is not None and screen.ndim == 3 and screen.shape[1] >= 1620 and screen.shape[0] >= 290:
+        roi = screen[
+            _TUTORIAL_CLOSE_BTN_RECT.y1 : _TUTORIAL_CLOSE_BTN_RECT.y2,
+            _TUTORIAL_CLOSE_BTN_RECT.x1 : _TUTORIAL_CLOSE_BTN_RECT.x2,
+        ]
+        hsv = cv2.cvtColor(roi, cv2.COLOR_RGB2HSV)
+        red_mask = ((hsv[:, :, 0] <= 12) | (hsv[:, :, 0] >= 168)) & (hsv[:, :, 1] >= 160) & (hsv[:, :, 2] >= 160)
+        ys, xs = np.nonzero(red_mask)
+        if len(xs) >= 500:
+            return (
+                Point(
+                    int(round(_TUTORIAL_CLOSE_BTN_RECT.x1 + float(xs.mean()))),
+                    int(round(_TUTORIAL_CLOSE_BTN_RECT.y1 + float(ys.mean()))),
+                ),
+                '关闭玩法引导',
+            )
+    return _TUTORIAL_NEXT_PAGE_POINT, '翻页玩法引导'
 
 
 def is_hdd_terminal_prompt(ctx: ZContext, screen: MatLike) -> bool:
