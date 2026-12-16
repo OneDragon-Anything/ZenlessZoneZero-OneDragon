@@ -219,6 +219,19 @@ def _find_best_category_in_hdd(
     return None, ''
 
 
+def is_in_hdd_screen(op: ZOperation, screen: MatLike) -> bool:
+    """判断当前是否处于 HDD 街区 / 委托列表 / 出战编队或确认界面。"""
+    for screen_name, area_name in (
+        ('HDD', '街区'),
+        ('HDD', '下一步'),
+        ('HDD', '出战'),
+        ('HDD', '确定并出战'),
+    ):
+        if op.round_by_find_area(screen, screen_name, area_name).is_success:
+            return True
+    return False
+
+
 def handle_hdd_screen(
     op: ZOperation,
     screen: MatLike,
