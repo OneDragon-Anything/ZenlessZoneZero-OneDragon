@@ -1,7 +1,14 @@
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 from qfluentwidgets import FluentIcon
 
+from one_dragon.base.config.one_dragon_config import AfterDoneOpEnum
 from one_dragon.base.operation.application import application_const
+from one_dragon.base.operation.one_dragon_finalizer import (
+    AfterDoneRequest,
+    execute_after_done,
+)
+from one_dragon.utils import cmd_utils
+from one_dragon.utils.log_utils import log
 from one_dragon_qt.utils.config_utils import get_prop_adapter
 from one_dragon_qt.view.app_run_interface import AppRunInterface
 from one_dragon_qt.widgets.column import Column
@@ -45,6 +52,7 @@ class CommissionAssistantRunInterface(AppRunInterface):
             parent=parent,
         )
         self.config: CommissionAssistantConfig | None = None
+        self._runner_finished_connected: bool = False
 
     def get_widget_at_top(self) -> QWidget:
         layout = Column()
@@ -99,10 +107,22 @@ class CommissionAssistantRunInterface(AppRunInterface):
         self.auto_battle_switch_opt = KeySettingCard(icon=FluentIcon.GAME, title='自动战斗开关', content='按键后，进入/退出自动战斗')
         right_layout.addWidget(self.auto_battle_switch_opt)
 
+        self.after_done_opt = ComboBoxSettingCard(
+            icon=FluentIcon.POWER_BUTTON,
+            title='结束后',
+            content='任务托管完成当前任务后自动执行（无/关闭游戏/关机/休眠/睡眠）',
+            options_enum=AfterDoneOpEnum,
+        )
+        self.after_done_opt.value_changed.connect(self._on_after_done_changed)
+        right_layout.addWidget(self.after_done_opt)
+
         return layout
 
     def on_interface_shown(self) -> None:
         AppRunInterface.on_interface_shown(self)
+        if not self._runner_finished_connected:
+            self.app_runner.finished.connect(self._on_app_runner_finished)
+            self._runner_finished_connected = True
         self.config = self.ctx.run_context.get_config(
             app_id=commission_assistant_const.APP_ID,
             instance_idx=self.ctx.current_instance_idx,
@@ -124,6 +144,35 @@ class CommissionAssistantRunInterface(AppRunInterface):
         self.auto_battle_opt.init_with_adapter(get_prop_adapter(self.config, 'auto_battle'))
         self.auto_battle_switch_opt.init_with_adapter(get_prop_adapter(self.config, 'auto_battle_switch'))
         self.sleep_after_empty_screen_opt.init_with_adapter(get_prop_adapter(self.config, 'sleep_after_empty_screen'))
+        self.after_done_opt.blockSignals(True)
+        self.after_done_opt.setValue(self.config.after_done)
+        self.after_done_opt.blockSignals(False)
+
+    def _on_after_done_changed(self, idx: int, value: str) -> None:
+        if self.config is not None:
+            self.config.after_done = value
+        if value != AfterDoneOpEnum.SHUTDOWN.value.value:
+            log.info('已取消关机计划')
+            cmd_utils.cancel_shutdown_sys()
+
+    def _on_app_runner_finished(self) -> None:
+        if self.config is None:
+            return
+        after_done = self.config.after_done
+        if after_done == AfterDoneOpEnum.NONE.value.value:
+            return
+        execute_after_done(
+            self.ctx,
+            self.app_runner.run_result,
+            AfterDoneRequest(
+                close_game=after_done == AfterDoneOpEnum.CLOSE_GAME.value.value,
+                shutdown_seconds=(
+                    60 if after_done == AfterDoneOpEnum.SHUTDOWN.value.value else None
+                ),
+                hibernate=after_done == AfterDoneOpEnum.HIBERNATE.value.value,
+                sleep=after_done == AfterDoneOpEnum.SLEEP.value.value,
+            ),
+        )
 
     def on_interface_hidden(self) -> None:
         AppRunInterface.on_interface_hidden(self)

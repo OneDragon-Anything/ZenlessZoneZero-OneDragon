@@ -1,6 +1,7 @@
 from enum import Enum
 
 from one_dragon.base.config.config_item import ConfigItem
+from one_dragon.base.config.one_dragon_config import AfterDoneOpEnum
 from one_dragon.base.operation.application.application_config import ApplicationConfig
 from zzz_od.application.devtools.screenshot_helper import screenshot_helper_const
 
@@ -117,3 +118,12 @@ class CommissionAssistantConfig(ApplicationConfig):
     @task_hosting_max_stuck_times.setter
     def task_hosting_max_stuck_times(self, new_value: int) -> None:
         self.update('task_hosting_max_stuck_times', new_value)
+
+    @property
+    def after_done(self) -> str:
+        """委托助手/任务托管运行完成后的动作（无/关闭游戏/关机/休眠/睡眠）。"""
+        return self.get('after_done', AfterDoneOpEnum.NONE.value.value)
+
+    @after_done.setter
+    def after_done(self, new_value: str) -> None:
+        self.update('after_done', new_value)

@@ -2,6 +2,7 @@ import time
 
 from cv2.typing import MatLike
 
+from one_dragon.base.config.one_dragon_config import AfterDoneOpEnum
 from one_dragon.base.geometry.point import Point
 from one_dragon.base.geometry.rectangle import Rect
 from one_dragon.base.matcher.match_result import MatchResult
@@ -1139,6 +1140,11 @@ class CommissionAssistantApp(ZApplication):
             self._hosting_consecutive_interact_count = 0
             self._hosting_same_track_interact_count = 0
             self._hosting_stuck_rounds = 0
+            # 若用户在委托助手页配置了「结束后动作」（如关机/关闭游戏/休眠），任务正常完成时直接结束运行以触发收尾动作；
+            # 若未配置（无），维持暂停态等待玩家追踪下一个任务
+            if self.config.after_done != AfterDoneOpEnum.NONE.value.value:
+                log.info('%s，任务托管正常结束并执行结束后动作: %s', reason, self.config.after_done)
+                return self.round_success('任务托管完成')
         if self.ctx.run_context.is_context_running:
             self.ctx.run_context.switch_context_pause_and_run()
         return self.round_wait(status=status, wait=1.0)
