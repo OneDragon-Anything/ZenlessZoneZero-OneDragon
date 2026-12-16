@@ -4,12 +4,14 @@ import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+import numpy as np
 from cv2.typing import MatLike
 
 from one_dragon.base.geometry.point import Point
 from one_dragon.base.geometry.rectangle import Rect
 from one_dragon.base.screen import screen_utils
 from one_dragon.base.screen.screen_utils import FindAreaResultEnum
+from one_dragon.utils import cv2_utils
 from one_dragon.utils.i18_utils import gt
 
 if TYPE_CHECKING:
@@ -199,3 +201,41 @@ def detect_tracking_distance(
     if last_distance is not None:
         return min(candidates, key=lambda target: abs(target.distance - last_distance))
     return min(candidates, key=lambda target: target.distance)
+
+
+# 亮起交互态 vs 大世界/空洞常驻灰态图标的中心亮度阈值：
+# 实测模板中心 50% 区域亮度分布：
+# - battle/btn_interact (亮起可交互): mean=137.0, p90=222.7, lum>=200 占比 16.4%
+# - normal_world/interact (大世界灰态): mean=96.9, p90=133.0, lum>=200 占比 0.0%
+# - lost_void/btn_interact_disabled (暗灰态): mean=42.1, p90=62.3, lum>=200 占比 0.0%
+_INTERACT_ACTIVE_P90_THRESHOLD: float = 180.0
+_INTERACT_ACTIVE_BRIGHT_PIXEL: float = 185.0
+_INTERACT_ACTIVE_BRIGHT_RATIO: float = 0.05
+
+
+def is_interact_btn_active(ctx: ZContext, screen: MatLike) -> bool:
+    """判断右下角交互按钮是否处于“可交互点亮态”（排除大世界常驻灰色交互图标）。
+
+    `TM_CCOEFF_NORMED` 模板匹配对线性亮度不变，直接匹配 `战斗画面/按键-交互` 会把大世界
+    常驻的灰色不可交互图标也判为命中，因此需要叠加中心区域亮度门限过滤。
+    """
+    if screen_utils.find_area(ctx, screen, '战斗画面', '按键-交互') != FindAreaResultEnum.TRUE:
+        return False
+
+    area = ctx.screen_loader.get_area('战斗画面', '按键-交互')
+    if area is None:
+        return False
+
+    crop = cv2_utils.crop_image_only(screen, area.rect)
+    if crop is None or crop.size == 0:
+        return False
+
+    h, w = crop.shape[:2]
+    if h < 4 or w < 4:
+        return False
+
+    center = crop[h // 4 : (3 * h) // 4, w // 4 : (3 * w) // 4]
+    lum = center.mean(axis=2) if center.ndim == 3 else center.astype(np.float32)
+    p90 = float(np.percentile(lum, 90))
+    bright_ratio = float(np.mean(lum >= _INTERACT_ACTIVE_BRIGHT_PIXEL))
+    return p90 >= _INTERACT_ACTIVE_P90_THRESHOLD and bright_ratio >= _INTERACT_ACTIVE_BRIGHT_RATIO

@@ -31,6 +31,7 @@ from zzz_od.application.commission_assistant.task_hosting.task_hosting_transport
 )
 from zzz_od.application.commission_assistant.task_hosting.tracking_utils import (
     detect_tracking_distance,
+    is_interact_btn_active,
     read_task_track_info,
 )
 from zzz_od.application.zzz_application import ZApplication
@@ -87,6 +88,7 @@ class CommissionAssistantApp(ZApplication):
         self._hosting_pending_tp: str | None = None
         self._hosting_allow_battle_zone_move: bool = False
         self._hosting_battle_not_in_frames: int = 0
+        self._hosting_consecutive_interact_count: int = 0
 
     def handle_init(self):
         self._listen_btn()
@@ -104,6 +106,7 @@ class CommissionAssistantApp(ZApplication):
         self._hosting_pending_tp = None
         self._hosting_allow_battle_zone_move = False
         self._hosting_battle_not_in_frames = 0
+        self._hosting_consecutive_interact_count = 0
 
     def _unlisten_btn(self) -> None:
         self.ctx.unlisten_event(ContextKeyboardEventEnum.PRESS.value, self._on_key_press)
@@ -516,7 +519,7 @@ class CommissionAssistantApp(ZApplication):
         # region 容易和剧情模式穿插的界面, 放在剧情模式之后检测
         # 任务托管模式下，若剧情已结束并回到大世界/交互/战斗画面，立即退出剧情模式回托管调度
         if self.config.task_hosting_mode:
-            if self.round_by_find_area(self.last_screenshot, '战斗画面', '按键-交互').is_success:
+            if is_interact_btn_active(self.ctx, self.last_screenshot):
                 return self.round_success('返回托管分派', wait=0.1)
             world_screen = self.check_and_update_current_screen(
                 self.last_screenshot,
@@ -704,10 +707,15 @@ class CommissionAssistantApp(ZApplication):
             if res.is_success:
                 return self.round_wait(status=f'托管点击 {area_name}', wait=wait_sec)
 
-        # 2. 出现交互按钮直接触发交互（触发 NPC 对话、调查点、进门等）
-        if self.round_by_find_area(self.last_screenshot, '战斗画面', '按键-交互').is_success:
-            self.ctx.controller.interact(press=True, press_time=0.2)
-            return self.round_wait(status='托管触发交互', wait=0.8)
+        # 2. 仅当交互按钮点亮（可交互）且未陷入连续无响应交互时，触发交互
+        if is_interact_btn_active(self.ctx, self.last_screenshot):
+            if self._hosting_consecutive_interact_count < 2:
+                self._hosting_consecutive_interact_count += 1
+                self.ctx.controller.interact(press=True, press_time=0.2)
+                return self.round_wait(status='托管触发交互', wait=0.8)
+            log.info('连续交互后画面未切换，本轮跳过交互继续走任务追踪/寻路流程')
+        else:
+            self._hosting_consecutive_interact_count = 0
 
         # 3. 处于空洞走格子/空洞事件中，复用既有空洞事件处理逻辑
         hollow_res = hollow_event_utils.check_in_hollow(self.ctx, self.last_screenshot)
@@ -736,10 +744,15 @@ class CommissionAssistantApp(ZApplication):
             self._hosting_empty_track_rounds = 0
             # 任务目标文案变更说明任务已推进到新阶段，重置传送重试状态
             if track_info.summary and track_info.summary != self._hosting_last_track_summary:
+                log.info('任务托管追踪目标更新: %s (匹配传送: %s / %s)',
+                         track_info.summary,
+                         track_info.matched_area_name,
+                         track_info.matched_tp_name)
                 self._hosting_last_track_summary = track_info.summary
                 self._hosting_transport_attempts = 0
                 self._hosting_need_transport = False
                 self._hosting_prefer_inter_knot = False
+                self._hosting_consecutive_interact_count = 0
 
             # 若任务目标明确指向某区域/传送点且本阶段尚未尝试传送，优先自动传送
             if (
@@ -847,8 +860,8 @@ class CommissionAssistantApp(ZApplication):
                 self._stop_hosting_battle()
                 return self.round_success(status=area_name, wait=0.2)
 
-        # 2. 出现交互按钮（清怪后出现机关/NPC/传送门）→ 停战交回主分派交互
-        if self.round_by_find_area(self.last_screenshot, '战斗画面', '按键-交互').is_success:
+        # 2. 出现点亮态交互按钮（清怪后出现机关/NPC/传送门）→ 停战交回主分派交互
+        if is_interact_btn_active(self.ctx, self.last_screenshot):
             self._stop_hosting_battle()
             return self.round_success(status='发现交互目标', wait=0.1)
 
