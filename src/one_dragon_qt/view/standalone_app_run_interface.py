@@ -10,6 +10,7 @@ from qfluentwidgets import (
     FluentIconBase,
     MessageBoxBase,
     PrimaryPushButton,
+    SettingCardGroup,
     SubtitleLabel,
     getFont,
 )
@@ -85,15 +86,27 @@ class StandaloneRunInterface(SplitAppRunInterface):
         left.add_stretch(1)
         return left
 
+    def get_help_card(self) -> QWidget | None:
+        """子类可覆盖此方法提供顶部帮助说明卡片。"""
+        return None
+
     def get_widget_at_top(self) -> QWidget:
         top = Column(spacing=4)
+
+        run_group = SettingCardGroup(gt('运行设置'))
+        top.add_widget(run_group)
+
+        help_card = self.get_help_card()
+        if help_card is not None:
+            run_group.addSettingCard(help_card)
+
         self.after_done_opt = ComboBoxSettingCard(
             icon=FluentIcon.POWER_BUTTON,
             title='结束后',
             options_enum=AfterDoneOpEnum,
         )
         self.after_done_opt.value_changed.connect(self._on_after_done_changed)
-        top.add_widget(self.after_done_opt)
+        run_group.addSettingCard(self.after_done_opt)
         return top
 
     def on_interface_shown(self) -> None:
