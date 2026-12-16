@@ -150,7 +150,7 @@ class TaskHostingChangeTime(ZOperation):
                 self.target_period
             )
             if click_pos is None:
-                self.ctx.controller.btn_tap('esc')
+                self.ctx.controller.btn_press('esc', press_time=0.12)
                 return self.round_fail(status=f'未知目标时段: {self.target_period}', wait=0.5)
             log.info('任务托管点击目标时段卡片: %s (%s)', self.target_period, click_pos)
             self.ctx.controller.click(click_pos)
@@ -173,7 +173,7 @@ class TaskHostingChangeTime(ZOperation):
 
         # 尝试过渡时段后按钮仍不可点，说明当前主线/场景禁止自由休息
         log.warning('当前场景「调整时段」按钮不可用，退出时段面板')
-        self.ctx.controller.btn_tap('esc')
+        self.ctx.controller.btn_press('esc', press_time=0.12)
         return self.round_fail(status=self.STATUS_LOCKED, wait=0.6)
 
     @node_from(from_name='选择并确认时段')

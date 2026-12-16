@@ -221,13 +221,27 @@ def _find_best_category_in_hdd(
 
 def is_in_hdd_screen(op: ZOperation, screen: MatLike) -> bool:
     """判断当前是否处于 HDD 街区 / 委托列表 / 出战编队或确认界面。"""
+    # 3D 地图左上角区域名常含「街/区」（如六分街、维尔乌姆城区），会触发 hdd.yml 中「街区」lcs=0.5 误匹配，先显式排除
+    if op.round_by_find_area(screen, '3D地图', '按钮-快捷导航').is_success:
+        return False
+
     for screen_name, area_name in (
-        ('HDD', '街区'),
         ('HDD', '下一步'),
         ('HDD', '出战'),
         ('HDD', '确定并出战'),
     ):
         if op.round_by_find_area(screen, screen_name, area_name).is_success:
+            return True
+
+    # 对「HDD/街区」强制校验精确包含「街区」二字，避免「六分街」「XX城区」单字 lcs=0.5 误判
+    district_area = op.ctx.screen_loader.get_area('HDD', '街区')
+    if district_area is not None:
+        ocr_list = op.ctx.ocr_service.get_ocr_result_list(
+            image=screen,
+            rect=district_area.rect,
+            crop_first=True,
+        )
+        if any('街区' in (item.data or '') for item in ocr_list):
             return True
     return False
 
