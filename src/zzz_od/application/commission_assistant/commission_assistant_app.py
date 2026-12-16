@@ -116,6 +116,7 @@ class CommissionAssistantApp(ZApplication):
         self._hosting_battle_not_in_frames: int = 0
         self._hosting_consecutive_interact_count: int = 0
         self._hosting_same_track_interact_count: int = 0
+        self._hosting_stuck_rounds: int = 0
 
     def handle_init(self):
         self._listen_btn()
@@ -847,15 +848,18 @@ class CommissionAssistantApp(ZApplication):
                 self._hosting_prefer_inter_knot = False
                 self._hosting_consecutive_interact_count = 0
                 self._hosting_same_track_interact_count = 0
+                self._hosting_stuck_rounds = 0
 
             # 步骤 0：若任务追踪栏提示需要等待至特定时间段（如“还不到时候，等到上午吧”），优先按 T 切换时段
             if track_info.needs_time_change:
                 if self._hosting_time_change_attempts < 2:
                     self._hosting_pending_time_period = track_info.target_time_period
                     return self.round_success('执行切换时段', wait=0.0)
-                return self.round_wait(
-                    status=f'无法自动切换至时段 {track_info.target_time_period}，等待人工处理',
-                    wait=2.0,
+                self._hosting_time_change_attempts = 0
+                return self._pause_hosting(
+                    status=f'无法自动切换至时段 {track_info.target_time_period}，已暂停交由玩家处理',
+                    reason=f'连续 2 次自动切换时段（{track_info.target_time_period}）未生效，疑似卡住',
+                    reset_stage=False,
                 )
 
             # 步骤 A：若任务明确要求在 HDD 中操作，暂停托管并交由玩家处理（避免应用接管 HDD 内部行动）
@@ -863,8 +867,15 @@ class CommissionAssistantApp(ZApplication):
                 return self._pause_for_hdd_handover(f'当前追踪任务需在 HDD 中操作: {track_info.summary}')
 
             # 步骤 A2：左下角出现黄色「发现目标」提示（就在拍照目标前），直接按 L 呼出相机并按 F 拍照
-            if is_photo_target_detected(self.ctx, self.last_screenshot) and self._hosting_photo_attempts < 3:
-                return self.round_success('执行拍照', wait=0.0)
+            if is_photo_target_detected(self.ctx, self.last_screenshot):
+                if self._hosting_photo_attempts < 3:
+                    return self.round_success('执行拍照', wait=0.0)
+                self._hosting_photo_attempts = 0
+                return self._pause_hosting(
+                    status='拍照多次未完成，已暂停交由玩家处理',
+                    reason='连续 3 次自动拍照后仍提示发现目标，疑似拍照角度受阻',
+                    reset_stage=False,
+                )
 
             # 步骤 B：检测到正在追踪的任务后，若目标不在当前小地图近圈（r>75px 或无小地图指引），先点按 V 呼出地图传送；
             #         若目标已在同场景小地图内圈（r<=75px，如室内/刚结束前置对话），免去重复传送回出生点直接寻路
@@ -990,6 +1001,7 @@ class CommissionAssistantApp(ZApplication):
             self._hosting_need_transport = False
             self._hosting_consecutive_interact_count = 0
             self._hosting_same_track_interact_count = 0
+            self._hosting_stuck_rounds = 0
         if self.ctx.run_context.is_context_running:
             self.ctx.run_context.switch_context_pause_and_run()
         return self.round_wait(status=status, wait=1.0)
@@ -1089,12 +1101,27 @@ class CommissionAssistantApp(ZApplication):
         if result.status == TaskHostingNavigator.STATUS_ENTER_BATTLE:
             return self.round_success('执行自动战斗', wait=0.0)
 
-        if result.status in (
-            TaskHostingNavigator.STATUS_TARGET_NOT_FOUND,
-            TaskHostingNavigator.STATUS_STUCK_LIMIT,
-        ):
+        if result.status == TaskHostingNavigator.STATUS_STUCK_LIMIT or not result.success:
+            self._hosting_stuck_rounds += 1
+            # 疑似地形卡死/原地打转/寻路超时：立刻暂停进程交由玩家手动绕过，按 F9 即可从当前位置无缝续跑
+            self._hosting_stuck_rounds = 0
+            return self._pause_hosting(
+                status='寻路疑似卡死，已暂停交由玩家处理',
+                reason=f'寻路异常或疑似卡死（status={result.status}），暂停交由玩家处理',
+                reset_stage=False,
+            )
+
+        if result.status == TaskHostingNavigator.STATUS_TARGET_NOT_FOUND:
+            self._hosting_stuck_rounds += 1
+            if self._hosting_stuck_rounds >= 2 or self._hosting_transport_attempts >= 2:
+                self._hosting_stuck_rounds = 0
+                return self._pause_hosting(
+                    status='多次未找到追踪目标，已暂停交由玩家处理',
+                    reason='连续未找到追踪目标且重传无果，暂停交由玩家处理',
+                    reset_stage=False,
+                )
             self._hosting_need_transport = True
-            # 若已按过 V 仍找不到/卡住，下一次回退到地图直传或绳网 GO
+            # 若已按过 V 仍找不到，下一次回退到地图直传或绳网 GO
             self._hosting_prefer_v_key = False
             self._hosting_prefer_inter_knot = True
 
