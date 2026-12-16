@@ -162,12 +162,12 @@ class PcControllerBase(ControllerBase):
         except Exception:
             log.error('关闭游戏失败', exc_info=True)
 
-    def get_screenshot(self, independent: bool = False) -> MatLike | None:
+    def get_screenshot(self, independent: bool = False, *, resize: bool = True) -> MatLike | None:
         if self.is_game_window_ready:
             # 确保截图器已初始化
             if not independent and self.screenshot_controller.active_strategy_name is None:
                 self.screenshot_controller.init_screenshot(self.screenshot_method)
-            return self.screenshot_controller.get_screenshot(independent)
+            return self.screenshot_controller.get_screenshot(independent, resize=resize)
         else:
             raise RuntimeError('游戏窗口未就绪')
 
