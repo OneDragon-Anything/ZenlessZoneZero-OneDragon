@@ -14,6 +14,7 @@ from one_dragon_qt.widgets.setting_card.combo_box_setting_card import (
 )
 from one_dragon_qt.widgets.setting_card.help_card import HelpCard
 from one_dragon_qt.widgets.setting_card.spin_box_setting_card import SpinBoxSettingCard
+from one_dragon_qt.widgets.setting_card.switch_setting_card import SwitchSettingCard
 from one_dragon_qt.widgets.vertical_scroll_interface import VerticalScrollInterface
 from zzz_od.application.hollow_zero.withered_domain import withered_domain_const
 from zzz_od.application.hollow_zero.withered_domain.withered_domain_config import (
@@ -62,6 +63,13 @@ class WitheredDomainSettingInterface(VerticalScrollInterface, GroupIdMixin):
 
         self.help_opt = HelpCard(url='https://one-dragon.com/zzz/zh/feat/feat_one_dragon/withered_domain.html')
         left_layout.addWidget(self.help_opt)
+
+        self.hosting_mode_opt = SwitchSettingCard(
+            icon=FluentIcon.ROBOT,
+            title='托管模式',
+            content='开启后自动查找并通关所有未初次通关的副本与难度，直至全部完成',
+        )
+        left_layout.addWidget(self.hosting_mode_opt)
 
         # 创建一个组合框设置卡片，标题为“挑战副本”
         self.mission_opt = ComboBoxSettingCard(
@@ -148,6 +156,7 @@ class WitheredDomainSettingInterface(VerticalScrollInterface, GroupIdMixin):
         )
 
         self._update_mission_options()
+        self.hosting_mode_opt.init_with_adapter(get_prop_adapter(self.config, 'hosting_mode'))
         self.mission_opt.init_with_adapter(get_prop_adapter(self.config, 'mission_name'))
 
         self._update_challenge_config_options()
