@@ -4,6 +4,7 @@ from typing import ClassVar
 import cv2
 
 from one_dragon.base.geometry.point import Point
+from one_dragon.base.geometry.rectangle import Rect
 from one_dragon.base.matcher.match_result import MatchResult, MatchResultList
 from one_dragon.base.operation.application import application_const
 from one_dragon.base.operation.operation import Operation
@@ -88,24 +89,101 @@ class LostVoidApp(ZApplication):
     def check_initial_screen(self) -> OperationRoundResult:
         if self.lost_void_debug:
             return self.round_success('迷失之地-大世界')
+
         result = self.round_by_find_and_click_area(self.last_screenshot, '迷失之地-大世界', '按钮-挑战-确认')
         # 特殊兼容：在挑战区域开始，接力运行
         if result.is_success:
             self.next_region_type = LostVoidRegionType.CHANLLENGE_TIME_TRAIL
             return self.round_wait(result.status, wait=1)
 
+        # 1. 已处于迷失之地局内画面（大世界/武备/通用选择/商店/路径迭换/抽奖机/结算/战败），直接加载自动战斗并续跑层间流程
+        in_run_screens = [
+            '迷失之地-大世界',
+            '迷失之地-武备选择',
+            '迷失之地-通用选择',
+            '迷失之地-邦布商店',
+            '迷失之地-路径迭换',
+            '迷失之地-抽奖机',
+            '迷失之地-挑战结果',
+            '迷失之地-战斗失败',
+        ]
+        in_run_screen = self.check_and_update_current_screen(
+            self.last_screenshot,
+            screen_name_list=in_run_screens,
+        )
+        if in_run_screen is not None:
+            log.info(f'识别到迷失之地局内画面 [{in_run_screen}]，直接接续层间挑战')
+            return self.round_success('迷失之地-大世界')
+
+        # 2. 已处于准备流程中间页，直接跳转到对应的续跑节点，避免误跳回「前往迷失之地-入口」死等
         mission_name = self.config.mission_name
-        screen_name, can_go = self.check_screen_with_can_go(self.last_screenshot, f'迷失之地-{mission_name}')
+        target_mission_screen = f'迷失之地-{mission_name}'
+
+        prep_screens = [
+            '迷失之地-矩阵行动-编队选择',
+            '迷失之地-战线肃清',
+            '迷失之地-特遣调查',
+            '迷失之地-矩阵行动',
+            '迷失之地-入口-周期',
+            '迷失之地-入口-常规',
+        ]
+        prep_screen = self.check_and_update_current_screen(
+            self.last_screenshot,
+            screen_name_list=prep_screens,
+        )
+        if prep_screen == '迷失之地-矩阵行动-编队选择':
+            log.info('识别到 [迷失之地-矩阵行动-编队选择]，直接接续矩阵行动选队流程')
+            return self.round_success('矩阵行动-编队选择')
+        if prep_screen in ('迷失之地-入口-周期', '迷失之地-入口-常规'):
+            log.info(f'识别到入口画面 [{prep_screen}]，直接接续进度检测')
+            return self.round_success('已在迷失之地入口')
+        if prep_screen == target_mission_screen:
+            log.info(f'识别到当前目标副本准备画面 [{prep_screen}]，直接接续准备流程')
+            if mission_name == '矩阵行动':
+                return self.round_success('矩阵行动-副本画面')
+            return self.round_success('当前副本画面')
+        if prep_screen in ('迷失之地-战线肃清', '迷失之地-特遣调查', '迷失之地-矩阵行动'):
+            log.info(f'识别到其他迷失之地副本画面 [{prep_screen}]，自动切换至目标 [{target_mission_screen}]')
+            if mission_name == '矩阵行动':
+                return self.round_success('矩阵行动-副本画面')
+            return self.round_success('切换副本画面')
+
+        # 已处于最终编队出战页（通用-出战）
+        if self.round_by_find_area(self.last_screenshot, '通用-出战', '按钮-出战').is_success:
+            log.info('识别到 [通用-出战] 编队出战画面，直接接续编队检查与出战')
+            return self.round_success('出战编队')
+
+        # 3. 常规全局判屏与路由（大世界 / 零号空洞-入口 / 快捷手册等）
+        screen_name, can_go = self.check_screen_with_can_go(self.last_screenshot, target_mission_screen)
         if screen_name == '迷失之地-大世界':
             return self.round_success('迷失之地-大世界')
 
-        if can_go or screen_name == f'迷失之地-{mission_name}':
+        if can_go and screen_name not in ('大世界-普通', '大世界-勘域'):
             return self.round_success('可前往副本画面')
 
-        # 未识别到画面；走快捷手册传送流程
-        can_go = self.check_current_can_go('快捷手册-作战')
-        if can_go:
+        can_go_compendium = self.check_current_can_go('快捷手册-作战')
+        if can_go_compendium:
             return self.round_success('可前往快捷手册')
+
+        # 4. 兜底识别无 id_mark 的中间界面：调查战略选择页、局内战斗中或局内事件对话
+        strategy_ocr = self.ctx.ocr_service.get_ocr_result_list(
+            image=self.last_screenshot,
+            rect=Rect(140, 15, 580, 95),
+            crop_first=True,
+        )
+        if any('调查战略' in (item.data or '') for item in strategy_ocr):
+            log.info('识别到 [调查战略选择] 画面，直接接续选择调查战略')
+            return self.round_success('调查战略选择')
+
+        if (
+            self.round_by_find_area(self.last_screenshot, '迷失之地-大世界', '战斗-菜单').is_success
+            and (
+                self.round_by_find_area(self.last_screenshot, '战斗画面', '按键-普通攻击').is_success
+                or self.round_by_find_area(self.last_screenshot, '迷失之地-大世界', '区域-右侧对话图标').is_success
+            )
+        ):
+            log.info('识别到迷失之地局内战斗或对话画面，直接接续层间挑战')
+            return self.round_success('迷失之地-大世界')
 
         return self.round_success('未识别初始画面', wait=1)
 
@@ -143,9 +221,10 @@ class LostVoidApp(ZApplication):
         screen_name_list = ['迷失之地-入口-周期', '迷失之地-入口-常规']
         screen_name = self.check_and_update_current_screen(self.last_screenshot, screen_name_list=screen_name_list)
         if screen_name not in screen_name_list:
-            return self.round_wait(status='等待画面加载', wait=1)
+            return self.round_retry(status='等待画面加载', wait=1)
         return self.round_success(status=screen_name)
 
+    @node_from(from_name='识别初始画面', status='已在迷失之地入口')
     @node_from(from_name='前往迷失之地-入口')
     @node_from(from_name='通关后处理')
     @node_notify(when=NotifyTiming.CURRENT_DONE, send_image=False, detail=True)
@@ -199,6 +278,7 @@ class LostVoidApp(ZApplication):
 
     # ========== 矩阵行动入口流程节点 ==========
 
+    @node_from(from_name='识别初始画面', status='矩阵行动-副本画面')
     @node_from(from_name='识别悬赏委托完成进度', status=STATUS_AGAIN_MATRIX)
     @operation_node(name='矩阵行动-前往入口')
     def matrix_goto_entry(self) -> OperationRoundResult:
@@ -212,6 +292,7 @@ class LostVoidApp(ZApplication):
             screen_switch_debounce=3,
         )
 
+    @node_from(from_name='识别初始画面', status='矩阵行动-编队选择')
     @node_from(from_name='矩阵行动-前往入口')
     @operation_node(name='矩阵行动-点击预备编队')
     def matrix_click_preset_team(self) -> OperationRoundResult:
@@ -436,11 +517,13 @@ class LostVoidApp(ZApplication):
 
     # ========== 常规副本入口流程节点 ==========
 
+    @node_from(from_name='识别初始画面', status='切换副本画面')
     @node_from(from_name='识别悬赏委托完成进度', status=STATUS_AGAIN)
     @operation_node(name='前往副本画面')
     def goto_mission_screen(self) -> OperationRoundResult:
         return self.round_by_goto_screen(screen_name=f'迷失之地-{self.config.mission_name}')
 
+    @node_from(from_name='识别初始画面', status='当前副本画面')
     @node_from(from_name='前往副本画面')
     @operation_node(name='副本画面识别')
     def check_for_mission(self) -> OperationRoundResult:
@@ -475,6 +558,7 @@ class LostVoidApp(ZApplication):
         return self.round_by_click_area('迷失之地-战线肃清', '按钮-调查战略',
                                         success_wait=1, retry_wait=1)
 
+    @node_from(from_name='识别初始画面', status='调查战略选择')
     @node_from(from_name='打开调查战略列表')
     @operation_node(name='选择调查战略')
     def choose_strategy(self) -> OperationRoundResult:
@@ -668,6 +752,7 @@ class LostVoidApp(ZApplication):
                                                  until_find_all=[('通用-出战', '按钮-出战')],
                                                  success_wait=1, retry_wait=1)
 
+    @node_from(from_name='识别初始画面', status='出战编队')
     @node_from(from_name='下一步')
     @operation_node(name='检查预备编队')
     def check_predefined_team(self) -> OperationRoundResult:
