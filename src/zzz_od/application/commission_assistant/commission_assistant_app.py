@@ -23,6 +23,16 @@ from zzz_od.application.commission_assistant.commission_assistant_config import 
     DialogOptionEnum,
     StoryMode,
 )
+from zzz_od.application.commission_assistant.task_hosting.task_hosting_navigator import (
+    TaskHostingNavigator,
+)
+from zzz_od.application.commission_assistant.task_hosting.task_hosting_transport import (
+    TaskHostingTransport,
+)
+from zzz_od.application.commission_assistant.task_hosting.tracking_utils import (
+    detect_tracking_distance,
+    read_task_track_info,
+)
 from zzz_od.application.zzz_application import ZApplication
 from zzz_od.context.zzz_context import ZContext
 from zzz_od.hollow_zero.event import hollow_event_utils
@@ -66,8 +76,34 @@ class CommissionAssistantApp(ZApplication):
                                              self.config.dialog_click_interval)  # 选项的最小点击间隔(需要等待点击动画结束)
         self.dialog_clicked: bool = False  # 有些对话框内容为'......', ocr不识别, 故引进这个参数, 使得结束对话框点击之后的3次识别不到任何内容时也点击屏幕
 
+        # 任务托管模式运行时状态
+        self._hosting_in_battle: bool = False
+        self._hosting_empty_track_rounds: int = 0
+        self._hosting_last_track_summary: str = ''
+        self._hosting_transport_attempts: int = 0
+        self._hosting_need_transport: bool = False
+        self._hosting_prefer_inter_knot: bool = False
+        self._hosting_pending_area: str | None = None
+        self._hosting_pending_tp: str | None = None
+        self._hosting_allow_battle_zone_move: bool = False
+        self._hosting_battle_not_in_frames: int = 0
+
     def handle_init(self):
         self._listen_btn()
+        self._reset_task_hosting_state()
+
+    def _reset_task_hosting_state(self) -> None:
+        """每次启动时重置任务托管运行时状态，支持重复执行。"""
+        self._hosting_in_battle = False
+        self._hosting_empty_track_rounds = 0
+        self._hosting_last_track_summary = ''
+        self._hosting_transport_attempts = 0
+        self._hosting_need_transport = False
+        self._hosting_prefer_inter_knot = False
+        self._hosting_pending_area = None
+        self._hosting_pending_tp = None
+        self._hosting_allow_battle_zone_move = False
+        self._hosting_battle_not_in_frames = 0
 
     def _unlisten_btn(self) -> None:
         self.ctx.unlisten_event(ContextKeyboardEventEnum.PRESS.value, self._on_key_press)
@@ -107,6 +143,9 @@ class CommissionAssistantApp(ZApplication):
         if self.run_mode in [1, 2]:
             self._load_auto_op()
             return self.round_success('自动战斗模式')
+
+        if self.config.task_hosting_mode:
+            return self.round_success('任务托管分派', wait=0.0)
 
         result = self.round_by_find_and_click_area(self.screenshot(), '委托助手', '对话框确认', pre_delay=0)
         if result.is_success:
@@ -345,6 +384,7 @@ class CommissionAssistantApp(ZApplication):
         return self.round_wait(bottom_text, wait=0.3)
 
     @node_from(from_name='委托助手', status='自动战斗模式')
+    @node_from(from_name='任务托管分派', status='自动战斗模式')
     @operation_node(name='自动战斗模式')
     def auto_mode(self) -> OperationRoundResult:
         if self.run_mode == 0:
@@ -406,6 +446,7 @@ class CommissionAssistantApp(ZApplication):
         return False
 
     @node_from(from_name='委托助手', status='检测剧情模式')
+    @node_from(from_name='任务托管分派', status='检测剧情模式')
     @operation_node(name='剧情模式', node_max_retry_times=5)
     def story_mode(self) -> OperationRoundResult:
         """
@@ -473,6 +514,22 @@ class CommissionAssistantApp(ZApplication):
                 return self.round_wait('等待跳过键和确认框', wait=0.1)
 
         # region 容易和剧情模式穿插的界面, 放在剧情模式之后检测
+        # 任务托管模式下，若剧情已结束并回到大世界/交互/战斗画面，立即退出剧情模式回托管调度
+        if self.config.task_hosting_mode:
+            if self.round_by_find_area(self.last_screenshot, '战斗画面', '按键-交互').is_success:
+                return self.round_success('返回托管分派', wait=0.1)
+            world_screen = self.check_and_update_current_screen(
+                self.last_screenshot,
+                screen_name_list=['大世界-普通', '大世界-勘域'],
+            )
+            if world_screen is not None:
+                return self.round_success('返回托管分派', wait=0.2)
+            if (
+                self.ctx.auto_battle_context.is_normal_attack_btn_available(self.last_screenshot)
+                or self.round_by_find_area(self.last_screenshot, '委托助手', '战斗-菜单').is_success
+            ):
+                return self.round_success('返回托管分派', wait=0.1)
+
         # 排除二级菜单
         result = self.round_by_find_area(self.last_screenshot, '委托助手', '左上角返回')
         if result.is_success:
@@ -607,21 +664,252 @@ class CommissionAssistantApp(ZApplication):
 
         return self.round_retry('未识别到指令', wait=0.1)
 
+    # region 任务托管模式核心事件循环
+
+    @node_from(from_name='委托助手', status='任务托管分派')
+    @node_from(from_name='剧情模式', status='返回托管分派')
+    @node_from(from_name='任务托管-自动传送', status='继续托管')
+    @node_from(from_name='任务托管-自动传送', success=False)
+    @node_from(from_name='任务托管-追踪寻路', status='继续托管')
+    @node_from(from_name='任务托管-追踪寻路', success=False)
+    @node_from(from_name='任务托管-自动战斗')
+    @node_from(from_name='任务托管-自动战斗', success=False)
+    @operation_node(name='任务托管分派')
+    def task_hosting_dispatch(self) -> OperationRoundResult:
+        """任务托管主调度节点：感知当前游戏态并分发至传送、寻路、交互、对话或自动战斗。"""
+        if self._need_pause_in_background():
+            return self.round_wait('等待游戏切换至前台', wait=1.0)
+
+        if self.run_mode in [1, 2]:
+            self._load_auto_op()
+            return self.round_success('自动战斗模式', wait=0.0)
+
+        # 1. 通用弹窗与副本/战斗结算按钮优先处理
+        for screen_name, area_name, wait_sec in (
+            ('委托助手', '对话框确认', 0.2),
+            ('大世界', '对话框确认', 0.3),
+            ('战斗画面', '战斗结果-完成', 1.0),
+            ('战斗画面', '战斗结果-退出', 1.0),
+            ('零号空洞-事件', '通关-完成', 1.0),
+            ('画面-通用', '完成', 0.8),
+        ):
+            res = self.round_by_find_and_click_area(
+                self.last_screenshot,
+                screen_name,
+                area_name,
+                pre_delay=0.0,
+                success_wait=wait_sec,
+                retry_wait=0.0,
+            )
+            if res.is_success:
+                return self.round_wait(status=f'托管点击 {area_name}', wait=wait_sec)
+
+        # 2. 出现交互按钮直接触发交互（触发 NPC 对话、调查点、进门等）
+        if self.round_by_find_area(self.last_screenshot, '战斗画面', '按键-交互').is_success:
+            self.ctx.controller.interact(press=True, press_time=0.2)
+            return self.round_wait(status='托管触发交互', wait=0.8)
+
+        # 3. 处于空洞走格子/空洞事件中，复用既有空洞事件处理逻辑
+        hollow_res = hollow_event_utils.check_in_hollow(self.ctx, self.last_screenshot)
+        if hollow_res is not None:
+            result = self._handle_hollow(self.last_screenshot_time)
+            return self.round_wait(result.status, wait=0.5)
+
+        # 4. 大世界探索态：读取任务追踪栏，判定完成 / 自动传送 / 同图寻路
+        world_screen = self.check_and_update_current_screen(
+            self.last_screenshot,
+            screen_name_list=['大世界-普通', '大世界-勘域'],
+        )
+        if world_screen is not None:
+            track_info = read_task_track_info(self.ctx, self.last_screenshot)
+            if track_info.is_empty:
+                self._hosting_empty_track_rounds += 1
+                # 连续 3 轮确认无任务追踪，过滤阶段切换瞬间的短暂空窗，确认后结束托管
+                if self._hosting_empty_track_rounds >= 3:
+                    log.info('任务托管检测到任务追踪栏已清空，判定当前任务已完成')
+                    return self.round_success('任务托管完成', wait=0.2)
+                return self.round_wait(
+                    status=f'确认任务是否完成 ({self._hosting_empty_track_rounds}/3)',
+                    wait=1.0,
+                )
+
+            self._hosting_empty_track_rounds = 0
+            # 任务目标文案变更说明任务已推进到新阶段，重置传送重试状态
+            if track_info.summary and track_info.summary != self._hosting_last_track_summary:
+                self._hosting_last_track_summary = track_info.summary
+                self._hosting_transport_attempts = 0
+                self._hosting_need_transport = False
+                self._hosting_prefer_inter_knot = False
+
+            # 若任务目标明确指向某区域/传送点且本阶段尚未尝试传送，优先自动传送
+            if (
+                track_info.has_transport_target
+                and self._hosting_transport_attempts == 0
+            ):
+                self._hosting_pending_area = track_info.matched_area_name
+                self._hosting_pending_tp = track_info.matched_tp_name
+                self._hosting_prefer_inter_knot = False
+                return self.round_success('执行自动传送', wait=0.0)
+
+            # 若上一轮寻路找不到目标或连续卡住，触发绳网原生导航传送（同一阶段最多尝试 2 次）
+            if self._hosting_need_transport and self._hosting_transport_attempts < 2:
+                self._hosting_need_transport = False
+                self._hosting_pending_area = track_info.matched_area_name
+                self._hosting_pending_tp = track_info.matched_tp_name
+                return self.round_success('执行自动传送', wait=0.0)
+
+            self._hosting_allow_battle_zone_move = False
+            return self.round_success('执行追踪寻路', wait=0.0)
+
+        # 5. 战斗或副本自由探索态：有远距追踪标时先寻路，否则进入自动战斗
+        in_battle_hud = (
+            self.ctx.auto_battle_context.is_normal_attack_btn_available(self.last_screenshot)
+            or self.round_by_find_area(self.last_screenshot, '委托助手', '战斗-菜单').is_success
+        )
+        if in_battle_hud:
+            dist_target = detect_tracking_distance(self.ctx, self.last_screenshot)
+            if dist_target is not None and dist_target.distance >= 8.0:
+                self._hosting_allow_battle_zone_move = True
+                return self.round_success('执行追踪寻路', wait=0.0)
+            return self.round_success('执行自动战斗', wait=0.0)
+
+        # 6. 其余画面（剧情对话 / 选项 / 短信 / 黑屏过渡）交给剧情模式推进
+        return self.round_success('检测剧情模式', wait=0.0)
+
+    @node_from(from_name='任务托管分派', status='执行自动传送')
+    @operation_node(name='任务托管-自动传送', screenshot_before_round=False)
+    def task_hosting_transport(self) -> OperationRoundResult:
+        """执行自动传送：优先地图直传，失败或未知区域时走绳网 GO 按钮原生传送。"""
+        self._hosting_transport_attempts += 1
+        op = TaskHostingTransport(
+            self.ctx,
+            area_name=self._hosting_pending_area,
+            tp_name=self._hosting_pending_tp,
+            prefer_inter_knot=self._hosting_prefer_inter_knot,
+        )
+        result = op.execute()
+        self._hosting_pending_area = None
+        self._hosting_pending_tp = None
+        self._hosting_prefer_inter_knot = False
+
+        if result.success and result.status == TaskHostingTransport.STATUS_NO_TRACKING:
+            log.info('绳网界面确认当前无追踪任务，结束任务托管')
+            return self.round_success('任务托管完成', wait=0.2)
+
+        return self.round_success('继续托管', wait=0.5)
+
+    @node_from(from_name='任务托管分派', status='执行追踪寻路')
+    @operation_node(name='任务托管-追踪寻路', screenshot_before_round=False)
+    def task_hosting_navigate(self) -> OperationRoundResult:
+        """根据追踪距离标移动至目标点位并触发交互，必要时切换战斗或重新传送。"""
+        op = TaskHostingNavigator(
+            self.ctx,
+            allow_battle_zone_move=self._hosting_allow_battle_zone_move,
+            max_stuck_times=self.config.task_hosting_max_stuck_times,
+        )
+        result = op.execute()
+
+        if result.status == TaskHostingNavigator.STATUS_ENTER_BATTLE:
+            return self.round_success('执行自动战斗', wait=0.0)
+
+        if result.status in (
+            TaskHostingNavigator.STATUS_TARGET_NOT_FOUND,
+            TaskHostingNavigator.STATUS_STUCK_LIMIT,
+        ):
+            self._hosting_need_transport = True
+            self._hosting_prefer_inter_knot = True
+
+        return self.round_success('继续托管', wait=0.2)
+
+    @node_from(from_name='任务托管分派', status='执行自动战斗')
+    @node_from(from_name='任务托管-追踪寻路', status='执行自动战斗')
+    @operation_node(name='任务托管-自动战斗', mute=True, timeout_seconds=600)
+    def task_hosting_battle(self) -> OperationRoundResult:
+        """任务托管下的全自动战斗循环：自动进战、清怪，检测结束/转剧情/切寻路时自动停战。"""
+        if self._need_pause_in_background():
+            if self._hosting_in_battle:
+                self._stop_hosting_battle()
+            return self.round_wait('等待游戏切换至前台', wait=1.0)
+
+        if not self._hosting_in_battle:
+            self._start_hosting_battle()
+
+        ctx = self.ctx.auto_battle_context
+
+        # 1. 检测到异步战斗结算结果或明确退出按钮 → 停战交回主分派点击结算
+        if ctx.last_check_end_result is not None:
+            end_status = ctx.last_check_end_result
+            self._stop_hosting_battle()
+            return self.round_success(status=end_status, wait=0.3)
+
+        for area_name in ('战斗结果-完成', '战斗结果-退出'):
+            if self.round_by_find_area(self.last_screenshot, '战斗画面', area_name).is_success:
+                self._stop_hosting_battle()
+                return self.round_success(status=area_name, wait=0.2)
+
+        # 2. 出现交互按钮（清怪后出现机关/NPC/传送门）→ 停战交回主分派交互
+        if self.round_by_find_area(self.last_screenshot, '战斗画面', '按键-交互').is_success:
+            self._stop_hosting_battle()
+            return self.round_success(status='发现交互目标', wait=0.1)
+
+        # 3. 推送当前帧给自动战斗感知引擎（开启普通战斗结束检测与距离检测）
+        in_battle = ctx.check_battle_state(
+            self.last_screenshot,
+            self.last_screenshot_time,
+            check_battle_end_normal_result=True,
+            check_distance=True,
+        )
+
+        # 4. 连续数帧离开战斗画面（切入剧情/对话/回到大世界）→ 停战交回主分派
+        if in_battle:
+            self._hosting_battle_not_in_frames = 0
+            # 副本清完一波怪后刷出远距离下一个房间的追踪标，自动停战切回寻路
+            if ctx.with_distance_times >= 3 and ctx.last_check_distance >= 12.0:
+                self._stop_hosting_battle()
+                return self.round_success(status='切换至下一追踪点', wait=0.2)
+        else:
+            self._hosting_battle_not_in_frames += 1
+            if self._hosting_battle_not_in_frames >= 5:
+                self._stop_hosting_battle()
+                return self.round_success(status='离开战斗画面', wait=0.2)
+
+        return self.round_wait(wait_round_time=self.ctx.battle_assistant_config.screenshot_interval)
+
+    def _start_hosting_battle(self) -> None:
+        self.ctx.auto_battle_context.init_auto_op(
+            sub_dir='auto_battle',
+            op_name=self.config.auto_battle,
+        )
+        self.ctx.auto_battle_context.start_auto_battle()
+        self._hosting_in_battle = True
+        self._hosting_battle_not_in_frames = 0
+
+    def _stop_hosting_battle(self) -> None:
+        self.ctx.auto_battle_context.stop_auto_battle()
+        self._hosting_in_battle = False
+        self._hosting_battle_not_in_frames = 0
+
+    # endregion
+
     def handle_pause(self):
         ZApplication.handle_pause(self)
         self._unlisten_btn()
-        if self.run_mode != 0:
+        self.ctx.controller.stop_moving_forward()
+        if self.run_mode != 0 or self._hosting_in_battle:
             self.ctx.auto_battle_context.stop_auto_battle()
 
     def handle_resume(self) -> None:
         ZApplication.handle_resume(self)
         self._listen_btn()
-        if self.run_mode != 0:
+        if self.run_mode != 0 or self._hosting_in_battle:
             self.ctx.auto_battle_context.resume_auto_battle()
 
     def after_operation_done(self, result: OperationResult):
         ZApplication.after_operation_done(self, result)
         self._unlisten_btn()
+        self.ctx.controller.stop_moving_forward()
+        if self._hosting_in_battle:
+            self._stop_hosting_battle()
 
 
 def __debug():
