@@ -11,6 +11,7 @@ from one_dragon.utils.log_utils import log
 from zzz_od.application.commission_assistant.task_hosting.tracking_utils import (
     TrackingDistanceTarget,
     detect_tracking_distance,
+    is_interact_btn_active,
     read_task_track_info,
 )
 from zzz_od.context.zzz_context import ZContext
@@ -88,9 +89,8 @@ class TaskHostingNavigator(ZOperation):
 
     @operation_node(name='追踪寻路', is_start_node=True)
     def navigate_step(self) -> OperationRoundResult:
-        # 1. 优先响应交互按键（到达 NPC、门、机关或调查点）
-        interact_res = self.round_by_find_area(self.last_screenshot, '战斗画面', '按键-交互')
-        if interact_res.is_success:
+        # 1. 优先响应“点亮态”交互按键（排除大世界常驻灰色交互图标）
+        if is_interact_btn_active(self.ctx, self.last_screenshot):
             self._stop_all_movement()
             self.ctx.controller.interact(press=True, press_time=0.2)
             return self.round_success(status=self.STATUS_INTERACTED, wait=0.8)
