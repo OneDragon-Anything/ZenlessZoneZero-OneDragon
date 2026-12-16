@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import heapq
 import math
 import re
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import cv2
@@ -13,7 +15,7 @@ from one_dragon.base.geometry.point import Point
 from one_dragon.base.geometry.rectangle import Rect
 from one_dragon.base.screen import screen_utils
 from one_dragon.base.screen.screen_utils import FindAreaResultEnum
-from one_dragon.utils import cv2_utils
+from one_dragon.utils import cv2_utils, str_utils
 from one_dragon.utils.i18_utils import gt
 from one_dragon.utils.log_utils import log
 
@@ -24,12 +26,29 @@ if TYPE_CHECKING:
 # 匹配任务追踪距离标签（如 "35m"、"12.5m"、"8 m"、"105M"）
 _DISTANCE_PATTERN = re.compile(r'(?<!\d)(\d+(?:\.\d+)?)\s*[mM]\b')
 
-# 视野内追踪距离标扩展搜索区（1920x1080）：比 battle.yml 更宽以兼顾偏侧追踪标，同时排除左上角任务追踪栏
+# 左下角「L 相机」上方的黄色「发现目标」拍照提示胶囊区域（1920x1080 实测位于 [36, 916, 117, 941]）
+_PHOTO_TARGET_BADGE_RECT = Rect(15, 898, 185, 958)
+
+# 任务完成横幅检测区域（1920x1080 屏幕中上方弹出「委托完成」「任务完成」「委托达成」）
+_TASK_COMPLETE_BANNER_RECT = Rect(560, 120, 1360, 460)
+_TASK_COMPLETE_KEYWORDS: tuple[str, ...] = ('委托完成', '任务完成', '委托达成')
+_EMPTY_TRACK_KEYWORDS: tuple[str, ...] = ('按自己的步调', '步调度过这一天', '度过这一天')
+# 任务追踪文案中的拍照关键词
+_PHOTO_QUEST_KEYWORDS: tuple[str, ...] = ('拍下', '拍照', '拍摄', '合影', '留念', '照片', '相机')
 _TRACKING_SEARCH_RECT = Rect(200, 115, 1740, 860)
 _TASK_PANEL_EXCLUDE_RECT = Rect(0, 0, 365, 315)
 
 # YOLO 初始化失败标记（避免每帧重复尝试加载缺失模型）
 _yolo_init_failed: bool = False
+
+
+# 匹配任务追踪栏中的「等待/切换时间段」提示（如“还不到时候，等到上午吧”“等到次日下午”“休息至夜晚”）
+_TIME_WAIT_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r'(?:等到|等待至|等待|休息至|休息到|切换至|切换到|调整至|调整到|直到)\s*(?:次日|明天|第二天|明日)?\s*(上午|下午|夜晚|凌晨)'),
+    re.compile(r'(?:次日|明天|第二天|明日)\s*(上午|下午|夜晚|凌晨)'),
+    re.compile(r'还不到时候.*?(上午|下午|夜晚|凌晨)'),
+)
+_NEXT_DAY_WAIT_PATTERN = re.compile(r'(?:等到|等待|休息至|休息到)\s*(?:次日|明天|第二天|明日)')
 
 
 @dataclass
@@ -41,23 +60,39 @@ class TaskTrackInfo:
     summary: str = ''
     matched_area_name: str | None = None
     matched_tp_name: str | None = None
+    target_time_period: str | None = None
 
     @property
     def has_transport_target(self) -> bool:
         return self.matched_area_name is not None and self.matched_tp_name is not None
 
+    @property
+    def needs_time_change(self) -> bool:
+        return self.target_time_period is not None
+
+    @property
+    def needs_hdd(self) -> bool:
+        upper = self.summary.upper()
+        return 'HDD' in upper or '空洞深潜' in self.summary
+
+    @property
+    def needs_photo(self) -> bool:
+        return any(kw in self.summary for kw in _PHOTO_QUEST_KEYWORDS)
+
 
 @dataclass
 class MiniMapGuidance:
-    """右上角小地图识别到的 360° 任务引导方向（支持虚线导航路径与星标）。"""
+    """右上角小地图识别到的 360° 任务轨迹引导方向（支持虚线轨迹链与星标）。"""
 
     view_angle: float
     target_angle: float
     angle_diff_ccw: float  # 逆时针为正（正=目标在左侧需左转，负=目标在右侧需右转）
-    star_offset: Point  # 任务星标相对小地图中心的像素偏移，用于判近距与视觉位移卡死
+    star_offset: Point  # 任务星标相对小地图中心的像素偏移，用于判近距
     star_distance_px: float
     color_name: str
     has_path_dots: bool
+    path_dot_count: int = 0
+    road_gray: MatLike | None = None  # 屏蔽掉动态光点/箭头后的小地图灰阶地形切片，用于高可靠卡死检测
 
 
 @dataclass
@@ -156,15 +191,51 @@ def extract_transport_target(
     return None, None
 
 
+def _is_quest_bar_bg_noise(text: str) -> bool:
+    """过滤大世界背景招牌/按键图标渗入任务追踪栏区域的噪声文本（如咖啡店背景的 ONE / OECAF / LAGS 或单字母 J/V）。"""
+    clean = ''.join(text.split())
+    if not clean:
+        return True
+    # 包含中文或合法数字距离的文本保留；纯 ASCII 字母/符号（非 HDD）通常是背景招牌或按键提示
+    if clean.isascii():
+        return 'HDD' not in clean.upper()
+    return False
+
+
+def is_same_task_summary(prev_summary: str, new_summary: str) -> bool:
+    """判断两次读取到的任务追踪文案是否属于同一任务阶段（容忍末尾截断或背景 OCR 噪声）。"""
+    a = ''.join(prev_summary.split())
+    b = ''.join(new_summary.split())
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    return str_utils.find_by_lcs(a, b, percent=0.75) and str_utils.find_by_lcs(b, a, percent=0.75)
+def extract_target_time_period(raw_lines: list[str]) -> str | None:
+    """从任务追踪栏文案中提取需要切换的目标时间段（上午 / 下午 / 夜晚 / 凌晨）。"""
+    if not raw_lines:
+        return None
+    joined = ''.join(''.join(line.split()) for line in raw_lines)
+    if not joined:
+        return None
+
+    for pattern in _TIME_WAIT_PATTERNS:
+        match = pattern.search(joined)
+        if match is not None:
+            return match.group(1)
+
+    if _NEXT_DAY_WAIT_PATTERN.search(joined) is not None:
+        return '上午'
+
+    return None
+
+
 def read_task_track_info(ctx: ZContext, screen: MatLike) -> TaskTrackInfo:
     """读取大世界左上角任务追踪栏状态。
 
-    当命中 `大世界/任务追踪` 默认空文案（“按自己的步调度过这一天”）时，判定当前无追踪任务。
+    优先识别「等待时间段」提示（如“还不到时候，等到上午吧”），即使下方同时出现
+    默认空文案“按自己的步调度过这一天”，也不误判为任务完成。
     """
-    empty_res = screen_utils.find_area(ctx, screen, '大世界', '任务追踪')
-    if empty_res == FindAreaResultEnum.TRUE:
-        return TaskTrackInfo(is_empty=True)
-
     area = ctx.screen_loader.get_area('大世界', '任务追踪')
     if area is None:
         return TaskTrackInfo(is_empty=False)
@@ -175,8 +246,40 @@ def read_task_track_info(ctx: ZContext, screen: MatLike) -> TaskTrackInfo:
         crop_first=True,
     )
     sorted_results = sorted(ocr_result_list, key=lambda item: (item.rect.y1, item.rect.x1))
-    raw_lines = [item.data.strip() for item in sorted_results if item.data and item.data.strip()]
+    raw_lines = [
+        item.data.strip()
+        for item in sorted_results
+        if item.data and item.data.strip() and not _is_quest_bar_bg_noise(item.data)
+    ]
     summary = ' | '.join(raw_lines)
+
+    target_time_period = extract_target_time_period(raw_lines)
+    if target_time_period is not None:
+        return TaskTrackInfo(
+            is_empty=False,
+            raw_lines=raw_lines,
+            summary=summary,
+            target_time_period=target_time_period,
+        )
+
+    # 仅在没有时间段等待提示、且追踪栏完全空白或仅显示默认空文案（“按自己的步调度过这一天”）时判无追踪任务
+    if not raw_lines:
+        return TaskTrackInfo(is_empty=True, raw_lines=[], summary='')
+
+    joined_clean = ''.join(''.join(line.split()) for line in raw_lines)
+    non_default_lines = [
+        line for line in raw_lines
+        if (clean := ''.join(line.split()))
+        and not (len(clean) <= 1 and clean.isascii())
+        and not any(kw in clean for kw in _EMPTY_TRACK_KEYWORDS)
+    ]
+    if not non_default_lines or (
+        screen_utils.find_area(ctx, screen, '大世界', '任务追踪') == FindAreaResultEnum.TRUE
+        and any(kw in joined_clean for kw in _EMPTY_TRACK_KEYWORDS)
+        and len(raw_lines) <= 1
+    ):
+        return TaskTrackInfo(is_empty=True, raw_lines=raw_lines, summary=summary)
+
     matched_area, matched_tp = extract_transport_target(ctx, raw_lines)
 
     return TaskTrackInfo(
@@ -188,15 +291,269 @@ def read_task_track_info(ctx: ZContext, screen: MatLike) -> TaskTrackInfo:
     )
 
 
+def _estimate_hsv_cone_angle(mm_hsv: MatLike, radius: int) -> float | None:
+    """基于 HSV 扇形暖黄光晕估算视角朝向，作为 MiniMapWrapper.view_angle 的回退兜底。"""
+    yy, xx = np.ogrid[: 2 * radius, : 2 * radius]
+    dist = np.hypot(xx - radius, yy - radius)
+    cone_mask = (
+        (dist >= 18)
+        & (dist <= 48)
+        & (mm_hsv[:, :, 0] >= 16)
+        & (mm_hsv[:, :, 0] <= 45)
+        & (mm_hsv[:, :, 1] >= 35)
+        & (mm_hsv[:, :, 1] <= 170)
+        & (mm_hsv[:, :, 2] >= 70)
+    )
+    cy_c, cx_c = np.nonzero(cone_mask)
+    if len(cx_c) < 30:
+        return None
+    return float(math.degrees(math.atan2(-(float(cy_c.mean()) - radius), float(cx_c.mean()) - radius)))
+
+
+def _detect_tracked_quest_color(screen: MatLike) -> str | None:
+    """读取左上角任务追踪栏 `J ★` 星标颜色，锁死小地图导航色系，彻底免疫橙色 VR/咖啡店等无关图标干扰。"""
+    if screen is None or screen.ndim != 3:
+        return None
+    img_h, img_w = screen.shape[:2]
+    if img_w < 120 or img_h < 170:
+        return None
+    roi = screen[120:165, 70:115]
+    hsv = cv2.cvtColor(roi, cv2.COLOR_RGB2HSV)
+    hi = hsv[(hsv[:, :, 1] > 120) & (hsv[:, :, 2] > 120)]
+    if len(hi) < 40:
+        return None
+    h = hi[:, 0]
+    counts = {
+        'red': int(np.count_nonzero((h <= 10) | (h >= 165))),
+        'blue': int(np.count_nonzero((h >= 90) & (h <= 125))),
+        'gold': int(np.count_nonzero((h >= 15) & (h <= 36))),
+        'green': int(np.count_nonzero((h >= 45) & (h <= 85))),
+    }
+    best_color = max(counts, key=counts.__getitem__)
+    return best_color if counts[best_color] >= 40 else None
+
+
+def _trace_minimap_trajectory(
+    comps: list[tuple[int, float, float, float]],
+    extra_dot_comps: list[tuple[int, float, float, float]] | None = None,
+) -> tuple[float, float, int]:
+    """从任务星标出发沿导航虚线点建图跑 Dijkstra 最短路，定位玩家端真实起点并计算 Pure-Pursuit 前瞻方向。
+
+    设计亮点：
+    - 正常相邻虚线点间距为 10~16px；>18px 施加高额跳墙惩罚，彻底避免在 U 形房间/拐角处抄近道穿墙；
+    - 玩家附近多个连通点中取到星标「沿虚线测地距离最大」的点作为真实起点，天然忽略一墙之隔、
+      紧邻星标的终点侧虚线点，从而在卧室→走廊→客厅等 U 形绕墙路线中准确出门绕行。
+    """
+    star_comp = max(comps, key=lambda c: c[0])
+    sx, sy = star_comp[1], star_comp[2]
+    # 脉动星标（尤其是红星外环）有时会被拆成 2 块紧邻大连通域（距星标中心 <=19px 且面积 >=55），避免吞入隔墙轨迹点
+    star_cluster = [
+        c for c in comps if c is star_comp or (c[0] >= 55 and math.hypot(c[1] - sx, c[2] - sy) <= 19.0)
+    ]
+    star_ids = {id(c) for c in star_cluster}
+    # 过滤星标簇自身与紧邻星标中心 <13px 的光晕碎片，保留虚线轨迹点（并合并受暖黄视野光晕偏色影响的红点候选）
+    raw_dots = list(comps)
+    if extra_dot_comps:
+        for ec in extra_dot_comps:
+            if not any(math.hypot(ec[1] - c[1], ec[2] - c[2]) < 6.0 for c in raw_dots):
+                raw_dots.append(ec)
+    dot_candidates = [
+        c
+        for c in raw_dots
+        if id(c) not in star_ids
+        and 6 <= c[0] <= 65
+        and 14.0 <= c[3] <= 96.0
+        and math.hypot(c[1] - sx, c[2] - sy) >= 13.0
+    ]
+    if not dot_candidates:
+        return sx, sy, 0
+
+    nodes = [*star_cluster, *dot_candidates]
+    star_count = len(star_cluster)
+    n = len(nodes)
+
+    def _run_dijkstra(allow_star_bridge: bool) -> tuple[list[float], list[int]]:
+        dist = [1e9] * n
+        parent = [-1] * n
+        pq: list[tuple[float, int]] = []
+        for i in range(star_count):
+            dist[i] = 0.0
+            pq.append((0.0, i))
+        while pq:
+            d, u = heapq.heappop(pq)
+            if d > dist[u]:
+                continue
+            ux, uy = nodes[u][1], nodes[u][2]
+            direct_lim = 24.0 if u < star_count else 18.5
+            bridge_lim = (38.0 if allow_star_bridge else 24.0) if u < star_count else 30.0
+            for v in range(star_count, n):
+                if v == u:
+                    continue
+                step = math.hypot(nodes[v][1] - ux, nodes[v][2] - uy)
+                if step <= direct_lim:
+                    w = step
+                elif step <= bridge_lim:
+                    # 跨缺口桥接施加高额惩罚，确保单步穿墙跳远永远贵于完整的绕墙多点实链
+                    w = step * 10.0 + 400.0
+                else:
+                    continue
+                nd = d + w
+                if nd < dist[v]:
+                    dist[v] = nd
+                    parent[v] = u
+                    heapq.heappush(pq, (nd, v))
+        return dist, parent
+
+    def _get_path(idx: int, parent: list[int]) -> list[tuple[int, float, float, float]]:
+        p: list[tuple[int, float, float, float]] = []
+        cur = idx
+        while cur >= star_count and len(p) < 20:
+            p.append(nodes[cur])
+            cur = parent[cur]
+        return p
+
+    # Pass 1：禁止星标端穿墙桥接（防止 U 形房间里星标隔墙短接门口起点），若连通点过少再放宽到 Pass 2
+    dist, parent = _run_dijkstra(allow_star_bridge=False)
+    connected = [i for i in range(star_count, n) if dist[i] < 1e8 and nodes[i][3] <= 48.0]
+    if not connected or max(len(_get_path(i, parent)) for i in connected) < 2:
+        dist2, parent2 = _run_dijkstra(allow_star_bridge=True)
+        connected2 = [i for i in range(star_count, n) if dist2[i] < 1e8 and nodes[i][3] <= 48.0]
+        if not connected2:
+            connected2 = [i for i in range(star_count, n) if dist2[i] < 1e8 and nodes[i][3] <= 76.0]
+        if connected2 and (
+            not connected
+            or max(len(_get_path(i, parent2)) for i in connected2)
+            > max(len(_get_path(i, parent)) for i in connected)
+        ):
+            dist, parent, connected = dist2, parent2, connected2
+    if not connected:
+        connected = [i for i in range(star_count, n) if dist[i] < 1e8 and nodes[i][3] <= 76.0]
+    if not connected:
+        return sx, sy, 0
+
+    # 取玩家附近跳数最长、沿虚线到星标最远的点作为真实起点（天然排斥隔墙终点侧的近星标点）
+    start_idx = max(connected, key=lambda i: (len(_get_path(i, parent)), dist[i], -nodes[i][3]))
+    path = _get_path(start_idx, parent)
+
+    # 紧贴门口/拐角时不跳过第 0 点，避免视线切过门框/墙壁撞家具
+    lookahead_pts = path[:3]
+
+    # 检测 180° 折返发卡弯（如上下楼梯/双排平行走廊）：
+    # 若去程段与 3 步之后的回程段近似反向平行且横向间距 <34px，说明中间仅隔一道扶手/薄墙。
+    # 策略「走到最边上再拐弯下楼」：不跨过扶手平均远点，而是锁死第 0 点并向远离回程段（外墙侧）偏移 7px，
+    # 让角色先贴外墙彻底绕过楼梯扶手柱再笔直下楼。
+    if len(path) >= 5:
+        u_dx = path[1][1] - path[0][1]
+        u_dy = path[1][2] - path[0][2]
+        u_len = math.hypot(u_dx, u_dy)
+        if u_len > 1e-3:
+            ux, uy = u_dx / u_len, u_dy / u_len
+            # 垂直于去程方向的单位法向量
+            nx, ny = -uy, ux
+            return_side_sum = 0.0
+            return_hits = 0
+            for k in range(3, len(path) - 1):
+                v_dx = path[k + 1][1] - path[k][1]
+                v_dy = path[k + 1][2] - path[k][2]
+                v_len = math.hypot(v_dx, v_dy)
+                if v_len <= 1e-3:
+                    continue
+                cos_uv = (ux * v_dx + uy * v_dy) / v_len
+                if cos_uv < -0.5:
+                    # 计算回程点相对去程起点的横向偏移（带符号）
+                    lat = (path[k][1] - path[0][1]) * nx + (path[k][2] - path[0][2]) * ny
+                    if 5.0 <= abs(lat) <= 34.0:
+                        return_side_sum += lat
+                        return_hits += 1
+            if return_hits >= 1 and abs(return_side_sum) > 1e-3:
+                # 远离回程侧（扶手内侧）推向外墙边（+7px），走到最边上再下楼
+                out_sign = -1.0 if return_side_sum > 0 else 1.0
+                steer_dx = path[0][1] + nx * out_sign * 7.5
+                steer_dy = path[0][2] + ny * out_sign * 7.5
+                return steer_dx, steer_dy, len(path)
+
+    if len(lookahead_pts) >= 2:
+        a_first = math.degrees(math.atan2(-lookahead_pts[0][2], lookahead_pts[0][1]))
+        a_last = math.degrees(math.atan2(-lookahead_pts[-1][2], lookahead_pts[-1][1]))
+        bend_deg = abs((a_last - a_first + 180.0) % 360.0 - 180.0)
+    else:
+        bend_deg = 0.0
+
+    if bend_deg > 28.0:
+        weights = (0.55, 0.30, 0.15)[: len(lookahead_pts)]
+    else:
+        weights = (0.35, 0.45, 0.20)[: len(lookahead_pts)]
+    w_sum = sum(weights)
+    steer_dx = sum(pt[1] * w for pt, w in zip(lookahead_pts, weights, strict=True)) / w_sum
+    steer_dy = sum(pt[2] * w for pt, w in zip(lookahead_pts, weights, strict=True)) / w_sum
+    return steer_dx, steer_dy, len(path)
+
+
+_STAIRCASE_TPL_CACHE: dict[str, MatLike | None] = {}
+
+
+def _load_staircase_template(name: str) -> MatLike | None:
+    if name not in _STAIRCASE_TPL_CACHE:
+        tpl_path = (
+            Path(__file__).resolve().parents[5]
+            / 'assets'
+            / 'template'
+            / 'task_hosting'
+            / f'{name}.png'
+        )
+        if tpl_path.is_file():
+            _STAIRCASE_TPL_CACHE[name] = cv2.imread(str(tpl_path), cv2.IMREAD_GRAYSCALE)
+        else:
+            _STAIRCASE_TPL_CACHE[name] = None
+    return _STAIRCASE_TPL_CACHE[name]
+
+
+def detect_staircase_pattern(road_gray: MatLike | None) -> str | None:
+    """识别小地图静态地形是否匹配上下层折返楼梯（如录像店二楼→一楼楼梯间）图形。
+
+    匹配成功时返回 `'random_play_stairs_mid'`（已在楼梯中下段）或 `'random_play_stairs_top'`（在二楼楼梯口平台），
+    供寻路器直接按楼梯几何路径下楼，避免被上下楼层重叠的虚线点误导回头。
+    """
+    if road_gray is None or road_gray.shape != (64, 64):
+        return None
+    tpl_top = _load_staircase_template('random_play_stairs_top')
+    tpl_mid = _load_staircase_template('random_play_stairs_mid')
+    if tpl_top is None or tpl_mid is None:
+        return None
+    s_top = float(cv2.matchTemplate(road_gray, tpl_top, cv2.TM_CCOEFF_NORMED).max())
+    s_mid = float(cv2.matchTemplate(road_gray, tpl_mid, cv2.TM_CCOEFF_NORMED).max())
+    if s_mid >= 0.72:
+        return 'random_play_stairs_mid'
+    if s_top >= 0.60 and s_mid >= 0.52:
+        return 'random_play_stairs_top'
+    return None
+
+
+def _extract_minimap_road_gray(mm_rgb: MatLike, mm_hsv: MatLike, radius: int) -> MatLike:
+    """提取小地图环形地形灰阶图，抹除中心箭头、视野光晕及动态蓝/金/绿导航点，专用于真位移卡死判定。"""
+    gray = cv2.cvtColor(mm_rgb, cv2.COLOR_RGB2GRAY)
+    yy, xx = np.ogrid[: 2 * radius, : 2 * radius]
+    dist2 = (xx - radius) ** 2 + (yy - radius) ** 2
+    # 仅保留 r ∈ [26, 86] 的静态道路与建筑轮廓环带（避开中心箭头与外圈边框）
+    keep = (dist2 >= 26**2) & (dist2 <= 86**2)
+    # 屏蔽高饱和彩色动态元素（导航虚线点、脉动星标、闪烁提示等），只看静态灰白道路/墙壁纹理
+    keep &= mm_hsv[:, :, 1] < 85
+    out = np.zeros_like(gray)
+    out[keep] = gray[keep]
+    # 缩小至 64x64 提升比较稳定性与速度
+    return cv2.resize(out, (64, 64), interpolation=cv2.INTER_AREA)
+
+
 def detect_minimap_guidance(
     screen: MatLike,
     preferred_color: str | None = None,
 ) -> MiniMapGuidance | None:
-    """利用右上角小地图的视野扇形（MiniMapWrapper）与任务星标/虚线路径计算 360° 精确转向角。
+    """利用右上角小地图的视野扇形与游戏自带导航虚线轨迹计算 360° 平滑转向角。
 
-    优势：
-    - 目标在身后或被障碍物遮挡时同样可见，彻底避免 3D 屏幕边缘贴边图标导致的原地死转；
-    - 优先跟踪游戏自带的导航虚线点（绕开卡车/墙壁等障碍物），无虚线时直接指向任务星标。
+    核心设计：
+    - 仅在固定小地图中心 `(1643, 288)` 周边 ±25px 精确定位玩家箭头，彻底免疫城市场景中
+      咖啡店 / 录像店 / 拉面店等橙色店铺图标把中心拉偏的问题；
+    - 沿玩家出发的导航虚线逐点串链并计算 Pure-Pursuit 前瞻方向，顺着游戏自带路网丝滑过弯绕障。
     """
     if screen is None or screen.ndim != 3:
         return None
@@ -204,8 +561,8 @@ def detect_minimap_guidance(
     if img_w < 1780 or img_h < 450:
         return None
 
-    # 1. 在右上角小地图候选区域动态定位亮橙黄色玩家箭头中心，兼容不同场景的细微位置偏移
-    search_x1, search_y1, search_x2, search_y2 = 1520, 175, 1765, 420
+    # 1. 仅在小地图固定中心 (1643, 288) 周边 ±25px 精确定位橙黄玩家箭头，避免被周围橙色店铺图标拉偏
+    search_x1, search_y1, search_x2, search_y2 = 1618, 263, 1668, 313
     sub = screen[search_y1:search_y2, search_x1:search_x2]
     sub_hsv = cv2.cvtColor(sub, cv2.COLOR_RGB2HSV)
     arrow_mask = cv2.inRange(sub_hsv, (12, 180, 200), (30, 255, 255))
@@ -220,34 +577,76 @@ def detect_minimap_guidance(
         return None
 
     mm_rgb = screen[cy - radius : cy + radius, cx - radius : cx + radius]
-    from zzz_od.application.world_patrol.mini_map_wrapper import MiniMapWrapper
+    mm_hsv = cv2.cvtColor(mm_rgb, cv2.COLOR_RGB2HSV)
+    # 优先使用暖黄视野扇形 HSV 质心角（严格限定 H∈[16,45], S∈[35,170]，免疫红星脉动/红墙导致的 MiniMapWrapper ±80° 跳变）
+    view_angle = _estimate_hsv_cone_angle(mm_hsv, radius)
+    if view_angle is None:
+        from zzz_od.application.world_patrol.mini_map_wrapper import MiniMapWrapper
 
-    mm = MiniMapWrapper(mm_rgb)
-    view_angle = mm.view_angle
+        mm = MiniMapWrapper(mm_rgb)
+        view_angle = mm.view_angle
     if view_angle is None:
         return None
 
-    # 2. 在小地图有效圆环内检测蓝/金/绿三类任务引导色（金色额外扩大内径至 32px，彻底避开中心黄色玩家箭头与视野光晕）
-    hsv = mm.hsv
+    # 2. 优先沿用本次寻路已锁定的任务色系（防止半透明左上角图标受背景黄灯影响单帧误切为 gold）；
+    #    未锁定时读取左上角任务追踪栏 `J ★` 星标色系（主线红/支线蓝/特殊金/信赖绿），彻底免疫无关店铺/VR 图标干扰
+    tl_quest_color = _detect_tracked_quest_color(screen)
+    if preferred_color is not None:
+        allowed_colors: tuple[str, ...] = (preferred_color,)
+    elif tl_quest_color is not None:
+        allowed_colors = (tl_quest_color,)
+    else:
+        allowed_colors = ('red', 'blue', 'gold', 'green')
+
+    hsv = mm_hsv
     yy, xx = np.ogrid[: 2 * radius, : 2 * radius]
     dist2 = (xx - radius) ** 2 + (yy - radius) ** 2
-    outer_ok = dist2 <= (radius - 6) ** 2
+    outer_ok = dist2 <= (radius - 9) ** 2
 
-    color_specs = (
-        ('blue', (92, 130, 145), (122, 255, 255), 22),
-        ('gold', (16, 155, 190), (35, 255, 255), 32),
-        ('green', (48, 130, 150), (84, 255, 255), 22),
-    )
+    families: list[tuple[str, int, int, list[tuple[int, float, float, float]], list[tuple[int, float, float, float]]]] = []
+    for color_name in allowed_colors:
+        extra_dot_comps: list[tuple[int, float, float, float]] = []
+        if color_name == 'red':
+            # 纯正高饱和高亮主线红（H<=5 或 H>=172, S>=215, V>=215），彻底滤除半透明底下的红墙/红书脊/暗红室内装饰(V<=210)与橙色VR图标
+            ring = (dist2 >= 14**2) & outer_ok
+            mask = (
+                ((hsv[:, :, 0] <= 5) | (hsv[:, :, 0] >= 172))
+                & (hsv[:, :, 1] >= 215)
+                & (hsv[:, :, 2] >= 215)
+                & ring
+            ).astype(np.uint8) * 255
+            # 玩家面朝红点方向时，暖黄视野光晕会把 r<=56 内的红点偏色至 H∈[6,16]、S/V 略降，仅作轨迹点候选不作星标
+            cone_mask = (
+                (hsv[:, :, 0] <= 16)
+                & (hsv[:, :, 1] >= 165)
+                & (hsv[:, :, 2] >= 175)
+                & (dist2 >= 14**2)
+                & (dist2 <= 56**2)
+            ).astype(np.uint8) * 255
+            cn, _, cstats, ccents = cv2.connectedComponentsWithStats(cone_mask)
+            for idx in range(1, cn):
+                area = int(cstats[idx, cv2.CC_STAT_AREA])
+                if 6 <= area <= 55:
+                    dx = float(ccents[idx][0]) - radius
+                    dy = float(ccents[idx][1]) - radius
+                    extra_dot_comps.append((area, dx, dy, math.hypot(dx, dy)))
+        elif color_name == 'blue':
+            ring = ((dist2 >= 14**2) & outer_ok).astype(np.uint8) * 255
+            mask = cv2.inRange(hsv, (92, 130, 145), (122, 255, 255)) & ring
+        elif color_name == 'gold':
+            ring = ((dist2 >= 32**2) & outer_ok).astype(np.uint8) * 255
+            mask = cv2.inRange(hsv, (16, 155, 190), (35, 255, 255)) & ring
+        elif color_name == 'green':
+            ring = ((dist2 >= 14**2) & outer_ok).astype(np.uint8) * 255
+            mask = cv2.inRange(hsv, (48, 130, 150), (84, 255, 255)) & ring
+        else:
+            continue
 
-    families: list[tuple[str, int, int, list[tuple[int, float, float, float]]]] = []
-    for color_name, lo, hi, min_r in color_specs:
-        ring = ((dist2 >= min_r**2) & outer_ok).astype(np.uint8) * 255
-        mask = cv2.inRange(hsv, lo, hi) & ring
         num_labels, _, stats, centroids = cv2.connectedComponentsWithStats(mask)
         comps = []
         for idx in range(1, num_labels):
             area = int(stats[idx, cv2.CC_STAT_AREA])
-            if area < 10:
+            if area < 6:
                 continue
             dx = float(centroids[idx][0]) - radius
             dy = float(centroids[idx][1]) - radius
@@ -257,10 +656,10 @@ def detect_minimap_guidance(
             continue
         max_area = max(c[0] for c in comps)
         total_area = sum(c[0] for c in comps)
-        # 至少存在较明显星标 (>=45px) 或成串虚线导航点 (>=2 个且总面积 >=35px)
-        if max_area < 45 and (len(comps) < 2 or total_area < 35):
+        # 至少存在较明显星标 (>=45px) 或成串虚线导航点 (>=2 个且总面积 >=30px)
+        if max_area < 45 and (len(comps) < 2 or total_area < 30):
             continue
-        families.append((color_name, max_area, total_area, comps))
+        families.append((color_name, max_area, total_area, comps, extra_dot_comps))
 
     if not families:
         return None
@@ -275,23 +674,19 @@ def detect_minimap_guidance(
     if chosen is None:
         chosen = max(families, key=lambda fam: (fam[1] >= 45, fam[2]))
 
-    color_name, _, _, comps = chosen
+    color_name, _, _, comps, extra_dot_comps = chosen
     star_comp = max(comps, key=lambda c: c[0])
     _, star_dx, star_dy, star_r = star_comp
 
-    # 优先跟踪中近距离的导航虚线点（r ∈ [24, 78]，面积 10~55），沿游戏自带路网绕障前行
-    path_dots = [c for c in comps if 10 <= c[0] <= 55 and 24.0 <= c[3] <= 78.0]
-    if path_dots:
-        steer_comp = min(path_dots, key=lambda c: abs(c[3] - 48.0))
-        steer_dx, steer_dy = steer_comp[1], steer_comp[2]
-        has_path_dots = True
-    else:
-        steer_dx, steer_dy = star_dx, star_dy
-        has_path_dots = False
+    # 沿游戏自带虚线轨迹串链并计算 Pure-Pursuit 平滑前瞻方向
+    steer_dx, steer_dy, chained_count = _trace_minimap_trajectory(comps, extra_dot_comps=extra_dot_comps)
+    has_path_dots = chained_count > 0
 
     # 与 MiniMapWrapper.view_angle 保持同一坐标系：正右=0°，逆时针为正
     target_angle = math.degrees(math.atan2(-steer_dy, steer_dx))
     angle_diff_ccw = (target_angle - view_angle + 180.0) % 360.0 - 180.0
+
+    road_gray = _extract_minimap_road_gray(mm_rgb, hsv, radius)
 
     return MiniMapGuidance(
         view_angle=float(view_angle),
@@ -301,6 +696,8 @@ def detect_minimap_guidance(
         star_distance_px=float(star_r),
         color_name=color_name,
         has_path_dots=has_path_dots,
+        path_dot_count=chained_count,
+        road_gray=road_gray,
     )
 
 
@@ -546,6 +943,85 @@ def detect_tracking_target(
 _INTERACT_ACTIVE_P90_THRESHOLD: float = 180.0
 _INTERACT_ACTIVE_BRIGHT_PIXEL: float = 185.0
 _INTERACT_ACTIVE_BRIGHT_RATIO: float = 0.05
+
+
+def is_task_complete_banner(ctx: ZContext, screen: MatLike) -> bool:
+    """检测画面中上方是否弹出「委托完成 / 任务完成 / 委托达成」横幅。"""
+    if screen is None or screen.ndim != 3:
+        return False
+    ocr_list = ctx.ocr_service.get_ocr_result_list(
+        image=screen,
+        rect=_TASK_COMPLETE_BANNER_RECT,
+        crop_first=True,
+    )
+    for item in ocr_list:
+        text = ''.join((item.data or '').split())
+        if any(kw in text for kw in _TASK_COMPLETE_KEYWORDS):
+            return True
+    return False
+
+
+def is_photo_target_detected(ctx: ZContext, screen: MatLike) -> bool:
+    """判断左下角「L 相机」上方是否出现黄色「发现目标」拍照提示胶囊。"""
+    if screen is None or screen.ndim != 3:
+        return False
+
+    # 快速颜色预筛：黄色胶囊（HSV H∈[16, 38], S>=120, V>=170）像素不足时直接跳过 OCR，避免高频寻路开销
+    img_h, img_w = screen.shape[:2]
+    x1 = max(0, _PHOTO_TARGET_BADGE_RECT.x1)
+    y1 = max(0, _PHOTO_TARGET_BADGE_RECT.y1)
+    x2 = min(img_w, _PHOTO_TARGET_BADGE_RECT.x2)
+    y2 = min(img_h, _PHOTO_TARGET_BADGE_RECT.y2)
+    if x2 - x1 < 20 or y2 - y1 < 12:
+        return False
+
+    patch = screen[y1:y2, x1:x2]
+    hsv = cv2.cvtColor(patch, cv2.COLOR_RGB2HSV)
+    yellow_mask = cv2.inRange(hsv, (16, 120, 170), (38, 255, 255))
+    if int(np.count_nonzero(yellow_mask)) < 200:
+        return False
+
+    ocr_list = ctx.ocr_service.get_ocr_result_list(
+        image=screen,
+        rect=_PHOTO_TARGET_BADGE_RECT,
+        crop_first=True,
+    )
+    for item in ocr_list:
+        text = (item.data or '').strip()
+        if '发现目标' in text or ('发现' in text and '目标' in text):
+            return True
+    return False
+
+
+_HDD_TERMINAL_PROMPT_RECT: Rect = Rect(680, 180, 1240, 420)
+
+
+def is_hdd_terminal_prompt(ctx: ZContext, screen: MatLike) -> bool:
+    """判断角色正前方交互提示是否为「空洞深潜系统 / H.D.D.」终端，防止非 HDD 任务经过录像店电脑桌时误按交互键。"""
+    if screen is None or screen.ndim != 3:
+        return False
+    ocr_list = ctx.ocr_service.get_ocr_result_list(
+        image=screen,
+        rect=_HDD_TERMINAL_PROMPT_RECT,
+        crop_first=True,
+    )
+    for item in ocr_list:
+        text = (item.data or '').strip().upper()
+        if any(kw in text for kw in ('空洞深潜', '深潜系统', 'H.D.D', 'HDD')):
+            return True
+    return False
+
+
+def is_closed_door_prompt(ctx: ZContext, screen: MatLike) -> bool:
+    """判断是否正对录像店二楼楼梯口旁的「紧闭的房门」(201)，用于识别偏离楼梯扶手内侧并主动靠外墙绕行下楼。"""
+    if screen is None or screen.ndim != 3:
+        return False
+    ocr_list = ctx.ocr_service.get_ocr_result_list(
+        image=screen,
+        rect=Rect(580, 220, 1240, 560),
+        crop_first=True,
+    )
+    return any('紧闭' in (item.data or '') or '房门' in (item.data or '') for item in ocr_list)
 
 
 def is_interact_btn_active(ctx: ZContext, screen: MatLike) -> bool:

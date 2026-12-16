@@ -4,6 +4,10 @@ import math
 import time
 from typing import ClassVar
 
+import cv2
+import numpy as np
+from cv2.typing import MatLike
+
 from one_dragon.base.geometry.point import Point
 from one_dragon.base.operation.operation_base import OperationResult
 from one_dragon.base.operation.operation_node import operation_node
@@ -14,8 +18,12 @@ from zzz_od.application.commission_assistant.task_hosting.tracking_utils import 
     MiniMapGuidance,
     TrackingDistanceTarget,
     detect_minimap_guidance,
+    detect_staircase_pattern,
     detect_tracking_target,
+    is_closed_door_prompt,
+    is_hdd_terminal_prompt,
     is_interact_btn_active,
+    is_photo_target_detected,
     read_task_track_info,
 )
 from zzz_od.context.zzz_context import ZContext
@@ -36,6 +44,7 @@ class TaskHostingNavigator(ZOperation):
     """
 
     STATUS_INTERACTED: ClassVar[str] = '已触发交互'
+    STATUS_PHOTO_TARGET: ClassVar[str] = '发现拍照目标'
     STATUS_ENTER_BATTLE: ClassVar[str] = '进入战斗'
     STATUS_ENTER_DIALOG: ClassVar[str] = '进入对话或非探索画面'
     STATUS_TARGET_NOT_FOUND: ClassVar[str] = '未找到追踪点'
@@ -105,10 +114,29 @@ class TaskHostingNavigator(ZOperation):
         self._ignored_hud_centers: list[Point] = []
         # 丢标后的扫描方向记忆（+1=右转，-1=左转），避免把滑出左边缘的目标又往右转回身后
         self._scan_direction: int = 1
-        # 小地图连续导航的星标位移锚点与色系锁定
-        self._minimap_anchor_offset: Point | None = None
-        self._minimap_static_frames: int = 0
+        # 小地图连续导航的地形快照卡死检测、色系锁定、在线转向校准与单帧毛刺过滤
+        self._mm_road_anchor: MatLike | None = None
+        self._mm_road_anchor_time: float = 0.0
+        self._mm_free_move_windows: int = 0
         self._minimap_locked_color: str | None = None
+        self._last_minimap_star_dist: float | None = None
+        self._mm_last_view_angle: float | None = None
+        self._mm_last_turn_px: int = 0
+        self._mm_last_stationary_diff: float | None = None
+        self._mm_turn_commit_dir: int = 0
+        self._mm_last_long_path_time: float = 0.0
+        self._mm_last_long_path_dots: int = 0
+        self._mm_last_traj_target_angle: float | None = None
+        self._staircase_cooldown_until: float = 0.0
+        # 保守初始转向灵敏度（优先欠冲再 1~2 帧自适应锁准，杜绝高 DPI 鼠标 >2x 过冲横跳）
+        cached_px = getattr(TaskHostingNavigator, '_CACHED_MM_TURN_PX_PER_DEG', None)
+        if cached_px is not None:
+            self._mm_turn_px_per_deg: float = float(cached_px)
+            self._mm_turn_calibrated: bool = True
+        else:
+            self._mm_turn_px_per_deg = max(-2.2, min(-0.8, float(ctx.game_config.turn_dx)))
+            self._mm_turn_calibrated = False
+        self._mm_glitch_skipped: int = 0
 
     def handle_init(self) -> None:
         self._is_moving = False
@@ -127,9 +155,14 @@ class TaskHostingNavigator(ZOperation):
         self._align_no_move_count = 0
         self._ignored_hud_centers = []
         self._scan_direction = 1
-        self._minimap_anchor_offset = None
-        self._minimap_static_frames = 0
+        self._mm_road_anchor = None
+        self._mm_road_anchor_time = 0.0
         self._minimap_locked_color = None
+        self._last_minimap_star_dist = None
+        self._mm_last_view_angle = None
+        self._mm_last_turn_px = 0
+        self._mm_turn_px_per_deg = float(self.ctx.game_config.turn_dx)
+        self._mm_glitch_skipped = 0
         self._reset_turn_calibration()
 
     def _reset_turn_calibration(self) -> None:
@@ -139,8 +172,41 @@ class TaskHostingNavigator(ZOperation):
         self._align_no_move_count = 0
 
     def _reset_minimap_stuck(self, guidance: MiniMapGuidance | None = None) -> None:
-        self._minimap_static_frames = 0
-        self._minimap_anchor_offset = guidance.star_offset if guidance is not None else None
+        self._mm_road_anchor = (
+            guidance.road_gray.copy()
+            if guidance is not None and guidance.road_gray is not None
+            else None
+        )
+        self._mm_road_anchor_time = time.monotonic()
+
+    def _check_minimap_road_stuck(self, guidance: MiniMapGuidance) -> tuple[bool, float]:
+        """对比小地图静态地形环带像素变化（MAD），完全免疫脉动星标/虚线动画干扰。"""
+        if guidance.road_gray is None:
+            return False, 99.0
+        now = time.monotonic()
+        if self._mm_road_anchor is None:
+            self._reset_minimap_stuck(guidance)
+            return False, 99.0
+        if now - self._mm_road_anchor_time < 1.6:
+            return False, 99.0
+
+        valid = (guidance.road_gray > 0) | (self._mm_road_anchor > 0)
+        if not np.any(valid):
+            self._reset_minimap_stuck(guidance)
+            return False, 99.0
+
+        diff = cv2.absdiff(guidance.road_gray, self._mm_road_anchor)
+        mad = float(diff[valid].mean())
+        self._reset_minimap_stuck(guidance)
+        # 正常行走 1.6s 地形纹理会明显平移（MAD 通常 > 8），贴墙/卡拐角原地踏步时 MAD < 3.5
+        if mad < 3.5:
+            self._mm_free_move_windows = 0
+            return True, mad
+        # 需连续 3 个窗口（>=4.8s）持续自由移动才清零脱困计数，防止“脱困退 1m → 走回原墙角 1.6s”导致永远停在脱困 1 无法升级
+        self._mm_free_move_windows += 1
+        if self._mm_free_move_windows >= 3:
+            self._stuck_times = 0
+        return False, mad
 
     def _reset_stuck_anchor(self, target: TrackingDistanceTarget | None = None) -> None:
         self._static_move_frames = 0
@@ -151,11 +217,25 @@ class TaskHostingNavigator(ZOperation):
             self._static_anchor_center = None
             self._static_anchor_distance = None
 
-    def _can_auto_interact(self) -> bool:
-        """若本轮启动时开启了防重复交互保护，需先走动一段距离或极近目标后才允许再次触发交互。"""
+    def _can_auto_interact(self, mm_guidance: MiniMapGuidance | None = None) -> bool:
+        """交互保护：当追踪目标仍在远处或隔墙存在多点绕行轨迹时禁止误交互（避免误点路边店铺/卧室家具）。"""
+        # 仍存在 >=3 个虚线轨迹点说明目标尚在走廊/房间外（即便隔墙直线距离很近），禁止半路误点交互
+        if mm_guidance is not None and mm_guidance.path_dot_count >= 3:
+            return False
+        star_dist = mm_guidance.star_distance_px if mm_guidance is not None else self._last_minimap_star_dist
+        # 小地图星标明显还在远处（> 34px）时，亮起的交互键必定是路边商店/路人 NPC，禁止误交互
+        if star_dist is not None and star_dist > 34.0:
+            return False
+        # 3D 距离标明显还在远处（> 5.5m）时，同样不与路过物件交互
+        if self._last_distance is not None and self._last_distance > 5.5:
+            return False
+
         if not self.suppress_initial_interact:
             return True
         if self._move_started_at > 0 and (time.monotonic() - self._move_started_at) >= 1.5:
+            self.suppress_initial_interact = False
+            return True
+        if star_dist is not None and star_dist <= 28.0:
             self.suppress_initial_interact = False
             return True
         if self._last_distance is not None and self._last_distance <= 3.5:
@@ -167,21 +247,64 @@ class TaskHostingNavigator(ZOperation):
     def navigate_step(self) -> OperationRoundResult:
         self._frame_count += 1
 
-        # 1. 优先响应“点亮态”交互按键（受防重复交互保护约束）
-        if self._can_auto_interact() and is_interact_btn_active(self.ctx, self.last_screenshot):
+        # 0. 寻路途中一旦左下角出现黄色「发现目标」拍照提示，立刻停步交由上层按 L 拍照
+        if is_photo_target_detected(self.ctx, self.last_screenshot):
             self._stop_all_movement()
-            self.ctx.controller.interact(press=True, press_time=0.2)
-            return self.round_success(status=self.STATUS_INTERACTED, wait=0.8)
+            return self.round_success(status=self.STATUS_PHOTO_TARGET, wait=0.2)
+
+        # 先检查大世界与小地图星标距离，供交互保护判断（避免传送落地站在咖啡店前误开店铺）
+        world_screen = self.check_and_update_current_screen(
+            self.last_screenshot,
+            screen_name_list=['大世界-普通', '大世界-勘域'],
+        )
+        mm_guidance: MiniMapGuidance | None = None
+        if world_screen is not None:
+            mm_guidance = detect_minimap_guidance(
+                self.last_screenshot,
+                preferred_color=self._minimap_locked_color,
+            )
+            if mm_guidance is not None:
+                self._minimap_locked_color = mm_guidance.color_name
+                self._last_minimap_star_dist = mm_guidance.star_distance_px
+
+        # 0.5 录像店二楼楼梯口「紧闭的房门」专项脱困：走到最右侧窗边外墙再直行下楼，彻底避开中间栏杆死角
+        if world_screen is not None and self._frame_count % 4 == 1 and is_closed_door_prompt(self.ctx, self.last_screenshot):
+            log.info('检测到录像店二楼「紧闭的房门」，执行靠最边外墙绕栏杆下楼策略')
+            self._stop_all_movement()
+            self._mm_last_turn_px = 0
+            self._reset_minimap_stuck()
+            self.ctx.controller.move_s(press=True, press_time=0.65, release=True)
+            self.ctx.controller.move_d(press=True, press_time=1.35, release=True)
+            self.ctx.controller.move_w(press=True, press_time=1.6, release=True)
+            return self.round_wait(status='楼梯口靠边下楼', wait=0.25)
+
+        # 1. 仅在任务目标已在近处（非路过商店/跨楼层/HDD电脑桌）且交互按键点亮时触发交互
+        if self._can_auto_interact(mm_guidance) and is_interact_btn_active(self.ctx, self.last_screenshot):
+            # 交互前复核 3D 距离标与 HDD 终端提示：若屏幕可见 >5.0m 远距标（如目标在楼下）或正对空洞深潜系统则禁止误交互
+            allow_interact = True
+            if world_screen is not None:
+                if is_hdd_terminal_prompt(self.ctx, self.last_screenshot):
+                    log.info('当前正对「空洞深潜系统」终端，跳过误交互继续寻路')
+                    allow_interact = False
+                else:
+                    dist_check = detect_tracking_target(
+                        self.ctx,
+                        self.last_screenshot,
+                        use_yolo=False,
+                    )
+                    if dist_check is not None and dist_check.distance is not None and dist_check.distance > 5.0:
+                        log.info('3D 任务距离仍为 %.1fm (>5m，可能跨楼层)，跳过误交互继续寻路', dist_check.distance)
+                        allow_interact = False
+            if allow_interact:
+                self._stop_all_movement()
+                self.ctx.controller.interact(press=True, press_time=0.2)
+                return self.round_success(status=self.STATUS_INTERACTED, wait=0.8)
 
         # 2. 确认弹窗或非探索画面（剧情/对话/菜单）出现时立刻交还主循环
         if self.round_by_find_area(self.last_screenshot, '委托助手', '对话框确认').is_success:
             self._stop_all_movement()
             return self.round_success(status=self.STATUS_ENTER_DIALOG, wait=0.2)
 
-        world_screen = self.check_and_update_current_screen(
-            self.last_screenshot,
-            screen_name_list=['大世界-普通', '大世界-勘域'],
-        )
         in_battle_hud = self._has_battle_hud()
 
         if world_screen is not None:
@@ -201,16 +324,10 @@ class TaskHostingNavigator(ZOperation):
             return self.round_success(status=self.STATUS_ENTER_DIALOG, wait=0.2)
 
         # 3. 大世界优先使用右上角小地图 360° 导航（直接跟踪游戏自带虚线路径与星标，无惧目标在身后或绕障）
-        if world_screen is not None:
-            mm_guidance = detect_minimap_guidance(
-                self.last_screenshot,
-                preferred_color=self._minimap_locked_color,
-            )
-            if mm_guidance is not None:
-                self._minimap_locked_color = mm_guidance.color_name
-                self._scan_steps = 0
-                self._lost_target_rounds = 0
-                return self._steer_by_minimap(mm_guidance)
+        if world_screen is not None and mm_guidance is not None:
+            self._scan_steps = 0
+            self._lost_target_rounds = 0
+            return self._steer_by_minimap(mm_guidance)
 
         # 4. 无小地图或小地图无任务星标时（如室内/空洞/副本），回退至 3D 距离标追踪
         should_read_dist = (not self._is_moving) or (self._frame_count % 3 == 0)
@@ -236,86 +353,222 @@ class TaskHostingNavigator(ZOperation):
         return self._steer_and_move(target)
 
     def _steer_by_minimap(self, guidance: MiniMapGuidance) -> OperationRoundResult:
-        """基于小地图视野扇形与游戏导航虚线/星标的 360° 闭环寻路。"""
+        """基于小地图虚线轨迹链的 Pure-Pursuit 连续平滑导航（在线转向校准 + 单帧毛刺过滤）。"""
+        now = time.monotonic()
+        view_angle = guidance.view_angle
         diff = guidance.angle_diff_ccw
-        mode_tag = '虚线' if guidance.has_path_dots else '星标'
+        mode_tag = f'轨迹({guidance.path_dot_count}点)' if guidance.has_path_dots else '星标'
 
-        # 1. 极近星标（小地图半径 <= 26px）时，尝试主动交互
-        if guidance.star_distance_px <= 26.0 and self._can_auto_interact():
+        # 记录多点绕墙/上下楼轨迹方向：
+        # 在 180° 折返楼梯口（楼上入口 6~8 点 vs 护栏另一侧楼下段 2~3 点）若单帧因视野光晕漏检导致跳数骤降 >=2 且航向突跳 >75°，
+        # 拒绝切去护栏另一侧的短链，保持当前完整轨迹航向直到顺楼梯走过拐角。
+        hold_prev_traj = False
+        if (
+            self._mm_last_traj_target_angle is not None
+            and (now - self._mm_last_long_path_time) < 1.3
+            and self._mm_last_long_path_dots >= 4
+            and guidance.path_dot_count <= self._mm_last_long_path_dots - 2
+        ):
+            tgt_jump = abs((guidance.target_angle - self._mm_last_traj_target_angle + 180.0) % 360.0 - 180.0)
+            if not guidance.has_path_dots or tgt_jump > 75.0:
+                hold_prev_traj = True
+                diff = (self._mm_last_traj_target_angle - view_angle + 180.0) % 360.0 - 180.0
+                mode_tag = '轨迹保持'
+
+        if not hold_prev_traj and guidance.path_dot_count >= 3:
+            self._mm_last_long_path_time = now
+            self._mm_last_long_path_dots = guidance.path_dot_count
+            self._mm_last_traj_target_angle = guidance.target_angle
+
+        # 0.25 识别到已知上下层楼梯间小地图图形（如录像店二楼→一楼折返楼梯）且目标在北侧一楼时，
+        #      直接脱离小地图虚线，按楼梯真实几何朝向与边墙走法一口气下到一楼，彻底杜绝半途回头上楼
+        if now >= self._staircase_cooldown_until and guidance.star_offset.y < -10:
+            stair_pattern = detect_staircase_pattern(guidance.road_gray)
+            if stair_pattern is not None:
+                return self._execute_random_play_staircase_descent(stair_pattern)
+
+        # 0. 单帧视角毛刺过滤 & 在线灵敏度自适应校准
+        if self._mm_last_view_angle is not None:
+            actual_d_deg = (view_angle - self._mm_last_view_angle + 180.0) % 360.0 - 180.0
+            # 上一帧几乎未发大转向（<60px）但视角突然跳变 >95°，判定为图标瞬时遮挡毛刺，丢弃该帧
+            if abs(self._mm_last_turn_px) < 60 and abs(actual_d_deg) > 95.0 and self._mm_glitch_skipped < 2:
+                self._mm_glitch_skipped += 1
+                self._mm_last_turn_px = 0
+                return self.round_wait(status='小地图视角防抖过滤', wait_round_time=0.08)
+            self._mm_glitch_skipped = 0
+
+            # 当发送了明确转向且视角确实按预期方向转动时，快速自适应校准每度像素系数（兼容高/低 DPI 鼠标）
+            if abs(self._mm_last_turn_px) >= 15 and abs(actual_d_deg) >= 5.0:
+                if (self._mm_last_turn_px * actual_d_deg) < 0:  # 负 turn_px 对应正 actual_d_deg（左转）
+                    measured = self._mm_last_turn_px / actual_d_deg
+                    measured = max(-12.0, min(-0.35, measured))
+                    if not self._mm_turn_calibrated:
+                        self._mm_turn_px_per_deg = self._mm_turn_px_per_deg * 0.25 + measured * 0.75
+                        self._mm_turn_calibrated = True
+                    else:
+                        self._mm_turn_px_per_deg = self._mm_turn_px_per_deg * 0.60 + measured * 0.40
+                    TaskHostingNavigator._CACHED_MM_TURN_PX_PER_DEG = self._mm_turn_px_per_deg
+
+        self._mm_last_view_angle = view_angle
+
+        # 1. 极近星标（小地图半径 <= 26px、无绕墙轨迹、且近期 2 秒未处于长绕行轨迹中）时，复核非跨楼层/非 HDD 才尝试主动交互
+        if (
+            guidance.star_distance_px <= 26.0
+            and guidance.path_dot_count <= 1
+            and (now - self._mm_last_long_path_time) >= 2.0
+            and self._can_auto_interact(guidance)
+        ):
             self._near_target_rounds += 1
             if self._near_target_rounds >= 3:
-                self._stop_all_movement()
-                self.ctx.controller.interact(press=True, press_time=0.2)
-                self._near_target_rounds = 0
-                return self.round_wait(status=f'小地图近距尝试交互 (r={guidance.star_distance_px:.0f})', wait=0.6)
+                if is_hdd_terminal_prompt(self.ctx, self.last_screenshot):
+                    self._near_target_rounds = 0
+                else:
+                    dist_check = detect_tracking_target(self.ctx, self.last_screenshot, use_yolo=False)
+                    if dist_check is not None and dist_check.distance is not None and dist_check.distance > 5.0:
+                        self._near_target_rounds = 0
+                    else:
+                        self._stop_all_movement()
+                        self._mm_last_turn_px = 0
+                        self.ctx.controller.interact(press=True, press_time=0.2)
+                        self._near_target_rounds = 0
+                        return self.round_wait(status=f'小地图近距尝试交互 (r={guidance.star_distance_px:.0f})', wait=0.6)
         else:
             self._near_target_rounds = 0
 
-        # 2. 角度偏差较大时停步转向：直接按 game_config.turn_dx 换算像素步长，1~2 帧即可对准
+        # 2. 仅在大角度折返（移动中 >75° 或起步前 >35°）时原地转向，常规弯道不停步丝滑过弯
         need_stationary_turn = (
-            (not self._is_moving and abs(diff) > 22.0)
-            or (self._is_moving and abs(diff) > 55.0)
+            (not self._is_moving and abs(diff) > 35.0)
+            or (self._is_moving and abs(diff) > 75.0)
         )
         if need_stationary_turn:
             if self._is_moving:
                 self._stop_all_movement()
             self._reset_minimap_stuck(guidance)
-            turn_px = int(self.ctx.game_config.turn_dx * diff * 0.85)
+            # 1) 过冲衰减仅在跨越 0° 零点时生效（严禁在 ±180° 折返线处误判为过冲导致增益塌缩到 -0.35）
+            if (
+                self._mm_last_stationary_diff is not None
+                and (self._mm_last_stationary_diff * diff) < 0
+                and 35.0 < abs(diff) < 110.0
+                and abs(self._mm_last_stationary_diff) < 110.0
+            ):
+                self._mm_turn_px_per_deg = min(-0.5, self._mm_turn_px_per_deg * 0.65)
+                TaskHostingNavigator._CACHED_MM_TURN_PX_PER_DEG = self._mm_turn_px_per_deg
+            self._mm_last_stationary_diff = diff
+
+            # 2) 当目标几乎在正后方（|diff| > 135°，如 180° 折返楼梯口）时锁定单向旋转方向直到 |diff| < 100°，
+            #    彻底消除 +175° ↔ -175° 跨 ±180° 符号翻转导致的原地左右抽搐打圈
+            effective_diff = diff
+            if abs(diff) > 135.0:
+                if self._mm_turn_commit_dir == 0:
+                    self._mm_turn_commit_dir = 1 if diff > 0 else -1
+                effective_diff = abs(diff) * self._mm_turn_commit_dir
+            elif abs(diff) < 100.0:
+                self._mm_turn_commit_dir = 0
+            elif self._mm_turn_commit_dir != 0:
+                effective_diff = abs(diff) * self._mm_turn_commit_dir
+
+            cap = 160 if self._mm_turn_calibrated else 110
+            turn_px = int(self._mm_turn_px_per_deg * effective_diff * 0.72)
             if turn_px == 0:
-                turn_px = -15 if diff > 0 else 15
-            turn_px = max(-220, min(220, turn_px))
+                turn_px = -15 if effective_diff > 0 else 15
+            turn_px = max(-cap, min(cap, turn_px))
+            self._mm_last_turn_px = turn_px
             self.ctx.controller.turn_by_distance(turn_px)
             return self.round_wait(
-                status=f'小地图对准 ({guidance.color_name}/{mode_tag} diff={diff:+.1f}° r={guidance.star_distance_px:.0f})',
-                wait_round_time=0.18,
+                status=f'小地图转向 ({guidance.color_name}/{mode_tag} diff={diff:+.1f}° r={guidance.star_distance_px:.0f})',
+                wait_round_time=0.14,
             )
+        self._mm_last_stationary_diff = None
+        self._mm_turn_commit_dir = 0
 
-        # 3. 持续前进期间按小地图星标相对位移判卡死
+        # 3. 持续前进期间基于小地图静态地形环带快照（MAD）判卡死，免疫星标/虚线脉动动画
         if self._is_moving:
-            if self._minimap_anchor_offset is None:
-                self._reset_minimap_stuck(guidance)
-            else:
-                moved_mm = math.hypot(
-                    guidance.star_offset.x - self._minimap_anchor_offset.x,
-                    guidance.star_offset.y - self._minimap_anchor_offset.y,
+            is_stuck, road_mad = self._check_minimap_road_stuck(guidance)
+            if is_stuck:
+                self._stuck_times += 1
+                log.info(
+                    '小地图地形卡死受阻 (%s diff=%+.1f° r=%.0f mad=%.2f)，执行第 %d/%d 次绕障脱困',
+                    guidance.color_name,
+                    diff,
+                    guidance.star_distance_px,
+                    road_mad,
+                    self._stuck_times,
+                    self.max_stuck_times,
                 )
-                if moved_mm >= 3.0:
-                    self._reset_minimap_stuck(guidance)
-                    self._stuck_times = 0
-                else:
-                    self._minimap_static_frames += 1
-                    if self._minimap_static_frames >= self._STUCK_STATIC_FRAMES:
-                        self._stuck_times += 1
-                        log.info(
-                            '小地图连续导航受阻 (%s diff=%+.1f° r=%.0f)，执行第 %d/%d 次脱困',
-                            guidance.color_name,
-                            diff,
-                            guidance.star_distance_px,
-                            self._stuck_times,
-                            self.max_stuck_times,
-                        )
-                        self._stop_all_movement()
-                        self._reset_minimap_stuck()
-                        if self._stuck_times > self.max_stuck_times:
-                            return self.round_success(status=self.STATUS_STUCK_LIMIT, wait=0.3)
-                        self._escape_from_stuck()
-                        return self.round_wait(status=f'寻路脱困 {self._stuck_times}', wait=0.25)
+                self._stop_all_movement()
+                self._mm_last_turn_px = 0
+                self._reset_minimap_stuck()
+                if self._stuck_times > self.max_stuck_times:
+                    return self.round_success(status=self.STATUS_STUCK_LIMIT, wait=0.3)
+                self._escape_from_stuck()
+                return self.round_wait(status=f'寻路脱困 {self._stuck_times}', wait=0.25)
 
-        # 4. 边走边微调朝向 + 持续按住前进
-        if abs(diff) > 8.0:
-            turn_px = int(self.ctx.game_config.turn_dx * diff * 0.45)
-            turn_px = max(-45, min(45, turn_px))
+        # 4. Pure-Pursuit 连续行驶：边走边按偏差比例平滑压弯，死区 ±6° 内保持直线不抖镜头
+        turn_px = 0
+        if abs(diff) > 6.0:
+            turn_px = int(self._mm_turn_px_per_deg * diff * 0.50)
+            turn_px = max(-70, min(70, turn_px))
             if turn_px != 0:
                 self.ctx.controller.turn_by_distance(turn_px)
+        self._mm_last_turn_px = turn_px
 
         if not self._is_moving:
             self._start_moving_forward()
             self._reset_minimap_stuck(guidance)
 
         return self.round_wait(
-            status=f'小地图导航 ({guidance.color_name}/{mode_tag} diff={diff:+.1f}° r={guidance.star_distance_px:.0f})',
-            wait_round_time=0.12,
+            status=f'沿轨迹前进 ({guidance.color_name}/{mode_tag} diff={diff:+.1f}° r={guidance.star_distance_px:.0f})',
+            wait_round_time=0.08,
         )
+
+    def _turn_to_compass_angle(self, target_deg: float, max_steps: int = 10) -> None:
+        """闭环转向至小地图固定北朝上罗盘方位角（CCW，右=0°/上=+90°/下=-90°），完全免疫鼠标 DPI 差异。"""
+        for _ in range(max_steps):
+            _, screen = self.ctx.controller.screenshot()
+            g = detect_minimap_guidance(screen, preferred_color=self._minimap_locked_color)
+            if g is None:
+                break
+            diff = (target_deg - g.view_angle + 180.0) % 360.0 - 180.0
+            if abs(diff) <= 10.0:
+                break
+            turn_px = int(self._mm_turn_px_per_deg * diff * 0.72)
+            if turn_px == 0:
+                turn_px = -15 if diff > 0 else 15
+            turn_px = max(-150, min(150, turn_px))
+            self.ctx.controller.turn_by_distance(turn_px)
+            time.sleep(0.14)
+
+    def _execute_random_play_staircase_descent(self, pattern: str) -> OperationRoundResult:
+        """按录像店上下层折返楼梯真实几何图形执行确定性下楼（-79°直下 → +11°过底层平台 → +103°入一楼走廊）。"""
+        log.info('识别到录像店上下层楼梯图形 (%s)，脱离小地图虚线直接按楼梯几何路径下楼', pattern)
+        self._stop_all_movement()
+        self._mm_last_turn_px = 0
+        self._mm_last_stationary_diff = None
+        self._mm_turn_commit_dir = 0
+        self._reset_minimap_stuck()
+
+        if pattern == 'random_play_stairs_top':
+            # 二楼楼梯平台：先靠最外侧窗边绕过扶手柱，再笔直下楼
+            self._turn_to_compass_angle(-145.0)
+            self.ctx.controller.move_w(press=True, press_time=0.85, release=True)
+            self._turn_to_compass_angle(-79.0)
+            self.ctx.controller.move_w(press=True, press_time=2.6, release=True)
+        else:
+            # 已在楼梯台阶中下段：直接沿 -79° 笔直走到底部平台（不看上下层重叠红点）
+            self._turn_to_compass_angle(-79.0)
+            self.ctx.controller.move_w(press=True, press_time=2.2, release=True)
+
+        # 抵达一楼楼梯底部平台：左转 90° (+11°) 穿过拐角 → 再左转 90° (+103°) 进入一楼走廊
+        self._turn_to_compass_angle(11.0)
+        self.ctx.controller.move_w(press=True, press_time=1.1, release=True)
+        self._turn_to_compass_angle(103.0)
+        self.ctx.controller.move_w(press=True, press_time=1.35, release=True)
+
+        self._staircase_cooldown_until = time.monotonic() + 8.0
+        self._mm_last_view_angle = None
+        self._mm_last_long_path_time = 0.0
+        self._mm_last_traj_target_angle = None
+        return self.round_wait(status='按楼梯图形完成下楼', wait=0.25)
 
     def _has_battle_hud(self) -> bool:
         """判断是否处于带普攻按钮的战斗/副本自由探索界面。"""
@@ -529,11 +782,11 @@ class TaskHostingNavigator(ZOperation):
         return self._static_move_frames >= self._STUCK_STATIC_FRAMES
 
     def _escape_from_stuck(self) -> None:
-        """复用 LostVoidMoveByDet 渐进式脱困：按次序递增后退+交替侧移绕障，不大幅甩偏朝向。"""
+        """渐进式绕障脱困：充分后退脱离家具/拐角碰撞体 + 交替大步侧移绕出门口/集装箱 + 持续前进通过障碍。"""
         escape_phase = (self._stuck_times - 1) % 6
-        backward_time = min(0.35 + escape_phase * 0.25, 1.4)
-        side_time = min(0.45 + escape_phase * 0.2, 1.5)
-        forward_time = min(0.35 + escape_phase * 0.15, 1.0)
+        backward_time = min(0.60 + escape_phase * 0.25, 1.5)
+        side_time = min(0.85 + escape_phase * 0.30, 1.9)
+        forward_time = min(0.65 + escape_phase * 0.25, 1.4)
 
         self.ctx.controller.move_s(press=True, press_time=backward_time, release=True)
         if self._prefer_left_escape:
