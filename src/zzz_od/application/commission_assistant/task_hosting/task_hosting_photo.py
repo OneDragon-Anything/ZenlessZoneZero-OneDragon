@@ -15,6 +15,9 @@ from one_dragon.base.operation.operation_node import operation_node
 from one_dragon.base.operation.operation_round_result import OperationRoundResult
 from one_dragon.utils.i18_utils import gt
 from one_dragon.utils.log_utils import log
+from zzz_od.application.commission_assistant.task_hosting.tracking_utils import (
+    detect_overworld_screen,
+)
 from zzz_od.context.zzz_context import ZContext
 from zzz_od.operation.zzz_operation import ZOperation
 
@@ -103,10 +106,7 @@ class TaskHostingPhoto(ZOperation):
             self.ctx.controller.click(_PREVIEW_BACK_POINT)
             return self.round_wait(status='关闭残留照片预览', wait=0.6)
 
-        world_screen = self.check_and_update_current_screen(
-            self.last_screenshot,
-            screen_name_list=['大世界-普通', '大世界-勘域'],
-        )
+        world_screen = detect_overworld_screen(self.ctx, self.last_screenshot)
         if world_screen is None:
             return self.round_success(status='已呼出相机', wait=0.4)
 
@@ -121,10 +121,7 @@ class TaskHostingPhoto(ZOperation):
         if self._is_in_story(self.last_screenshot):
             return self.round_success(status='已触发后续剧情', wait=0.2)
 
-        world_screen = self.check_and_update_current_screen(
-            self.last_screenshot,
-            screen_name_list=['大世界-普通', '大世界-勘域'],
-        )
+        world_screen = detect_overworld_screen(self.ctx, self.last_screenshot)
 
         # 2. 退后一步重开相机的衔接阶段
         if self._stepping_back:
@@ -209,10 +206,7 @@ class TaskHostingPhoto(ZOperation):
         if self._is_in_story(self.last_screenshot):
             return self.round_success(status=self.STATUS_PHOTO_DONE, wait=0.2)
 
-        world_screen = self.check_and_update_current_screen(
-            self.last_screenshot,
-            screen_name_list=['大世界-普通', '大世界-勘域'],
-        )
+        world_screen = detect_overworld_screen(self.ctx, self.last_screenshot)
         if world_screen is not None:
             return self.round_success(status=self.STATUS_PHOTO_DONE, wait=0.4)
 

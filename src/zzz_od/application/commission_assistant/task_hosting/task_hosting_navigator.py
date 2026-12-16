@@ -18,6 +18,7 @@ from zzz_od.application.commission_assistant.task_hosting.tracking_utils import 
     MiniMapGuidance,
     TrackingDistanceTarget,
     detect_minimap_guidance,
+    detect_overworld_screen,
     detect_staircase_pattern,
     detect_tracking_target,
     is_closed_door_prompt,
@@ -287,10 +288,7 @@ class TaskHostingNavigator(ZOperation):
             return self.round_success(status=self.STATUS_PHOTO_TARGET, wait=0.2)
 
         # 先检查大世界与小地图星标距离，供交互保护判断（避免传送落地站在咖啡店前误开店铺）
-        world_screen = self.check_and_update_current_screen(
-            self.last_screenshot,
-            screen_name_list=['大世界-普通', '大世界-勘域'],
-        )
+        world_screen = detect_overworld_screen(self.ctx, self.last_screenshot)
         mm_guidance: MiniMapGuidance | None = None
         if world_screen is not None:
             mm_guidance = detect_minimap_guidance(

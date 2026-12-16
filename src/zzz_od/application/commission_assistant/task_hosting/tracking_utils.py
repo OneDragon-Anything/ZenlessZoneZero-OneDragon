@@ -385,7 +385,7 @@ def _trace_minimap_trajectory(
                 continue
             ux, uy = nodes[u][1], nodes[u][2]
             direct_lim = 24.0 if u < star_count else 18.5
-            bridge_lim = (38.0 if allow_star_bridge else 24.0) if u < star_count else 30.0
+            bridge_lim = (44.0 if allow_star_bridge else 24.0) if u < star_count else 30.0
             for v in range(star_count, n):
                 if v == u:
                     continue
@@ -544,6 +544,117 @@ def _extract_minimap_road_gray(mm_rgb: MatLike, mm_hsv: MatLike, radius: int) ->
     return cv2.resize(out, (64, 64), interpolation=cv2.INTER_AREA)
 
 
+# 右上角小地图中心候选点 (cx, cy, half_w, half_h)（1920x1080）：
+# - (1643, 294): 普通大世界 (1641, 288) 与 2.8 勘域大世界 (1639, 306)
+# - (1720, 290): 剧情沉浸/行动中模式（右上角隐藏预备编队，小地图右移约 +79px）
+_MINIMAP_CENTER_CANDIDATES: tuple[tuple[int, int, int, int], ...] = (
+    (1643, 294, 25, 30),
+    (1720, 290, 25, 30),
+)
+
+# 剧情沉浸/行动中大世界识别锚点区域与关键词（1920x1080）
+_OVERWORLD_TOP_LEFT_BADGE_RECT: Rect = Rect(170, 25, 420, 115)
+_OVERWORLD_BOT_LEFT_HINTS_RECT: Rect = Rect(20, 860, 260, 1065)
+_OVERWORLD_TOP_LEFT_KEYWORDS: tuple[str, ...] = ('行动中', 'PAUSE', '星期')
+_OVERWORLD_BOT_LEFT_KEYWORDS: tuple[str, ...] = ('快捷轮盘', '相机', '暂离')
+
+
+def _find_minimap_player_arrow(screen: MatLike) -> tuple[int, int] | None:
+    """在固定小地图中心候选窗内精确定位橙黄玩家箭头质心，兼容普通/勘域/剧情沉浸模式。"""
+    if screen is None or screen.ndim != 3:
+        return None
+    img_h, img_w = screen.shape[:2]
+    if img_w < 1830 or img_h < 450:
+        return None
+
+    for cx0, cy0, hw, hh in _MINIMAP_CENTER_CANDIDATES:
+        x1, y1 = cx0 - hw, cy0 - hh
+        x2, y2 = cx0 + hw, cy0 + hh
+        sub = screen[y1:y2, x1:x2]
+        sub_hsv = cv2.cvtColor(sub, cv2.COLOR_RGB2HSV)
+        arrow_mask = cv2.inRange(sub_hsv, (12, 180, 200), (30, 255, 255))
+        n, _, stats, centroids = cv2.connectedComponentsWithStats(arrow_mask)
+        best_area = 0
+        best_xy: tuple[int, int] | None = None
+        for idx in range(1, n):
+            area = int(stats[idx, cv2.CC_STAT_AREA])
+            if 70 <= area <= 520 and area > best_area:
+                best_area = area
+                best_xy = (
+                    int(round(x1 + float(centroids[idx][0]))),
+                    int(round(y1 + float(centroids[idx][1]))),
+                )
+        if best_xy is not None:
+            return best_xy
+    return None
+
+
+def detect_overworld_screen(ctx: ZContext, screen: MatLike) -> str | None:
+    """判断当前是否处于大世界探索态（兼容普通大世界、勘域大世界与主线「行动中 PAUSE」沉浸大世界）。
+
+    说明：主线剧情进入「行动中 PAUSE」状态后，游戏会隐藏右上角「预备编队」与左上角「星期」，
+    导致框架原生的 `大世界-普通`（id_mark=功能导览+预备编队）无法命中。
+    本函数先走原生 `['大世界-普通', '大世界-勘域']` 快速匹配；未命中时使用双锚点校验兜底，
+    确保不会在剧情对话、菜单、地图、拍照、HDD 或战斗界面误触发。
+    """
+    if screen is None or screen.ndim != 3:
+        return None
+
+    matched = screen_utils.get_match_screen_name(
+        ctx,
+        screen,
+        screen_name_list=['大世界-普通', '大世界-勘域'],
+    )
+    if matched is not None:
+        ctx.screen_loader.update_current_screen_name(matched)
+        return matched
+
+    # 快速双模板/小地图通道（0 OCR）：右上角「功能导览」+（「地图」按钮 或 小地图橙色玩家箭头）
+    has_func_menu = (
+        screen_utils.find_area(ctx, screen, '大世界-普通', '功能导览') == FindAreaResultEnum.TRUE
+        or screen_utils.find_area(ctx, screen, '大世界-勘域', '功能导览') == FindAreaResultEnum.TRUE
+    )
+    if has_func_menu:
+        if (
+            screen_utils.find_area(ctx, screen, '大世界', '地图') == FindAreaResultEnum.TRUE
+            or _find_minimap_player_arrow(screen) is not None
+        ):
+            return '大世界-剧情'
+
+    # 室内剧情沉浸兜底（无小地图/隐藏右上角图标时）：要求左上角「行动中/PAUSE/星期」与左下角「快捷轮盘/相机/暂离」同时命中，且非剧情对话叠加层
+    tl_ocr = ctx.ocr_service.get_ocr_result_list(
+        image=screen,
+        rect=_OVERWORLD_TOP_LEFT_BADGE_RECT,
+        crop_first=True,
+    )
+    tl_text = ''.join((item.data or '').strip() for item in tl_ocr)
+    if not any(kw in tl_text for kw in _OVERWORLD_TOP_LEFT_KEYWORDS):
+        return None
+
+    bl_ocr = ctx.ocr_service.get_ocr_result_list(
+        image=screen,
+        rect=_OVERWORLD_BOT_LEFT_HINTS_RECT,
+        crop_first=True,
+    )
+    bl_text = ''.join((item.data or '').strip() for item in bl_ocr)
+    if not any(kw in bl_text for kw in _OVERWORLD_BOT_LEFT_KEYWORDS):
+        return None
+
+    # 排除极少数剧情对话叠加左上角状态栏的场景（右上角出现跳过/自动播放按钮）
+    story_top_area = ctx.screen_loader.get_area('委托助手', '文本-剧情右上角')
+    if story_top_area is not None:
+        story_ocr = ctx.ocr_service.get_ocr_result_list(
+            image=screen,
+            rect=story_top_area.rect,
+            crop_first=True,
+        )
+        story_text = ''.join((item.data or '').strip() for item in story_ocr)
+        if any(kw in story_text for kw in ('跳过', '自动')):
+            return None
+
+    return '大世界-剧情'
+
+
 def detect_minimap_guidance(
     screen: MatLike,
     preferred_color: str | None = None,
@@ -551,27 +662,22 @@ def detect_minimap_guidance(
     """利用右上角小地图的视野扇形与游戏自带导航虚线轨迹计算 360° 平滑转向角。
 
     核心设计：
-    - 仅在固定小地图中心 `(1643, 288)` 周边 ±25px 精确定位玩家箭头，彻底免疫城市场景中
-      咖啡店 / 录像店 / 拉面店等橙色店铺图标把中心拉偏的问题；
+    - 仅在固定小地图中心候选窗（普通/勘域 `(1643, 294)` 与剧情沉浸 `(1720, 290)`）精确定位玩家箭头，
+      彻底免疫城市场景中咖啡店 / 录像店 / 拉面店等橙色店铺图标把中心拉偏的问题；
     - 沿玩家出发的导航虚线逐点串链并计算 Pure-Pursuit 前瞻方向，顺着游戏自带路网丝滑过弯绕障。
     """
     if screen is None or screen.ndim != 3:
         return None
     img_h, img_w = screen.shape[:2]
-    if img_w < 1780 or img_h < 450:
+    if img_w < 1830 or img_h < 450:
         return None
 
-    # 1. 仅在小地图固定中心 (1643, 288) 周边 ±25px 精确定位橙黄玩家箭头，避免被周围橙色店铺图标拉偏
-    search_x1, search_y1, search_x2, search_y2 = 1618, 263, 1668, 313
-    sub = screen[search_y1:search_y2, search_x1:search_x2]
-    sub_hsv = cv2.cvtColor(sub, cv2.COLOR_RGB2HSV)
-    arrow_mask = cv2.inRange(sub_hsv, (12, 180, 200), (30, 255, 255))
-    ys, xs = np.nonzero(arrow_mask)
-    if len(xs) < 60:
+    # 1. 在固定小地图中心候选窗精确定位橙黄玩家箭头，兼容普通大世界与剧情沉浸大世界
+    arrow_xy = _find_minimap_player_arrow(screen)
+    if arrow_xy is None:
         return None
 
-    cx = int(round(search_x1 + float(xs.mean())))
-    cy = int(round(search_y1 + float(ys.mean())))
+    cx, cy = arrow_xy
     radius = 105
     if cx - radius < 0 or cy - radius < 0 or cx + radius > img_w or cy + radius > img_h:
         return None
