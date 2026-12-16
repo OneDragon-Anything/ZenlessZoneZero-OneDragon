@@ -23,6 +23,9 @@ from zzz_od.application.commission_assistant.commission_assistant_config import 
     DialogOptionEnum,
     StoryMode,
 )
+from zzz_od.application.commission_assistant.task_hosting.task_hosting_hdd import (
+    handle_hdd_screen,
+)
 from zzz_od.application.commission_assistant.task_hosting.task_hosting_navigator import (
     TaskHostingNavigator,
 )
@@ -30,7 +33,7 @@ from zzz_od.application.commission_assistant.task_hosting.task_hosting_transport
     TaskHostingTransport,
 )
 from zzz_od.application.commission_assistant.task_hosting.tracking_utils import (
-    detect_tracking_distance,
+    detect_tracking_target,
     is_interact_btn_active,
     read_task_track_info,
 )
@@ -81,14 +84,19 @@ class CommissionAssistantApp(ZApplication):
         self._hosting_in_battle: bool = False
         self._hosting_empty_track_rounds: int = 0
         self._hosting_last_track_summary: str = ''
+        self._hosting_last_track_lines: list[str] = []
+        self._hosting_hdd_mission_selected: bool = False
+        self._hosting_v_locate_done: bool = False
         self._hosting_transport_attempts: int = 0
         self._hosting_need_transport: bool = False
+        self._hosting_prefer_v_key: bool = True
         self._hosting_prefer_inter_knot: bool = False
         self._hosting_pending_area: str | None = None
         self._hosting_pending_tp: str | None = None
         self._hosting_allow_battle_zone_move: bool = False
         self._hosting_battle_not_in_frames: int = 0
         self._hosting_consecutive_interact_count: int = 0
+        self._hosting_same_track_interact_count: int = 0
 
     def handle_init(self):
         self._listen_btn()
@@ -99,14 +107,19 @@ class CommissionAssistantApp(ZApplication):
         self._hosting_in_battle = False
         self._hosting_empty_track_rounds = 0
         self._hosting_last_track_summary = ''
+        self._hosting_last_track_lines = []
+        self._hosting_hdd_mission_selected = False
+        self._hosting_v_locate_done = False
         self._hosting_transport_attempts = 0
         self._hosting_need_transport = False
+        self._hosting_prefer_v_key = True
         self._hosting_prefer_inter_knot = False
         self._hosting_pending_area = None
         self._hosting_pending_tp = None
         self._hosting_allow_battle_zone_move = False
         self._hosting_battle_not_in_frames = 0
         self._hosting_consecutive_interact_count = 0
+        self._hosting_same_track_interact_count = 0
 
     def _unlisten_btn(self) -> None:
         self.ctx.unlisten_event(ContextKeyboardEventEnum.PRESS.value, self._on_key_press)
@@ -532,6 +545,16 @@ class CommissionAssistantApp(ZApplication):
                 or self.round_by_find_area(self.last_screenshot, '委托助手', '战斗-菜单').is_success
             ):
                 return self.round_success('返回托管分派', wait=0.1)
+            # 对话结束后若直接弹出 HDD / 出战编队界面，立即交回托管分派处理
+            for hdd_screen, hdd_area in (
+                ('HDD', '街区'),
+                ('HDD', '下一步'),
+                ('HDD', '出战'),
+                ('通用-出战', '按钮-下一步'),
+                ('通用-出战', '按钮-出战'),
+            ):
+                if self.round_by_find_area(self.last_screenshot, hdd_screen, hdd_area).is_success:
+                    return self.round_success('返回托管分派', wait=0.1)
 
         # 排除二级菜单
         result = self.round_by_find_area(self.last_screenshot, '委托助手', '左上角返回')
@@ -687,12 +710,11 @@ class CommissionAssistantApp(ZApplication):
             self._load_auto_op()
             return self.round_success('自动战斗模式', wait=0.0)
 
-        # 1. 通用弹窗与副本/战斗结算按钮优先处理
+        # 1. 通用弹窗与副本/战斗结算按钮优先处理（排除把 HDD「出战」误匹配为「战斗结果-退出」）
         for screen_name, area_name, wait_sec in (
             ('委托助手', '对话框确认', 0.2),
             ('大世界', '对话框确认', 0.3),
             ('战斗画面', '战斗结果-完成', 1.0),
-            ('战斗画面', '战斗结果-退出', 1.0),
             ('零号空洞-事件', '通关-完成', 1.0),
             ('画面-通用', '完成', 0.8),
         ):
@@ -707,13 +729,54 @@ class CommissionAssistantApp(ZApplication):
             if res.is_success:
                 return self.round_wait(status=f'托管点击 {area_name}', wait=wait_sec)
 
-        # 2. 仅当交互按钮点亮（可交互）且未陷入连续无响应交互时，触发交互
+        # 1.5 处于 HDD 空洞委托选择 / 编队出战界面时先于「战斗结果-退出」处理，避免「出战」命中「退出」(LCS=0.5)
+        hdd_res = handle_hdd_screen(
+            self,
+            self.last_screenshot,
+            track_lines=self._hosting_last_track_lines,
+            mission_selected=self._hosting_hdd_mission_selected,
+        )
+        if hdd_res.handled and hdd_res.round_result is not None:
+            if hdd_res.reset_mission_selected:
+                self._hosting_hdd_mission_selected = False
+            elif hdd_res.mission_selected:
+                self._hosting_hdd_mission_selected = True
+            return hdd_res.round_result
+
+        # 仅在非 HDD 编队页面时再检查「战斗结果-退出」
+        exit_res = self.round_by_find_and_click_area(
+            self.last_screenshot,
+            '战斗画面',
+            '战斗结果-退出',
+            pre_delay=0.0,
+            success_wait=1.0,
+            retry_wait=0.0,
+        )
+        if exit_res.is_success:
+            return self.round_wait(status='托管点击 战斗结果-退出', wait=1.0)
+
+        # 2. 若当前在大世界，先刷新缓存任务追踪文案（避免站在 HDD/NPC 前直接启动时丢失追踪目标名）
+        world_screen = self.check_and_update_current_screen(
+            self.last_screenshot,
+            screen_name_list=['大世界-普通', '大世界-勘域'],
+        )
+        cached_track_info = None
+        if world_screen is not None:
+            cached_track_info = read_task_track_info(self.ctx, self.last_screenshot)
+            if not cached_track_info.is_empty and cached_track_info.raw_lines:
+                self._hosting_last_track_lines = list(cached_track_info.raw_lines)
+
+        # 2.5 仅当交互按钮点亮、且本任务阶段尚未反复交互路人 NPC 时，触发交互
         if is_interact_btn_active(self.ctx, self.last_screenshot):
-            if self._hosting_consecutive_interact_count < 2:
+            if (
+                self._hosting_consecutive_interact_count < 2
+                and self._hosting_same_track_interact_count < 2
+            ):
                 self._hosting_consecutive_interact_count += 1
+                self._hosting_same_track_interact_count += 1
                 self.ctx.controller.interact(press=True, press_time=0.2)
                 return self.round_wait(status='托管触发交互', wait=0.8)
-            log.info('连续交互后画面未切换，本轮跳过交互继续走任务追踪/寻路流程')
+            log.info('交互后任务进度未变化，本轮跳过原地交互继续走任务追踪/寻路流程')
         else:
             self._hosting_consecutive_interact_count = 0
 
@@ -723,13 +786,9 @@ class CommissionAssistantApp(ZApplication):
             result = self._handle_hollow(self.last_screenshot_time)
             return self.round_wait(result.status, wait=0.5)
 
-        # 4. 大世界探索态：读取任务追踪栏，判定完成 / 自动传送 / 同图寻路
-        world_screen = self.check_and_update_current_screen(
-            self.last_screenshot,
-            screen_name_list=['大世界-普通', '大世界-勘域'],
-        )
+        # 4. 大世界探索态：先确认是否存在追踪任务 → 按 V 呼出地图定位/传送 → 连续闭环寻路
         if world_screen is not None:
-            track_info = read_task_track_info(self.ctx, self.last_screenshot)
+            track_info = cached_track_info or read_task_track_info(self.ctx, self.last_screenshot)
             if track_info.is_empty:
                 self._hosting_empty_track_rounds += 1
                 # 连续 3 轮确认无任务追踪，过滤阶段切换瞬间的短暂空窗，确认后结束托管
@@ -742,30 +801,36 @@ class CommissionAssistantApp(ZApplication):
                 )
 
             self._hosting_empty_track_rounds = 0
-            # 任务目标文案变更说明任务已推进到新阶段，重置传送重试状态
-            if track_info.summary and track_info.summary != self._hosting_last_track_summary:
+            self._hosting_hdd_mission_selected = False
+            if track_info.raw_lines:
+                self._hosting_last_track_lines = list(track_info.raw_lines)
+            # 任务目标文案变更说明任务已推进到新阶段，重置本阶段按 V 定位/传送与交互状态
+            normalized_summary = ''.join(track_info.summary.split())
+            if normalized_summary and normalized_summary != self._hosting_last_track_summary:
                 log.info('任务托管追踪目标更新: %s (匹配传送: %s / %s)',
                          track_info.summary,
                          track_info.matched_area_name,
                          track_info.matched_tp_name)
-                self._hosting_last_track_summary = track_info.summary
+                self._hosting_last_track_summary = normalized_summary
+                self._hosting_v_locate_done = False
                 self._hosting_transport_attempts = 0
                 self._hosting_need_transport = False
+                self._hosting_prefer_v_key = True
                 self._hosting_prefer_inter_knot = False
                 self._hosting_consecutive_interact_count = 0
+                self._hosting_same_track_interact_count = 0
 
-            # 若任务目标明确指向某区域/传送点且本阶段尚未尝试传送，优先自动传送
-            if (
-                track_info.has_transport_target
-                and self._hosting_transport_attempts == 0
-            ):
+            # 步骤 A：检测到正在追踪的任务后，首轮点按 V 呼出对应地图位置并尝试直接传送
+            if not self._hosting_v_locate_done:
+                self._hosting_v_locate_done = True
                 self._hosting_pending_area = track_info.matched_area_name
                 self._hosting_pending_tp = track_info.matched_tp_name
+                self._hosting_prefer_v_key = True
                 self._hosting_prefer_inter_knot = False
                 return self.round_success('执行自动传送', wait=0.0)
 
-            # 若上一轮寻路找不到目标或连续卡住，触发绳网原生导航传送（同一阶段最多尝试 2 次）
-            if self._hosting_need_transport and self._hosting_transport_attempts < 2:
+            # 步骤 B：若寻路未找到追踪点或连续脱困超限，按次数依次回退至按 V 重定位 / 地图直传 / 绳网 GO
+            if self._hosting_need_transport and self._hosting_transport_attempts < 3:
                 self._hosting_need_transport = False
                 self._hosting_pending_area = track_info.matched_area_name
                 self._hosting_pending_tp = track_info.matched_tp_name
@@ -780,8 +845,12 @@ class CommissionAssistantApp(ZApplication):
             or self.round_by_find_area(self.last_screenshot, '委托助手', '战斗-菜单').is_success
         )
         if in_battle_hud:
-            dist_target = detect_tracking_distance(self.ctx, self.last_screenshot)
-            if dist_target is not None and dist_target.distance >= 8.0:
+            dist_target = detect_tracking_target(self.ctx, self.last_screenshot)
+            if (
+                dist_target is not None
+                and dist_target.distance is not None
+                and dist_target.distance >= 8.0
+            ):
                 self._hosting_allow_battle_zone_move = True
                 return self.round_success('执行追踪寻路', wait=0.0)
             return self.round_success('执行自动战斗', wait=0.0)
@@ -792,17 +861,19 @@ class CommissionAssistantApp(ZApplication):
     @node_from(from_name='任务托管分派', status='执行自动传送')
     @operation_node(name='任务托管-自动传送', screenshot_before_round=False)
     def task_hosting_transport(self) -> OperationRoundResult:
-        """执行自动传送：优先地图直传，失败或未知区域时走绳网 GO 按钮原生传送。"""
+        """执行自动定位与传送：优先按 V 呼出任务地图，失败或复查时回退地图直传/绳网 GO。"""
         self._hosting_transport_attempts += 1
         op = TaskHostingTransport(
             self.ctx,
             area_name=self._hosting_pending_area,
             tp_name=self._hosting_pending_tp,
+            prefer_v_key=self._hosting_prefer_v_key,
             prefer_inter_knot=self._hosting_prefer_inter_knot,
         )
         result = op.execute()
         self._hosting_pending_area = None
         self._hosting_pending_tp = None
+        self._hosting_prefer_v_key = True
         self._hosting_prefer_inter_knot = False
 
         if result.success and result.status == TaskHostingTransport.STATUS_NO_TRACKING:
@@ -814,13 +885,18 @@ class CommissionAssistantApp(ZApplication):
     @node_from(from_name='任务托管分派', status='执行追踪寻路')
     @operation_node(name='任务托管-追踪寻路', screenshot_before_round=False)
     def task_hosting_navigate(self) -> OperationRoundResult:
-        """根据追踪距离标移动至目标点位并触发交互，必要时切换战斗或重新传送。"""
+        """根据追踪目标连续移动并触发交互，必要时切换战斗或重新定位传送。"""
         op = TaskHostingNavigator(
             self.ctx,
             allow_battle_zone_move=self._hosting_allow_battle_zone_move,
             max_stuck_times=self.config.task_hosting_max_stuck_times,
+            suppress_initial_interact=self._hosting_same_track_interact_count >= 2,
         )
         result = op.execute()
+
+        if result.status == TaskHostingNavigator.STATUS_INTERACTED:
+            self._hosting_same_track_interact_count += 1
+            return self.round_success('继续托管', wait=0.2)
 
         if result.status == TaskHostingNavigator.STATUS_ENTER_BATTLE:
             return self.round_success('执行自动战斗', wait=0.0)
@@ -830,6 +906,8 @@ class CommissionAssistantApp(ZApplication):
             TaskHostingNavigator.STATUS_STUCK_LIMIT,
         ):
             self._hosting_need_transport = True
+            # 若已按过 V 仍找不到/卡住，下一次回退到地图直传或绳网 GO
+            self._hosting_prefer_v_key = False
             self._hosting_prefer_inter_knot = True
 
         return self.round_success('继续托管', wait=0.2)
