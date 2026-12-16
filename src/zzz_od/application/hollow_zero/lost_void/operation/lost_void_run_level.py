@@ -5,6 +5,7 @@ import cv2
 from cv2.typing import MatLike
 
 from one_dragon.base.geometry.point import Point
+from one_dragon.base.matcher.match_result import MatchResult
 from one_dragon.base.operation.operation import Operation
 from one_dragon.base.operation.operation_edge import node_from
 from one_dragon.base.operation.operation_node import operation_node
@@ -737,8 +738,12 @@ class LostVoidRunLevel(ZOperation):
             return self.round_success('迷失之地-挑战结果')
 
         # 有可能出现对话框需要确认 issue #1104
-        # 这里偷懒了 复用了挑战对话框的按钮
+        # 依次兼容居中单按钮（按钮-挑战-确认）与左右双按钮（大世界/对话框确认）
         result = self.round_by_find_and_click_area(self.last_screenshot, '迷失之地-大世界', '按钮-挑战-确认')
+        if result.is_success:
+            return self.round_wait(status=result.status, wait=1)
+
+        result = self.round_by_find_and_click_area(self.last_screenshot, '大世界', '对话框确认')
         if result.is_success:
             return self.round_wait(status=result.status, wait=1)
 
@@ -756,10 +761,17 @@ class LostVoidRunLevel(ZOperation):
 
     def try_talk(self, screen: MatLike) -> OperationRoundResult | None:
         """
-        判断是否在对话 并进行点击
+        判断是否在对话/功能菜单弹窗 并进行点击
         @return:
         """
-        # 有对话名称的
+        # 0. 功能菜单类对话框（如呼叫新代理人）可能没有常规角色名或无长对话文本，
+        # 只要右侧出现选项图标（talk_option_icon），直接进入选项识别与点击，避免被前置条件拦截。
+        if self._find_talk_option_icons(screen):
+            opt_result = self.try_talk_options(screen, allow_raw_ocr_fallback=True)
+            if opt_result is not None:
+                return opt_result
+
+        # 1. 有对话名称的
         area = self.ctx.screen_loader.get_area('迷失之地-大世界', '区域-对话角色名称')
         part = cv2_utils.crop_image_only(screen, area.rect)
         mask = cv2.inRange(part, (200, 200, 200), (255, 255, 255))
@@ -769,7 +781,7 @@ class LostVoidRunLevel(ZOperation):
 
         if len(ocr_result_map) > 0:  # 有可能在交互
             # 判断是否有选项
-            opt_result = self.try_talk_options(screen)
+            opt_result = self.try_talk_options(screen, allow_raw_ocr_fallback=True)
             if opt_result is not None:
                 return opt_result
 
@@ -777,7 +789,7 @@ class LostVoidRunLevel(ZOperation):
 
             return self.round_wait(f'尝试交互 {str(list(ocr_result_map.keys()))}', wait=0.5)
 
-        # 对话内容 特殊的 没有对话名称的
+        # 2. 对话内容 特殊的 没有对话名称的（含功能菜单短提示）
         area = self.ctx.screen_loader.get_area('迷失之地-大世界', '区域-对话内容')
         part = cv2_utils.crop_image_only(screen, area.rect)
         mask = cv2.inRange(part, (200, 200, 200), (255, 255, 255))
@@ -790,60 +802,112 @@ class LostVoidRunLevel(ZOperation):
             '（声音消失了，伸手从裂隙那头好像摸到了什么）',  # 零号业绩
             '这位似曾相识的研究员为我们准备了一些「礼物」。', '但当正要选择的时候，她却拦住了我们。',  # 助理研究员
         ]
+        menu_keyword_list = ('呼叫', '增援', '支援', '代理人')
 
         for ocr_result in ocr_result_map:
-            for special_talk in special_talk_list:
-                # 穷举比较麻烦 有超过10个字符的 就认为这里有对话吧
-                if len(ocr_result) <= 10 and not str_utils.find_by_lcs(gt(special_talk, 'game'), ocr_result):
-                    continue
+            is_special_or_long = len(ocr_result) > 10 or any(
+                str_utils.find_by_lcs(gt(special_talk, 'game'), ocr_result)
+                for special_talk in special_talk_list
+            )
+            is_menu_prompt = any(gt(kw, 'game') in ocr_result for kw in menu_keyword_list)
+            if not is_special_or_long and not is_menu_prompt:
+                continue
 
-                # 判断是否有选项
-                opt_result = self.try_talk_options(screen)
-                if opt_result is not None:
-                    return opt_result
+            # 判断是否有选项
+            opt_result = self.try_talk_options(screen, allow_raw_ocr_fallback=True)
+            if opt_result is not None:
+                return opt_result
 
-                self.ctx.controller.click(area.center)
-                return self.round_wait(f'尝试交互 {str(list(ocr_result_map.keys()))}', wait=0.5)
+            self.ctx.controller.click(area.center)
+            return self.round_wait(f'尝试交互 {str(list(ocr_result_map.keys()))}', wait=0.5)
 
-    def try_talk_options(self, screen: MatLike) -> OperationRoundResult | None:
+        return None
+
+    def _find_talk_option_icons(self, screen: MatLike) -> list[MatchResult]:
+        """在右侧对话选项区查找所有选项箭头图标，按 y 坐标从上到下排序并做同行去重。"""
+        area = self.ctx.screen_loader.get_area('迷失之地-大世界', '区域-右侧对话图标')
+        if area is None or not area.is_template_area:
+            return []
+
+        mrl = self.ctx.tm.crop_and_match_template(
+            screen,
+            area.rect,
+            area.template_sub_dir,
+            area.template_id,
+            threshold=area.template_match_threshold,
+            only_best=False,
+        )
+        icon_list = sorted(list(mrl), key=lambda mr: (mr.center.y, mr.center.x))
+        deduped: list[MatchResult] = []
+        for mr in icon_list:
+            if deduped and abs(mr.center.y - deduped[-1].center.y) < 25:
+                continue
+            deduped.append(mr)
+        return deduped
+
+    def try_talk_options(
+        self,
+        screen: MatLike,
+        allow_raw_ocr_fallback: bool = False,
+    ) -> OperationRoundResult | None:
         """
-        判断是否有对话选项
-        @return:
+        判断是否有对话选项并按行轮询点击。
+
+        优先用白字掩码 OCR；当功能菜单选项为高亮浅底黑字或彩色文字时，
+        白字掩码会滤空，此时在已确认对话/选项态下回退到原图 OCR，最后回退到多图标轮询。
         """
         area = self.ctx.screen_loader.get_area('迷失之地-大世界', '区域-右侧对话选项')
         part = cv2_utils.crop_image_only(screen, area.rect)
         mask = cv2.inRange(part, (200, 200, 200), (255, 255, 255))
         mask = cv2_utils.dilate(mask, 2)
         to_ocr = cv2.bitwise_and(part, part, mask=mask)
-        # cv2_utils.show_image(to_ocr, wait=0)
         ocr_result_map = self.ctx.ocr.run_ocr(to_ocr)
 
-        ocr_result_list = []
-        mr_list = []
+        if len(ocr_result_map) == 0 and allow_raw_ocr_fallback:
+            ocr_result_map = self.ctx.ocr.run_ocr(part)
+
+        raw_options: list[tuple[MatchResult, str]] = []
         for ocr_result, mrl in ocr_result_map.items():
-            if mrl.max is None:
+            cleaned = ocr_result.strip()
+            if not cleaned or mrl.max is None:
                 continue
-
             for mr in mrl:
-                mr_list.append(mr)
-                ocr_result_list.append(ocr_result)
+                raw_options.append((mr, cleaned))
 
-        if len(mr_list) > 0:
-            to_click_mr = mr_list[self.talk_opt_idx] if self.talk_opt_idx < len(mr_list) else mr_list[0]
-            to_click_ocr_result = ocr_result_list[self.talk_opt_idx] if self.talk_opt_idx < len(ocr_result_list) else ocr_result_list[0]
-            to_click_mr.add_offset(area.left_top)
+        # 按 y 坐标从上到下排序，同行拆分的文本块只保留一个点击点
+        raw_options.sort(key=lambda item: (item[0].center.y, item[0].center.x))
+        option_list: list[tuple[MatchResult, str]] = []
+        for mr, text in raw_options:
+            if option_list and abs(mr.center.y - option_list[-1][0].center.y) < 25:
+                continue
+            option_list.append((mr, text))
 
-            self.ctx.controller.click(to_click_mr.center)
-            self.talk_opt_idx += 1
+        if len(option_list) > 0:
+            opt_idx = self.talk_opt_idx % len(option_list)
+            to_click_mr, to_click_ocr_result = option_list[opt_idx]
+            click_point = Point(
+                to_click_mr.center.x + area.left_top.x,
+                to_click_mr.center.y + area.left_top.y,
+            )
+
+            self.ctx.controller.click(click_point)
+            self.talk_opt_idx = (opt_idx + 1) % len(option_list)
             return self.round_wait(f'尝试交互选项 {to_click_ocr_result}', wait=0.5)
-        else:
-            self.talk_opt_idx = 0
 
-        # 有可能选项里只有符号 识别不到 这时候用图标识别兜底
+        # OCR 仍识别不到（纯符号/强特效背景）时，按匹配到的全部选项图标轮询点击
+        icon_list = self._find_talk_option_icons(screen)
+        if len(icon_list) > 0:
+            icon_area = self.ctx.screen_loader.get_area('迷失之地-大世界', '区域-右侧对话图标')
+            opt_idx = self.talk_opt_idx % len(icon_list)
+            target_icon = icon_list[opt_idx]
+            click_x = min(target_icon.center.x + icon_area.left_top.x + 60, icon_area.x2 - 10)
+            click_y = target_icon.center.y + icon_area.left_top.y
+            self.ctx.controller.click(Point(click_x, click_y))
+            self.talk_opt_idx = (opt_idx + 1) % len(icon_list)
+            return self.round_wait(f'尝试交互选项图标 {opt_idx + 1}/{len(icon_list)}', wait=0.5)
 
-        result = self.round_by_find_and_click_area(screen, '迷失之地-大世界', '区域-右侧对话图标')
-        if result.is_success:
-            return self.round_wait('尝试交互选项图标', wait=0.5)
+        self.talk_opt_idx = 0
+        return None
 
     @node_from(from_name='交互处理', status='迷失之地-大世界')
     @node_from(from_name='交互处理', status='迷失之地-挑战结果')
