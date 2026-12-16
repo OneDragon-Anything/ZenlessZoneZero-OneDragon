@@ -118,6 +118,10 @@ class TaskHostingNavigator(ZOperation):
         self._mm_road_anchor: MatLike | None = None
         self._mm_road_anchor_time: float = 0.0
         self._mm_free_move_windows: int = 0
+        self._mm_macro_road_anchor: MatLike | None = None
+        self._mm_macro_anchor_time: float = 0.0
+        self._mm_macro_star_dist: float | None = None
+        self._mm_stationary_turn_streak: int = 0
         self._minimap_locked_color: str | None = None
         self._last_minimap_star_dist: float | None = None
         self._mm_last_view_angle: float | None = None
@@ -207,6 +211,36 @@ class TaskHostingNavigator(ZOperation):
         if self._mm_free_move_windows >= 3:
             self._stuck_times = 0
         return False, mad
+
+    def _check_minimap_macro_stuck(self, guidance: MiniMapGuidance, now: float) -> bool:
+        """长周期（12s）宏观位移看门狗：抓出原地打转、脱困后又走回原墙角等短期 MAD 漏检的疑似卡死。"""
+        if guidance.road_gray is None:
+            return False
+        if self._mm_macro_road_anchor is None:
+            self._mm_macro_road_anchor = guidance.road_gray.copy()
+            self._mm_macro_anchor_time = now
+            self._mm_macro_star_dist = guidance.star_distance_px
+            return False
+        if now - self._mm_macro_anchor_time < 12.0:
+            return False
+
+        valid = (guidance.road_gray > 0) | (self._mm_macro_road_anchor > 0)
+        mad = float(cv2.absdiff(guidance.road_gray, self._mm_macro_road_anchor)[valid].mean()) if np.any(valid) else 99.0
+        dist_improved = (
+            self._mm_macro_star_dist is not None
+            and (self._mm_macro_star_dist - guidance.star_distance_px) >= 10.0
+        )
+        self._mm_macro_road_anchor = guidance.road_gray.copy()
+        self._mm_macro_anchor_time = now
+        self._mm_macro_star_dist = guidance.star_distance_px
+        if mad < 4.5 and not dist_improved:
+            log.info(
+                '小地图 12s 宏观无进展 (mad=%.2f r=%.0f)，疑似卡死交由上层暂停处理',
+                mad,
+                guidance.star_distance_px,
+            )
+            return True
+        return False
 
     def _reset_stuck_anchor(self, target: TrackingDistanceTarget | None = None) -> None:
         self._static_move_frames = 0
@@ -380,6 +414,12 @@ class TaskHostingNavigator(ZOperation):
             self._mm_last_long_path_dots = guidance.path_dot_count
             self._mm_last_traj_target_angle = guidance.target_angle
 
+        # 0.2 长周期宏观无进展检测（12s 内地形与目标距离均无实质推进 → 立刻上报卡死，由上层自动暂停交给玩家）
+        if self._check_minimap_macro_stuck(guidance, now):
+            self._stop_all_movement()
+            self._mm_last_turn_px = 0
+            return self.round_success(status=self.STATUS_STUCK_LIMIT, wait=0.2)
+
         # 0.25 识别到已知上下层楼梯间小地图图形（如录像店二楼→一楼折返楼梯）且目标在北侧一楼时，
         #      直接脱离小地图虚线，按楼梯真实几何朝向与边墙走法一口气下到一楼，彻底杜绝半途回头上楼
         if now >= self._staircase_cooldown_until and guidance.star_offset.y < -10:
@@ -444,6 +484,12 @@ class TaskHostingNavigator(ZOperation):
             if self._is_moving:
                 self._stop_all_movement()
             self._reset_minimap_stuck(guidance)
+            self._mm_stationary_turn_streak += 1
+            if self._mm_stationary_turn_streak >= 22:
+                log.info('小地图连续原地转向 %d 帧无前进，疑似原地打转卡死，交由上层暂停处理', self._mm_stationary_turn_streak)
+                self._mm_stationary_turn_streak = 0
+                self._mm_last_turn_px = 0
+                return self.round_success(status=self.STATUS_STUCK_LIMIT, wait=0.2)
             # 1) 过冲衰减仅在跨越 0° 零点时生效（严禁在 ±180° 折返线处误判为过冲导致增益塌缩到 -0.35）
             if (
                 self._mm_last_stationary_diff is not None
@@ -480,6 +526,7 @@ class TaskHostingNavigator(ZOperation):
             )
         self._mm_last_stationary_diff = None
         self._mm_turn_commit_dir = 0
+        self._mm_stationary_turn_streak = 0
 
         # 3. 持续前进期间基于小地图静态地形环带快照（MAD）判卡死，免疫星标/虚线脉动动画
         if self._is_moving:
@@ -545,6 +592,7 @@ class TaskHostingNavigator(ZOperation):
         self._mm_last_turn_px = 0
         self._mm_last_stationary_diff = None
         self._mm_turn_commit_dir = 0
+        self._mm_stationary_turn_streak = 0
         self._reset_minimap_stuck()
 
         if pattern == 'random_play_stairs_top':
