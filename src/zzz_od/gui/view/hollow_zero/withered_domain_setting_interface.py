@@ -69,6 +69,7 @@ class WitheredDomainSettingInterface(VerticalScrollInterface, GroupIdMixin):
             title='托管模式',
             content='开启后自动查找并通关所有未初次通关的副本与难度，直至全部完成',
         )
+        self.hosting_mode_opt.value_changed.connect(self._on_hosting_mode_changed)
         left_layout.addWidget(self.hosting_mode_opt)
 
         # 创建一个组合框设置卡片，标题为“挑战副本”
@@ -168,6 +169,19 @@ class WitheredDomainSettingInterface(VerticalScrollInterface, GroupIdMixin):
         self.daily_plan_times_opt.init_with_adapter(get_prop_adapter(self.config, 'daily_plan_times'))
         self.extra_task_opt.init_with_adapter(get_prop_adapter(self.config, 'extra_task'))
         self.extra_exit_opt.init_with_adapter(get_prop_adapter(self.config, 'extra_exit'))
+        self._update_hosting_mode_state(self.config.hosting_mode)
+
+    def _on_hosting_mode_changed(self, enabled: bool) -> None:
+        self._update_hosting_mode_state(enabled)
+
+    def _update_hosting_mode_state(self, hosting_enabled: bool) -> None:
+        """托管模式开启时禁用与托管冲突的常规副本/次数/额外刷取配置，保留挑战配置可用。"""
+        normal_enabled = not hosting_enabled
+        self.mission_opt.setEnabled(normal_enabled)
+        self.weekly_plan_times_opt.setEnabled(normal_enabled)
+        self.daily_plan_times_opt.setEnabled(normal_enabled)
+        self.extra_task_opt.setEnabled(normal_enabled)
+        self.extra_exit_opt.setEnabled(normal_enabled)
 
     def _update_run_record_display(self) -> None:
         if self.run_record.period_reward_complete:
