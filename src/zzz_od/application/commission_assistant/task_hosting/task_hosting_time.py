@@ -12,6 +12,9 @@ from one_dragon.base.operation.operation_node import operation_node
 from one_dragon.base.operation.operation_round_result import OperationRoundResult
 from one_dragon.utils.i18_utils import gt
 from one_dragon.utils.log_utils import log
+from zzz_od.application.commission_assistant.task_hosting.tracking_utils import (
+    detect_overworld_screen,
+)
 from zzz_od.context.zzz_context import ZContext
 from zzz_od.operation.zzz_operation import ZOperation
 
@@ -101,10 +104,7 @@ class TaskHostingChangeTime(ZOperation):
         if is_time_panel_open(self.ctx, self.last_screenshot):
             return self.round_success(status='已打开时段面板', wait=0.2)
 
-        world_screen = self.check_and_update_current_screen(
-            self.last_screenshot,
-            screen_name_list=['大世界-普通', '大世界-勘域'],
-        )
+        world_screen = detect_overworld_screen(self.ctx, self.last_screenshot)
         if world_screen is not None:
             log.info('任务托管需要切换至「%s」，点按 T 呼出时段选择面板', self.target_period)
             self.ctx.controller.btn_press('t', press_time=0.1)
@@ -195,10 +195,7 @@ class TaskHostingChangeTime(ZOperation):
             if res.is_success:
                 return self.round_wait(status='确认时段切换弹窗', wait=1.0)
 
-        world_screen = self.check_and_update_current_screen(
-            self.last_screenshot,
-            screen_name_list=['大世界-普通', '大世界-勘域'],
-        )
+        world_screen = detect_overworld_screen(self.ctx, self.last_screenshot)
         if world_screen is not None:
             return self.round_success(status=self.STATUS_CHANGED, wait=0.5)
 

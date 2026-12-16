@@ -42,6 +42,7 @@ from zzz_od.application.commission_assistant.task_hosting.task_hosting_transport
 )
 from zzz_od.application.commission_assistant.task_hosting.tracking_utils import (
     detect_minimap_guidance,
+    detect_overworld_screen,
     detect_tracking_target,
     is_hdd_terminal_prompt,
     is_interact_btn_active,
@@ -201,7 +202,7 @@ class CommissionAssistantApp(ZApplication):
         if result.is_success:
             return self.round_wait(status='战斗画面-按键-交互', wait=1)
 
-        current_screen = self.check_and_update_current_screen(screen_name_list=['大世界-普通', '大世界-勘域'])
+        current_screen = detect_overworld_screen(self.ctx, self.last_screenshot)
         if current_screen is not None:
             return self.round_wait(status=current_screen, wait=1)
 
@@ -564,10 +565,7 @@ class CommissionAssistantApp(ZApplication):
                 self._hosting_saw_complete_banner = True
             if is_interact_btn_active(self.ctx, self.last_screenshot):
                 return self.round_success('返回托管分派', wait=0.1)
-            world_screen = self.check_and_update_current_screen(
-                self.last_screenshot,
-                screen_name_list=['大世界-普通', '大世界-勘域'],
-            )
+            world_screen = detect_overworld_screen(self.ctx, self.last_screenshot)
             if world_screen is not None:
                 return self.round_success('返回托管分派', wait=0.2)
             if (
@@ -792,10 +790,7 @@ class CommissionAssistantApp(ZApplication):
 
         # 2. 大世界探索态：永远最先读取并追踪当前任务（切换时段 → 按 V 呼出地图定位 → 交互/寻路）
         #    避免站在 HDD 终端或路人 NPC 前时，未先追踪当前任务就误按交互键抢跑进 HDD
-        world_screen = self.check_and_update_current_screen(
-            self.last_screenshot,
-            screen_name_list=['大世界-普通', '大世界-勘域'],
-        )
+        world_screen = detect_overworld_screen(self.ctx, self.last_screenshot)
         if world_screen is not None:
             # 若刚检测到「委托完成 / 任务完成」横幅并已返回大世界，直接自动暂停进程
             # （避免游戏自动切换追踪下一个无关主线任务导致误跑）

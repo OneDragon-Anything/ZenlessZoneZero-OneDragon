@@ -8,6 +8,9 @@ from one_dragon.base.operation.operation_node import operation_node
 from one_dragon.base.operation.operation_round_result import OperationRoundResult
 from one_dragon.utils.i18_utils import gt
 from one_dragon.utils.log_utils import log
+from zzz_od.application.commission_assistant.task_hosting.tracking_utils import (
+    detect_overworld_screen,
+)
 from zzz_od.context.zzz_context import ZContext
 from zzz_od.operation.back_to_normal_world import BackToNormalWorld
 from zzz_od.operation.transport import Transport
@@ -84,10 +87,7 @@ class TaskHostingTransport(ZOperation):
         ):
             return self.round_success(status='已呼出地图', wait=0.3)
 
-        world_screen = self.check_and_update_current_screen(
-            self.last_screenshot,
-            screen_name_list=['大世界-普通', '大世界-勘域'],
-        )
+        world_screen = detect_overworld_screen(self.ctx, self.last_screenshot)
         if world_screen is None:
             return self.round_fail(status='非大世界界面，跳过V键定位', wait=0.2)
 
@@ -115,6 +115,8 @@ class TaskHostingTransport(ZOperation):
             self.last_screenshot,
             screen_name_list=['绳网', '菜单', '大世界-普通', '大世界-勘域'],
         )
+        if current is None:
+            current = detect_overworld_screen(self.ctx, self.last_screenshot)
         if current == '绳网':
             return self.round_success(status='已在绳网', wait=0.3)
 
@@ -131,7 +133,7 @@ class TaskHostingTransport(ZOperation):
                 return self.round_wait(status='点击底部-绳网', wait=1.0)
             return self.round_retry(status='未找到底部-绳网', wait=0.5)
 
-        if current == '大世界-普通':
+        if current in ('大世界-普通', '大世界-剧情'):
             click_res = self.round_by_find_and_click_area(
                 self.last_screenshot,
                 '大世界-普通',
@@ -270,10 +272,7 @@ class TaskHostingTransport(ZOperation):
             return self.round_retry(status='地图已打开，等待前往按钮出现', wait=0.4)
 
         # 4. 仍在大世界：首次等一帧防止按 V 打开地图动画延迟；连续 2 轮仍在大世界说明目标已在附近
-        world_screen = self.check_and_update_current_screen(
-            self.last_screenshot,
-            screen_name_list=['大世界-普通', '大世界-勘域'],
-        )
+        world_screen = detect_overworld_screen(self.ctx, self.last_screenshot)
         if world_screen is not None:
             self._world_stay_rounds += 1
             if self._world_stay_rounds >= 2:
@@ -290,10 +289,7 @@ class TaskHostingTransport(ZOperation):
     @node_from(from_name='处理前往跳转', status=STATUS_CONFIRMED_TP)
     @operation_node(name='等待传送落地', node_max_retry_times=30)
     def wait_transport_landing(self) -> OperationRoundResult:
-        world_screen = self.check_and_update_current_screen(
-            self.last_screenshot,
-            screen_name_list=['大世界-普通', '大世界-勘域'],
-        )
+        world_screen = detect_overworld_screen(self.ctx, self.last_screenshot)
         if world_screen is not None:
             return self.round_success(status=self.STATUS_TRANSPORTED, wait=0.5)
 
