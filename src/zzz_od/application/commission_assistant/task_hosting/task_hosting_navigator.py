@@ -91,6 +91,8 @@ class TaskHostingNavigator(ZOperation):
 
         self._screen_center_x: float = ctx.controller.standard_width / 2
         self._is_moving: bool = False
+        self._is_sprinting: bool = False
+        self._sprint_allowed: bool = True
         self._move_started_at: float = 0.0
         self._last_target_center: Point | None = None
         self._last_distance: float | None = None
@@ -145,6 +147,8 @@ class TaskHostingNavigator(ZOperation):
 
     def handle_init(self) -> None:
         self._is_moving = False
+        self._is_sprinting = False
+        self._sprint_allowed = True
         self._move_started_at = 0.0
         self._last_target_center = None
         self._last_distance = None
@@ -354,6 +358,10 @@ class TaskHostingNavigator(ZOperation):
                 if track_info.is_empty:
                     self._stop_all_movement()
                     return self.round_success(status=self.STATUS_TASK_COMPLETED, wait=0.3)
+                # 潜行/潜入任务中 Shift/闪避键会切换潜行状态，禁用自动疾跑
+                self._sprint_allowed = not any(kw in track_info.summary for kw in ('潜行', '潜入'))
+                if not self._sprint_allowed:
+                    self._set_sprinting(False)
         elif in_battle_hud:
             if not self.allow_battle_zone_move:
                 self._stop_all_movement()
@@ -584,8 +592,13 @@ class TaskHostingNavigator(ZOperation):
             self._start_moving_forward()
             self._reset_minimap_stuck(guidance)
 
+        # 中远距离（r > 32px）且航向基本对准（|diff| <= 28°）时按住 Shift(dodge) 疾跑；近距或大拐弯切回慢跑防冲过头
+        should_sprint = guidance.star_distance_px > 32.0 and abs(diff) <= 28.0
+        self._set_sprinting(should_sprint)
+        move_label = '沿轨迹疾跑' if self._is_sprinting else '沿轨迹前进'
+
         return self.round_wait(
-            status=f'沿轨迹前进 ({guidance.color_name}/{mode_tag} diff={diff:+.1f}° r={guidance.star_distance_px:.0f})',
+            status=f'{move_label} ({guidance.color_name}/{mode_tag} diff={diff:+.1f}° r={guidance.star_distance_px:.0f})',
             wait_round_time=0.08,
         )
 
@@ -752,12 +765,17 @@ class TaskHostingNavigator(ZOperation):
             self._start_moving_forward()
             self._reset_stuck_anchor(target)
 
+        # 3D 距离标 > 6m 且基本居中时按住 Shift(dodge) 疾跑，近距切回普通走动便于精准触发交互
+        should_sprint = (target.distance is None or target.distance > 6.0) and abs(diff_x) <= 220
+        self._set_sprinting(should_sprint)
+        move_label = '连续疾跑追踪' if self._is_sprinting else '连续追踪移动'
+
         self._last_target_center = target.center
         if target.distance is not None:
             self._last_distance = target.distance
 
         return self.round_wait(
-            status=f'连续追踪移动 ({target.source} {dist_label} dx={int(diff_x)})',
+            status=f'{move_label} ({target.source} {dist_label} dx={int(diff_x)})',
             wait_round_time=0.1,
         )
 
@@ -865,6 +883,21 @@ class TaskHostingNavigator(ZOperation):
         self._prefer_left_escape = not self._prefer_left_escape
         self.ctx.controller.move_w(press=True, press_time=forward_time, release=True)
 
+    def _set_sprinting(self, active: bool) -> None:
+        """按条件启停疾跑（Shift / 闪避键）：必须在按住 W 至少 80ms 后触发，确保进入向前疾跑而非原地后撤闪避。"""
+        if active:
+            if (
+                not self._is_sprinting
+                and self._is_moving
+                and self._sprint_allowed
+                and (time.monotonic() - self._move_started_at) >= 0.08
+            ):
+                self._is_sprinting = True
+                self.ctx.controller.dodge(press=True)
+        elif self._is_sprinting:
+            self._is_sprinting = False
+            self.ctx.controller.dodge(release=True)
+
     def _start_moving_forward(self) -> None:
         if not self._is_moving:
             self._is_moving = True
@@ -872,6 +905,7 @@ class TaskHostingNavigator(ZOperation):
             self.ctx.controller.start_moving_forward()
 
     def _stop_all_movement(self) -> None:
+        self._set_sprinting(False)
         self._is_moving = False
         self.ctx.controller.stop_moving_forward()
 
