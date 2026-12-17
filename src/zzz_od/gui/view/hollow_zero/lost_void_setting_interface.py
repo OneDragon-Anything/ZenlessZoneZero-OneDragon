@@ -14,6 +14,7 @@ from one_dragon_qt.widgets.setting_card.combo_box_setting_card import (
 )
 from one_dragon_qt.widgets.setting_card.help_card import HelpCard
 from one_dragon_qt.widgets.setting_card.spin_box_setting_card import SpinBoxSettingCard
+from one_dragon_qt.widgets.setting_card.switch_setting_card import SwitchSettingCard
 from one_dragon_qt.widgets.vertical_scroll_interface import VerticalScrollInterface
 from zzz_od.application.hollow_zero.lost_void import lost_void_const
 from zzz_od.application.hollow_zero.lost_void.lost_void_challenge_config import (
@@ -26,6 +27,9 @@ from zzz_od.application.hollow_zero.lost_void.lost_void_config import (
 )
 from zzz_od.application.hollow_zero.lost_void.lost_void_run_record import (
     LostVoidRunRecord,
+)
+from zzz_od.application.hollow_zero.lost_void.purge_hosting import (
+    PURGE_DIFFICULTY_OPTIONS,
 )
 
 if TYPE_CHECKING:
@@ -65,6 +69,24 @@ class LostVoidSettingInterface(VerticalScrollInterface, GroupIdMixin):
 
         self.help_opt = HelpCard(url='https://one-dragon.com/zzz/zh/feat/feat_one_dragon/lost_void.html')
         left_layout.addWidget(self.help_opt)
+
+        self.purge_hosting_mode_opt = SwitchSettingCard(
+            icon=FluentIcon.ROBOT,
+            title='战线肃清托管模式',
+            content='固定难度后自动依次通关 0-9 所有未完成的以太浓度',
+        )
+        self.purge_hosting_mode_opt.value_changed.connect(self._on_purge_hosting_mode_changed)
+        left_layout.addWidget(self.purge_hosting_mode_opt)
+
+        self.purge_hosting_difficulty_opt = ComboBoxSettingCard(
+            icon=FluentIcon.SPEED_HIGH,
+            title='托管目标难度',
+            content='战线肃清托管模式下固定挑战的难度',
+        )
+        self.purge_hosting_difficulty_opt.set_options_by_list(
+            [ConfigItem(diff) for diff in PURGE_DIFFICULTY_OPTIONS]
+        )
+        left_layout.addWidget(self.purge_hosting_difficulty_opt)
 
         self.mission_opt = ComboBoxSettingCard(
             icon=FluentIcon.GAME,  # 选择与挑战相关的图标
@@ -142,12 +164,30 @@ class LostVoidSettingInterface(VerticalScrollInterface, GroupIdMixin):
         self._update_challenge_config_options()
         self.challenge_config_opt.init_with_adapter(get_prop_adapter(self.config, 'challenge_config'))
 
+        self.purge_hosting_mode_opt.init_with_adapter(get_prop_adapter(self.config, 'purge_hosting_mode'))
+        self.purge_hosting_difficulty_opt.init_with_adapter(get_prop_adapter(self.config, 'purge_hosting_difficulty'))
         self.mission_opt.init_with_adapter(get_prop_adapter(self.config, 'mission_name'))
         self._update_run_record_display()
 
         self.daily_plan_times_opt.init_with_adapter(get_prop_adapter(self.config, 'daily_plan_times'))
         self.task_type_opt.init_with_adapter(get_prop_adapter(self.config, 'extra_task'))
         self.weekly_plan_times_opt.init_with_adapter(get_prop_adapter(self.config, 'weekly_plan_times'))
+        self._update_purge_hosting_state(self.config.purge_hosting_mode)
+
+    def _on_purge_hosting_mode_changed(self, enabled: bool) -> None:
+        if enabled and self.config.mission_name != '战线肃清':
+            self.config.mission_name = '战线肃清'
+            self.mission_opt.setValue('战线肃清', emit_signal=False)
+        self._update_purge_hosting_state(enabled)
+
+    def _update_purge_hosting_state(self, hosting_enabled: bool) -> None:
+        """战线肃清托管开启时禁用常规副本/目标/次数设置，启用托管目标难度选择。"""
+        normal_enabled = not hosting_enabled
+        self.purge_hosting_difficulty_opt.setEnabled(hosting_enabled)
+        self.mission_opt.setEnabled(normal_enabled)
+        self.task_type_opt.setEnabled(normal_enabled)
+        self.daily_plan_times_opt.setEnabled(normal_enabled)
+        self.weekly_plan_times_opt.setEnabled(normal_enabled)
 
     def _update_run_record_display(self) -> None:
         if self.run_record.bounty_commission_complete:
