@@ -27,6 +27,23 @@ from zzz_od.application.hollow_zero.lost_void.lost_void_run_record import (
 from zzz_od.application.hollow_zero.lost_void.operation.lost_void_run_level import (
     LostVoidRunLevel,
 )
+from zzz_od.application.hollow_zero.lost_void.purge_hosting import (
+    POS_ETHER_TOGGLE,
+    POS_REWARD_ENTRY,
+    POS_REWARD_MODAL_CLOSE,
+    PURGE_DIFFICULTY_OPTIONS,
+    PURGE_HOSTING_MAX_ETHER,
+    RECT_DIFF_BTN,
+    RECT_DIFF_LIST,
+    choose_next_ether_activity,
+    detect_ether_modifier_toggles,
+    is_ether_panel_expanded,
+    is_reward_modal_open,
+    normalize_difficulty_name,
+    parse_current_difficulty,
+    parse_ether_activity_bar,
+    parse_reward_modal_frame,
+)
 from zzz_od.application.zzz_application import ZApplication
 from zzz_od.context.zzz_context import ZContext
 from zzz_od.game_data.agent import Agent
@@ -43,6 +60,9 @@ class LostVoidApp(ZApplication):
     STATUS_ENOUGH_TIMES: ClassVar[str] = '完成通关次数'
     STATUS_AGAIN: ClassVar[str] = '继续挑战'
     STATUS_AGAIN_MATRIX: ClassVar[str] = '继续挑战-矩阵行动'
+    STATUS_PURGE_HOSTING_DONE: ClassVar[str] = '战线肃清托管全部完成'
+    STATUS_PURGE_RECHECK: ClassVar[str] = '需重查以太浓度'
+    PURGE_HOSTING_MAX_ATTEMPTS: ClassVar[int] = 2
 
     def __init__(self, ctx: ZContext,
                  lost_void_debug: bool = False,
@@ -68,13 +88,41 @@ class LostVoidApp(ZApplication):
 
         self.use_priority_agent: bool = False  # 本次挑战是否使用了UP代理人
 
+        # 战线肃清托管模式状态（0-9 以太浓度依次首通）
+        self._purge_target_ether: int | None = None
+        self._purge_attempt_counts: dict[int, int] = {}
+        self._purge_skipped_levels: set[int] = set()
+        self._purge_claimed_map: dict[int, bool] = {}
+        self._purge_scan_phase: str = 'open'
+        self._purge_scan_scrolls: int = 0
+        self._purge_scan_no_change: int = 0
+        self._purge_adjust_scrolls: int = 0
+
         # debug
         self.lost_void_debug = lost_void_debug
 
+    def _is_purge_hosting_mode(self) -> bool:
+        return bool(self.config.purge_hosting_mode)
+
+    def _get_effective_mission_name(self) -> str:
+        if self._is_purge_hosting_mode():
+            return '战线肃清'
+        return self.config.mission_name
+
     @operation_node(name='初始化加载', is_start_node=True)
     def init_for_lost_void(self) -> OperationRoundResult:
-        # 检查分配给今天的任务是否完成
-        if self.run_record.is_finished_by_day:
+        # 重置本次托管运行状态
+        self._purge_target_ether = None
+        self._purge_attempt_counts.clear()
+        self._purge_skipped_levels.clear()
+        self._purge_claimed_map.clear()
+        self._purge_scan_phase = 'open'
+        self._purge_scan_scrolls = 0
+        self._purge_scan_no_change = 0
+        self._purge_adjust_scrolls = 0
+
+        # 非托管模式下检查分配给今天的任务是否完成
+        if not self._is_purge_hosting_mode() and self.run_record.is_finished_by_day:
             return self.round_success(LostVoidApp.STATUS_ENOUGH_TIMES)
 
         try:
@@ -82,6 +130,12 @@ class LostVoidApp(ZApplication):
             self.ctx.lost_void.init_before_run()
         except Exception:
             return self.round_fail('初始化失败')
+        if self._is_purge_hosting_mode():
+            log.info(
+                '战线肃清托管模式已开启，目标难度: [%s]，将依次通关 0-%d 未完成以太浓度',
+                self.config.purge_hosting_difficulty,
+                PURGE_HOSTING_MAX_ETHER,
+            )
         return self.round_success(LostVoidApp.STATUS_AGAIN)
 
     @node_from(from_name='初始化加载', status=STATUS_AGAIN)
@@ -116,8 +170,12 @@ class LostVoidApp(ZApplication):
             return self.round_success('迷失之地-大世界')
 
         # 2. 已处于准备流程中间页，直接跳转到对应的续跑节点，避免误跳回「前往迷失之地-入口」死等
-        mission_name = self.config.mission_name
+        mission_name = self._get_effective_mission_name()
         target_mission_screen = f'迷失之地-{mission_name}'
+
+        if self._is_purge_hosting_mode() and is_reward_modal_open(self.ctx, self.last_screenshot):
+            log.info('识别到战线肃清 [挑战奖励] 弹窗，直接接续托管准备流程')
+            return self.round_success('当前副本画面')
 
         prep_screens = [
             '迷失之地-矩阵行动-编队选择',
@@ -238,6 +296,9 @@ class LostVoidApp(ZApplication):
 
         :return: 操作结果
         """
+        if self._is_purge_hosting_mode():
+            return self.round_success(LostVoidApp.STATUS_AGAIN)
+
         if not self.config.is_bounty_commission_mode:
             if self.run_record.is_finished_by_day:
                 return self.round_success(LostVoidApp.STATUS_ENOUGH_TIMES)
@@ -521,7 +582,7 @@ class LostVoidApp(ZApplication):
     @node_from(from_name='识别悬赏委托完成进度', status=STATUS_AGAIN)
     @operation_node(name='前往副本画面')
     def goto_mission_screen(self) -> OperationRoundResult:
-        return self.round_by_goto_screen(screen_name=f'迷失之地-{self.config.mission_name}')
+        return self.round_by_goto_screen(screen_name=f'迷失之地-{self._get_effective_mission_name()}')
 
     @node_from(from_name='识别初始画面', status='当前副本画面')
     @node_from(from_name='前往副本画面')
@@ -531,7 +592,10 @@ class LostVoidApp(ZApplication):
         针对不同的副本类型 进行对应的所需识别
         :return:
         """
-        mission_name = self.config.mission_name
+        if self._is_purge_hosting_mode():
+            return self.round_success('战线肃清托管准备')
+
+        mission_name = self._get_effective_mission_name()
 
         # 如果是特遣调查 则额外识别当期UP角色
         if mission_name == '特遣调查':
@@ -552,7 +616,266 @@ class LostVoidApp(ZApplication):
         else:
             return self.round_success()
 
+    # ========== 战线肃清托管模式节点（难度锁定 + 0-9 以太浓度自动递进） ==========
+
+    @node_from(from_name='副本画面识别', status='战线肃清托管准备')
+    @operation_node(name='战线肃清-选择托管难度', node_max_retry_times=15)
+    def purge_select_difficulty(self) -> OperationRoundResult:
+        if is_reward_modal_open(self.ctx, self.last_screenshot):
+            self.ctx.controller.click(POS_REWARD_MODAL_CLOSE)
+            return self.round_wait('关闭挑战奖励弹窗', wait=0.8)
+
+        target_diff = self.config.purge_hosting_difficulty
+        current_diff = parse_current_difficulty(self.ctx, self.last_screenshot)
+
+        # 检查下拉列表是否已展开
+        dropdown_ocr = self.ctx.ocr_service.get_ocr_result_list(
+            image=self.last_screenshot,
+            rect=RECT_DIFF_LIST,
+            crop_first=True,
+        )
+        dropdown_items: list[tuple[str, MatchResult]] = []
+        for mr in dropdown_ocr:
+            d = normalize_difficulty_name(mr.data or '')
+            if d is not None:
+                dropdown_items.append((d, mr))
+
+        if current_diff == target_diff and len(dropdown_items) < 2:
+            self._purge_claimed_map.clear()
+            self._purge_scan_phase = 'open'
+            self._purge_scan_scrolls = 0
+            self._purge_scan_no_change = 0
+            log.info('战线肃清托管: 已确认目标难度 [%s]', target_diff)
+            return self.round_success(f'已选定{target_diff}')
+
+        if len(dropdown_items) >= 2:
+            for d, mr in dropdown_items:
+                if d == target_diff:
+                    self.ctx.controller.click(mr.center)
+                    return self.round_wait(f'选择{target_diff}', wait=1)
+
+            # 目标难度不在当前可见下拉项中（例如难度一在上方），滚动列表查找
+            visible_indices = [
+                PURGE_DIFFICULTY_OPTIONS.index(d)
+                for d, _ in dropdown_items
+                if d in PURGE_DIFFICULTY_OPTIONS
+            ]
+            target_idx = (
+                PURGE_DIFFICULTY_OPTIONS.index(target_diff)
+                if target_diff in PURGE_DIFFICULTY_OPTIONS
+                else 4
+            )
+            if visible_indices and target_idx < min(visible_indices):
+                self.ctx.controller.drag_to(start=Point(1690, 170), end=Point(1690, 380), duration=0.4)
+            else:
+                self.ctx.controller.drag_to(start=Point(1690, 380), end=Point(1690, 170), duration=0.4)
+            return self.round_retry(f'滚动难度列表查找{target_diff}', wait=0.8)
+
+        # 展开右上角难度下拉框
+        self.ctx.controller.click(RECT_DIFF_BTN.center)
+        return self.round_wait('展开难度列表', wait=0.8)
+
+    @node_from(from_name='战线肃清-选择托管难度')
+    @node_from(from_name='战线肃清-调整以太浓度', status=STATUS_PURGE_RECHECK)
+    @operation_node(name='战线肃清-检查以太浓度进度', node_max_retry_times=30)
+    def purge_scan_ether_progress(self) -> OperationRoundResult:
+        modal_open = is_reward_modal_open(self.ctx, self.last_screenshot)
+
+        if self._purge_scan_phase == 'open':
+            if not modal_open:
+                self.ctx.controller.click(POS_REWARD_ENTRY)
+                return self.round_retry('打开挑战奖励弹窗', wait=0.8)
+
+            frame_map = parse_reward_modal_frame(self.ctx, self.last_screenshot)
+            for k, v in frame_map.items():
+                self._purge_claimed_map[k] = self._purge_claimed_map.get(k, False) or v
+
+            self._purge_scan_scrolls = 0
+            self._purge_scan_no_change = 0
+            if 0 not in self._purge_claimed_map:
+                self._purge_scan_phase = 'scroll_top'
+            else:
+                self._purge_scan_phase = 'scan_down'
+            return self.round_wait('挑战奖励弹窗已打开', wait=0.3)
+
+        if self._purge_scan_phase == 'scroll_top':
+            if not modal_open:
+                self._purge_scan_phase = 'open'
+                return self.round_retry('挑战奖励弹窗意外关闭，重新打开', wait=0.8)
+
+            frame_map = parse_reward_modal_frame(self.ctx, self.last_screenshot)
+            for k, v in frame_map.items():
+                self._purge_claimed_map[k] = self._purge_claimed_map.get(k, False) or v
+
+            if 0 in self._purge_claimed_map or self._purge_scan_scrolls >= 2:
+                self._purge_scan_phase = 'scan_down'
+                self._purge_scan_scrolls = 0
+                self._purge_scan_no_change = 0
+                return self.round_wait('到达挑战奖励顶部，开始向下扫描', wait=0.3)
+
+            self.ctx.controller.drag_to(start=Point(960, 440), end=Point(960, 780), duration=0.4)
+            self._purge_scan_scrolls += 1
+            return self.round_wait('向上滚动检查首次通关奖励', wait=0.6)
+
+        if self._purge_scan_phase == 'scan_down':
+            if not modal_open:
+                self._purge_scan_phase = 'open'
+                return self.round_retry('挑战奖励弹窗意外关闭，重新打开', wait=0.8)
+
+            frame_map = parse_reward_modal_frame(self.ctx, self.last_screenshot)
+            before_keys = set(self._purge_claimed_map.keys())
+            for k, v in frame_map.items():
+                self._purge_claimed_map[k] = self._purge_claimed_map.get(k, False) or v
+            after_keys = set(self._purge_claimed_map.keys())
+
+            if after_keys == before_keys:
+                self._purge_scan_no_change += 1
+            else:
+                self._purge_scan_no_change = 0
+
+            # 已从顶部顺序扫描，一旦发现首个 0-9 内未领取且未跳过的浓度即可提前结束扫描
+            early_target = choose_next_ether_activity(
+                self._purge_claimed_map,
+                max_target=PURGE_HOSTING_MAX_ETHER,
+                skipped_levels=self._purge_skipped_levels,
+            )
+            all_0_9_seen = all(lvl in self._purge_claimed_map for lvl in range(1, PURGE_HOSTING_MAX_ETHER + 1))
+
+            if (early_target is not None
+                    or all_0_9_seen
+                    or self._purge_scan_no_change >= 2
+                    or self._purge_scan_scrolls >= 7):
+                self._purge_scan_phase = 'close'
+                return self.round_wait('挑战奖励扫描完成，关闭弹窗', wait=0.2)
+
+            self.ctx.controller.drag_to(start=Point(960, 760), end=Point(960, 440), duration=0.4)
+            self._purge_scan_scrolls += 1
+            return self.round_wait('向下滚动扫描以太活性奖励', wait=0.6)
+
+        # phase == 'close'
+        if modal_open:
+            self.ctx.controller.click(POS_REWARD_MODAL_CLOSE)
+            return self.round_wait('关闭挑战奖励弹窗', wait=0.6)
+
+        if not self._purge_claimed_map:
+            self._purge_scan_phase = 'open'
+            return self.round_retry('未解析到任何挑战奖励条目，重新扫描', wait=0.8)
+
+        while True:
+            next_lvl = choose_next_ether_activity(
+                self._purge_claimed_map,
+                max_target=PURGE_HOSTING_MAX_ETHER,
+                skipped_levels=self._purge_skipped_levels,
+            )
+            if next_lvl is None:
+                break
+            attempts = self._purge_attempt_counts.get(next_lvl, 0)
+            if attempts >= self.PURGE_HOSTING_MAX_ATTEMPTS:
+                log.warning(
+                    '战线肃清托管: 以太浓度 %d 已尝试 %d 次仍未完成首通，跳过该浓度',
+                    next_lvl, attempts,
+                )
+                self._purge_skipped_levels.add(next_lvl)
+                continue
+            break
+
+        summary = ', '.join(
+            f'{lvl}:{"已通" if claimed else "未通"}'
+            for lvl, claimed in sorted(self._purge_claimed_map.items())
+            if lvl <= PURGE_HOSTING_MAX_ETHER
+        )
+        log.info(
+            '战线肃清托管进度 [%s]: {%s} -> 下一目标以太浓度=%s',
+            self.config.purge_hosting_difficulty, summary, next_lvl,
+        )
+
+        if next_lvl is None:
+            if self._purge_skipped_levels:
+                log.warning(
+                    '战线肃清托管结束：剩余未通浓度均已跳过或不可达 (%s)',
+                    sorted(self._purge_skipped_levels),
+                )
+            else:
+                log.info(
+                    '战线肃清托管完成：[%s] 0-%d 以太浓度已全部通关！',
+                    self.config.purge_hosting_difficulty,
+                    PURGE_HOSTING_MAX_ETHER,
+                )
+            return self.round_success(LostVoidApp.STATUS_PURGE_HOSTING_DONE)
+
+        self._purge_target_ether = next_lvl
+        self._purge_attempt_counts[next_lvl] = self._purge_attempt_counts.get(next_lvl, 0) + 1
+        self._purge_adjust_scrolls = 0
+        log.info(
+            '战线肃清托管选择以太浓度 [%d] (第 %d 次尝试)',
+            next_lvl, self._purge_attempt_counts[next_lvl],
+        )
+        return self.round_success(f'目标以太浓度-{next_lvl}')
+
+    @node_from(from_name='战线肃清-检查以太浓度进度')
+    @operation_node(name='战线肃清-调整以太浓度', node_max_retry_times=30)
+    def purge_set_ether_activity(self) -> OperationRoundResult:
+        target = self._purge_target_ether if self._purge_target_ether is not None else 0
+        ether_info = parse_ether_activity_bar(self.ctx, self.last_screenshot)
+        if ether_info is None:
+            if target == 0:
+                log.info('战线肃清托管: 当前难度无以太活性栏，直接以默认浓度 0 开始挑战')
+                return self.round_success('无以太活性栏直接开始')
+            return self.round_retry('未识别到以太活性栏', wait=0.8)
+
+        cur_ether, max_ether = ether_info
+        effective_target = min(target, max_ether)
+        expanded = is_ether_panel_expanded(self.ctx, self.last_screenshot)
+
+        if cur_ether == effective_target:
+            if expanded:
+                self.ctx.controller.click(POS_ETHER_TOGGLE)
+                return self.round_wait('收起以太活性面板以选择周期增益', wait=0.8)
+            log.info('战线肃清托管: 以太浓度已调整为 %d/%d，进入备战流程', cur_ether, max_ether)
+            return self.round_success(f'以太浓度就绪-{cur_ether}')
+
+        if not expanded:
+            self.ctx.controller.click(POS_ETHER_TOGGLE)
+            return self.round_wait('展开以太活性词条面板', wait=0.8)
+
+        toggles = detect_ether_modifier_toggles(self.last_screenshot)
+        if cur_ether < effective_target:
+            for t in toggles:
+                if not t.enabled:
+                    self.ctx.controller.click(t.center)
+                    self._purge_adjust_scrolls = 0
+                    return self.round_wait(f'勾选以太词条 ({cur_ether}->{effective_target})', wait=0.6)
+        else:
+            for t in reversed(toggles):
+                if t.enabled:
+                    self.ctx.controller.click(t.center)
+                    self._purge_adjust_scrolls = 0
+                    return self.round_wait(f'取消以太词条 ({cur_ether}->{effective_target})', wait=0.6)
+
+        # 当前可见区域没有可操作的目标词条，滚动列表继续查找
+        if self._purge_adjust_scrolls >= 8:
+            log.warning(
+                '战线肃清托管: 遍历词条列表后仍无法将以太浓度从 %d 调至 %d（可能尚未解锁），跳过该浓度',
+                cur_ether, effective_target,
+            )
+            self._purge_skipped_levels.add(target)
+            if expanded:
+                self.ctx.controller.click(POS_ETHER_TOGGLE)
+            self._purge_claimed_map.clear()
+            self._purge_scan_phase = 'open'
+            self._purge_scan_scrolls = 0
+            self._purge_scan_no_change = 0
+            return self.round_success(LostVoidApp.STATUS_PURGE_RECHECK, wait=0.8)
+
+        if self._purge_adjust_scrolls < 4:
+            self.ctx.controller.drag_to(start=Point(1400, 720), end=Point(1400, 400), duration=0.45)
+        else:
+            self.ctx.controller.drag_to(start=Point(1400, 400), end=Point(1400, 720), duration=0.45)
+        self._purge_adjust_scrolls += 1
+        return self.round_retry(f'滚动以太词条列表 ({cur_ether}/{effective_target})', wait=0.6)
+
     @node_from(from_name='副本画面识别')
+    @node_from(from_name='战线肃清-调整以太浓度')
     @operation_node(name='打开调查战略列表')
     def open_strategy_list(self) -> OperationRoundResult:
         return self.round_by_click_area('迷失之地-战线肃清', '按钮-调查战略',
@@ -736,7 +1059,7 @@ class LostVoidApp(ZApplication):
     @node_from(from_name='选择调查战略')
     @operation_node(name='选择周期增益')
     def choose_buff(self) -> OperationRoundResult:
-        mission_name = self.config.mission_name
+        mission_name = self._get_effective_mission_name()
         if mission_name == '特遣调查':
             return self.round_success(status='无需选择')
         else:
@@ -761,7 +1084,7 @@ class LostVoidApp(ZApplication):
         :return:
         """
         self.use_priority_agent = False
-        mission_name = self.config.mission_name
+        mission_name = self._get_effective_mission_name()
         if mission_name == '特遣调查':
             # 本周第一次挑战 且开启了优先级配队
             if (self.ctx.lost_void.challenge_config.choose_team_by_priority
@@ -843,8 +1166,22 @@ class LostVoidApp(ZApplication):
         return self.round_by_op_result(op_result)
 
     @node_from(from_name='层间移动', status=LostVoidRunLevel.STATUS_COMPLETE)
-    @operation_node(name='通关后处理')
+    @operation_node(name='通关后处理', node_max_retry_times=30)
     def after_complete(self) -> OperationRoundResult:
+        if self._is_purge_hosting_mode():
+            # 战线肃清通关后可能直接返回战线肃清准备页或迷失之地入口，亦可能弹出首通奖励确认框
+            confirm = self.round_by_find_and_click_area(self.last_screenshot, '大世界', '对话框确认')
+            if confirm.is_success:
+                return self.round_wait(confirm.status, wait=0.8)
+
+            landed = self.check_and_update_current_screen(
+                self.last_screenshot,
+                screen_name_list=['迷失之地-战线肃清', '迷失之地-入口-周期', '迷失之地-入口-常规'],
+            )
+            if landed is not None:
+                self.run_record.add_complete_times()
+                return self.round_success(landed)
+
         result = self._wait_for_lost_void_entry()
         if not result.is_success:
             return result
@@ -887,6 +1224,7 @@ class LostVoidApp(ZApplication):
 
     @node_from(from_name='全部领取')
     @node_from(from_name='全部领取', success=False)
+    @node_from(from_name='战线肃清-检查以太浓度进度', status=STATUS_PURGE_HOSTING_DONE)
     @operation_node(name='完成后返回')
     def back_at_last(self) -> OperationRoundResult:
         op = BackToNormalWorld(self.ctx)
