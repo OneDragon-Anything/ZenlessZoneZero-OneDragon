@@ -37,6 +37,7 @@ from zzz_od.application.hollow_zero.lost_void.purge_hosting import (
     RECT_DIFF_LIST,
     choose_next_ether_activity,
     detect_ether_modifier_toggles,
+    has_selected_periodic_buff,
     is_ether_panel_expanded,
     is_reward_modal_open,
     normalize_difficulty_name,
@@ -1059,6 +1060,16 @@ class LostVoidApp(ZApplication):
     @node_from(from_name='选择调查战略')
     @operation_node(name='选择周期增益')
     def choose_buff(self) -> OperationRoundResult:
+        if self._is_purge_hosting_mode():
+            if has_selected_periodic_buff(self.last_screenshot):
+                log.info('战线肃清托管: 周期增益已有默认选中项，保持当前选择')
+                return self.round_success(status='保持默认周期增益')
+            log.info('战线肃清托管: 未检测到已选周期增益，选择最后一个（第三个）')
+            return self.round_by_click_area(
+                '迷失之地-战线肃清',
+                '周期增益-第三个',
+                success_wait=1, retry_wait=1)
+
         mission_name = self._get_effective_mission_name()
         if mission_name == '特遣调查':
             return self.round_success(status='无需选择')

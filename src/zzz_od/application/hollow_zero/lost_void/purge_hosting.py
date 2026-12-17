@@ -35,6 +35,11 @@ RECT_ETHER_BAR = Rect(990, 830, 1400, 885)
 POS_ETHER_TOGGLE = Point(1785, 857)
 RECT_ETHER_MOD_LIST = Rect(980, 350, 1820, 795)
 RECT_ETHER_CIRCLE_STRIP = Rect(1756, 350, 1816, 795)
+PERIODIC_BUFF_CHECK_CENTERS: tuple[Point, ...] = (
+    Point(1769, 452),
+    Point(1769, 596),
+    Point(1769, 740),
+)
 
 POS_REWARD_ENTRY = Point(104, 1028)
 RECT_REWARD_MODAL_TITLE = Rect(440, 195, 650, 265)
@@ -195,6 +200,31 @@ def detect_ether_modifier_toggles(screen_rgb: MatLike) -> list[ModifierToggle]:
         )
 
     return toggles
+
+
+def has_selected_periodic_buff(screen_rgb: MatLike) -> bool:
+    """
+    判断「迷失之地-战线肃清」周期增益列表中是否已有默认选中的增益项。
+
+    1920x1080 实测：右侧 3 个圆圈中心分别为 (1769, 452/596/740)，
+    未勾选圆心绿像素 ~4px，已勾选带对勾圆心绿像素 ~156-192px。
+    """
+    h, w = screen_rgb.shape[:2]
+    for pt in PERIODIC_BUFF_CHECK_CENTERS:
+        y1, y2 = max(0, pt.y - 11), min(h, pt.y + 11)
+        x1, x2 = max(0, pt.x - 11), min(w, pt.x + 11)
+        core_hsv = cv2.cvtColor(screen_rgb[y1:y2, x1:x2], cv2.COLOR_RGB2HSV)
+        core_green = int(
+            (
+                (core_hsv[:, :, 0] >= 25)
+                & (core_hsv[:, :, 0] <= 75)
+                & (core_hsv[:, :, 1] >= 100)
+                & (core_hsv[:, :, 2] >= 100)
+            ).sum()
+        )
+        if core_green >= 80:
+            return True
+    return False
 
 
 def is_reward_modal_open(ctx: ZContext, screen_rgb: MatLike) -> bool:
