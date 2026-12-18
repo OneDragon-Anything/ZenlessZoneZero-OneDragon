@@ -1,9 +1,9 @@
 from collections.abc import Callable
 from typing import Any
 
-from PySide6.QtCore import QAbstractAnimation, QEvent, QObject, Qt, QTimer
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QSizePolicy, QWidget
+from PySide6.QtWidgets import QApplication, QSizePolicy, QWidget
 from qfluentwidgets import ExpandSettingCard, FluentIconBase
 from qfluentwidgets.components.settings.expand_setting_card import GroupSeparator
 from shiboken6 import isValid
@@ -38,10 +38,9 @@ class ExpandSettingCardGroup(ExpandSettingCard):
         self._content_loader: Callable[[], None] | None = None
         self._separators_scheduled: bool = False
         self._view_size_scheduled: bool = False
+
         if initial_expand:
             self.setExpand(True)
-        self.expandAni.valueChanged.connect(self._sync_parent_layout)
-        self.expandAni.finished.connect(self._refresh_view_size)
 
     def set_lazy_loader(self, loader: Callable[[], None]) -> None:
         """设置首次展开时才执行的子卡片构建回调。"""
@@ -49,13 +48,25 @@ class ExpandSettingCardGroup(ExpandSettingCard):
         self._content_loader = loader
 
     def setExpand(self, isExpand: bool) -> None:
+        if self.isExpand == isExpand:
+            return
         if isExpand and not self._content_loaded:
             self._content_loaded = True
             loader = self._content_loader
             self._content_loader = None
             if loader is not None:
                 loader()
-        super().setExpand(isExpand)
+
+        self.isExpand = isExpand
+        self.setProperty('isExpand', isExpand)
+        self.setStyle(QApplication.style())
+        self.verticalScrollBar().setValue(0)
+        self._adjustViewSize()
+        header_height = self.card.height()
+        content_height = self.viewLayout.sizeHint().height()
+        self.setFixedHeight(header_height + content_height if isExpand else header_height)
+        self.card.expandButton.setExpand(isExpand)
+        self._sync_parent_layout()
 
     def _enable_content_wrap(self) -> None:
         """让说明文字换行显示，避免窗口变窄时被裁掉。
@@ -108,8 +119,6 @@ class ExpandSettingCardGroup(ExpandSettingCard):
         if arg__2.type() in (QEvent.Type.Show, QEvent.Type.Hide):
             self._schedule_separators_update()
         elif arg__2.type() in (QEvent.Type.Resize, QEvent.Type.LayoutRequest):
-            if self.expandAni.state() == QAbstractAnimation.State.Running:
-                return super().eventFilter(arg__1, arg__2)
             self._schedule_refresh_view_size()
         return super().eventFilter(arg__1, arg__2)
 
@@ -155,7 +164,7 @@ class ExpandSettingCardGroup(ExpandSettingCard):
         self._sync_parent_layout()
 
     def _sync_parent_layout(self, *_args: Any) -> None:
-        """在动画帧内同步父布局，避免手风琴底部与后续卡片之间出现瞬时 gap/重叠。"""
+        """展开或收起后同步父布局，避免手风琴底部与后续卡片之间出现瞬时 gap/重叠。"""
         self.updateGeometry()
 
         parent = self.parentWidget()
