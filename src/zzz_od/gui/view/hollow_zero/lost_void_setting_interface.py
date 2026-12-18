@@ -81,8 +81,8 @@ class LostVoidSettingInterface(VerticalScrollInterface, GroupIdMixin):
 
         self.purge_hosting_difficulty_opt = ComboBoxSettingCard(
             icon=FluentIcon.SPEED_HIGH,
-            title='托管目标难度',
-            content='战线肃清托管模式下固定挑战的难度（特遣调查无难度选项）',
+            title='战线肃清难度',
+            content='战线肃清模式下固定挑战的难度（常规与托管通用）',
         )
         self.purge_hosting_difficulty_opt.set_options_by_list(
             [ConfigItem(diff) for diff in PURGE_DIFFICULTY_OPTIONS]
@@ -188,10 +188,10 @@ class LostVoidSettingInterface(VerticalScrollInterface, GroupIdMixin):
             self._update_purge_hosting_state(self.config.purge_hosting_mode)
 
     def _update_purge_hosting_state(self, hosting_enabled: bool) -> None:
-        """托管开启时允许在战线肃清/特遣调查间切换，并禁用常规目标/次数设置；仅战线肃清启用目标难度。"""
+        """托管开启时禁用常规目标/次数设置；只要挑战副本为战线肃清，常规与托管均允许选择难度。"""
         normal_enabled = not hosting_enabled
         is_purge = self.config.mission_name == '战线肃清'
-        self.purge_hosting_difficulty_opt.setEnabled(hosting_enabled and is_purge)
+        self.purge_hosting_difficulty_opt.setEnabled(is_purge)
         self.mission_opt.setEnabled(True)
         self.task_type_opt.setEnabled(normal_enabled)
         self.daily_plan_times_opt.setEnabled(normal_enabled)

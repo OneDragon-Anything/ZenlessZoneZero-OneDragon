@@ -624,12 +624,15 @@ class LostVoidApp(ZApplication):
                 return self.round_success()
             else:
                 return self.round_retry(status='未识别UP代理人', wait=1)
+        elif mission_name == '战线肃清':
+            return self.round_success('战线肃清选择难度')
         else:
             return self.round_success()
 
-    # ========== 战线肃清托管模式节点（难度锁定 + 0-9 以太浓度自动递进） ==========
+    # ========== 战线肃清难度切换 & 以太活性托管节点（0-9 自动递进） ==========
 
     @node_from(from_name='副本画面识别', status='战线肃清托管准备')
+    @node_from(from_name='副本画面识别', status='战线肃清选择难度')
     @operation_node(name='战线肃清-选择托管难度', node_max_retry_times=15)
     def purge_select_difficulty(self) -> OperationRoundResult:
         if is_reward_modal_open(self.ctx, self.last_screenshot):
@@ -661,6 +664,9 @@ class LostVoidApp(ZApplication):
                 dropdown_items.append((d, mr))
 
         if current_diff == target_diff and len(dropdown_items) < 2:
+            if not self._is_purge_hosting_mode():
+                log.info('战线肃清: 已确认目标难度 [%s]，进入备战流程', target_diff)
+                return self.round_success('常规模式已选定难度')
             self._purge_claimed_map.clear()
             self._purge_scan_phase = 'open'
             self._purge_scan_scrolls = 0
@@ -898,6 +904,7 @@ class LostVoidApp(ZApplication):
         return self.round_retry(f'滚动以太词条列表 ({cur_ether}/{effective_target})', wait=0.6)
 
     @node_from(from_name='副本画面识别')
+    @node_from(from_name='战线肃清-选择托管难度', status='常规模式已选定难度')
     @node_from(from_name='战线肃清-调整以太浓度')
     @operation_node(name='打开调查战略列表')
     def open_strategy_list(self) -> OperationRoundResult:
