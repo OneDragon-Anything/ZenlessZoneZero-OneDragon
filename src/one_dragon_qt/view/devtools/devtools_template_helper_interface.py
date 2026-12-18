@@ -64,6 +64,9 @@ class DevtoolsTemplateHelperInterface(VerticalScrollInterface, HistoryMixin):
         self.ctx: OneDragonContext = ctx
         self.chosen_template: TemplateInfo | None = None
         self.last_screen_dir: str | None = None  # 上一次选择的图片路径
+        # 模板下拉选项缓存；只在模板文件增删改后置空，避免每次显示页面都全盘扫描模板
+        self._template_config_list: list[ConfigItem] | None = None
+        self._point_table_signature: tuple | None = None
 
 
     def get_content_widget(self) -> QWidget:
@@ -346,17 +349,24 @@ class DevtoolsTemplateHelperInterface(VerticalScrollInterface, HistoryMixin):
         self._update_all_image_display()
         self._update_point_table_display()
 
+    def _invalidate_template_options(self) -> None:
+        """模板文件发生增删改后丢弃下拉缓存，下次刷新重新扫描磁盘。"""
+        self._template_config_list = None
+
     def _update_existed_yml_options(self) -> None:
         """
         更新已有的yml选项
         :return:
         """
-        template_info_list: list[TemplateInfo] = self.ctx.template_loader.get_all_template_info_from_disk(need_raw=False, need_config=True)
-        config_list: list[ConfigItem] = [
-            ConfigItem(label=template_info.template_name, value=template_info)
-            for template_info in template_info_list
-        ]
-        self.existed_yml_btn.set_items(config_list, self.chosen_template)
+        if self._template_config_list is None:
+            template_info_list: list[TemplateInfo] = self.ctx.template_loader.get_all_template_info_from_disk(need_raw=False, need_config=True)
+            self._template_config_list = [
+                ConfigItem(label=template_info.template_name, value=template_info)
+                for template_info in template_info_list
+            ]
+            self.existed_yml_btn.set_items(self._template_config_list, self.chosen_template)
+        else:
+            self.existed_yml_btn.init_with_value(self.chosen_template)
 
     def _update_point_table_display(self):
         """
@@ -366,6 +376,11 @@ class DevtoolsTemplateHelperInterface(VerticalScrollInterface, HistoryMixin):
         self.point_table.blockSignals(True)
         point_list: list[Point] = [] if self.chosen_template is None else self.chosen_template.point_list
         point_cnt = len(point_list)
+        signature = tuple((point_item.x, point_item.y) for point_item in point_list)
+        if signature == self._point_table_signature:
+            self.point_table.blockSignals(False)
+            return
+        self._point_table_signature = signature
         self.point_table.setRowCount(point_cnt)
 
         # 如果没有数据行，隐藏表格；否则显示表格
@@ -519,6 +534,8 @@ class DevtoolsTemplateHelperInterface(VerticalScrollInterface, HistoryMixin):
         :param idx:
         :return:
         """
+        if idx < 0 or idx >= len(self.existed_yml_btn.items):
+            return
         self.chosen_template: TemplateInfo = self.existed_yml_btn.items[idx].userData
         self._update_whole_display()
 
@@ -553,6 +570,7 @@ class DevtoolsTemplateHelperInterface(VerticalScrollInterface, HistoryMixin):
             return
 
         self.chosen_template.save_config()
+        self._invalidate_template_options()
         self._update_existed_yml_options()
 
     def _on_save_raw_clicked(self) -> None:
@@ -564,6 +582,7 @@ class DevtoolsTemplateHelperInterface(VerticalScrollInterface, HistoryMixin):
             return
 
         self.chosen_template.save_raw()
+        self._invalidate_template_options()
         self._update_existed_yml_options()
 
     def _on_save_mask_clicked(self) -> None:
@@ -575,6 +594,7 @@ class DevtoolsTemplateHelperInterface(VerticalScrollInterface, HistoryMixin):
             return
 
         self.chosen_template.save_mask()
+        self._invalidate_template_options()
         self._update_existed_yml_options()
 
     def _on_clear_points_clicked(self) -> None:
@@ -601,6 +621,7 @@ class DevtoolsTemplateHelperInterface(VerticalScrollInterface, HistoryMixin):
             return
         self.chosen_template.delete()
         self.chosen_template = None
+        self._invalidate_template_options()
         self._update_whole_display()
 
     def _on_cancel_clicked(self) -> None:

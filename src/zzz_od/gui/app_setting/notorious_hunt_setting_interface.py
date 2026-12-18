@@ -224,6 +224,8 @@ class NotoriousHuntSettingInterface(VerticalScrollInterface, GroupIdMixin):
         )
 
         self.config: NotoriousHuntConfig | None = None
+        self._displayed_config: NotoriousHuntConfig | None = None
+        self._displayed_plan_signature: tuple | None = None
 
     def get_content_widget(self) -> QWidget:
         self.content_widget = Column()
@@ -260,6 +262,9 @@ class NotoriousHuntSettingInterface(VerticalScrollInterface, GroupIdMixin):
 
         return self.content_widget
 
+    def _plan_list_signature(self) -> tuple:
+        return tuple(tuple(plan.to_dict().items()) for plan in self.config.plan_list)
+
     def update_plan_list_display(self) -> None:
         plan_list = self.config.plan_list
 
@@ -279,6 +284,8 @@ class NotoriousHuntSettingInterface(VerticalScrollInterface, GroupIdMixin):
             if card_layout is not None:
                 card_layout.setContentsMargins(0, 4, 0, 4)
             idx += 1
+        self._displayed_config = self.config
+        self._displayed_plan_signature = self._plan_list_signature()
 
     def on_interface_shown(self) -> None:
         VerticalScrollInterface.on_interface_shown(self)
@@ -293,7 +300,11 @@ class NotoriousHuntSettingInterface(VerticalScrollInterface, GroupIdMixin):
             get_prop_adapter(self.config, 'weekly_challenge_start_weekday')
         )
         self.loop_opt.init_with_adapter(get_prop_adapter(self.config, 'loop'))
-        self.update_plan_list_display()
+        if (
+            self._displayed_config is not self.config
+            or self._displayed_plan_signature != self._plan_list_signature()
+        ):
+            self.update_plan_list_display()
 
     def on_interface_hidden(self) -> None:
         VerticalScrollInterface.on_interface_hidden(self)
@@ -306,6 +317,7 @@ class NotoriousHuntSettingInterface(VerticalScrollInterface, GroupIdMixin):
 
     def _on_plan_item_changed(self, idx: int, plan: ChargePlanItem) -> None:
         self.config.update_plan(idx, plan)
+        self._displayed_plan_signature = self._plan_list_signature()
 
     def _on_plan_item_deleted(self, idx: int) -> None:
         self.config.delete_plan(idx)
@@ -329,6 +341,7 @@ class NotoriousHuntSettingInterface(VerticalScrollInterface, GroupIdMixin):
 
         for idx, card in enumerate(self.card_list):
             card.update_item(card.data, idx)
+        self._displayed_plan_signature = self._plan_list_signature()
 
 
 class NotoriousHuntDialog(MessageBoxBase):

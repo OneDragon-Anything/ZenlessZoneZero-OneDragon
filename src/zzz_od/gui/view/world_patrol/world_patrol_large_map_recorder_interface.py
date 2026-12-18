@@ -41,7 +41,7 @@ class LargeMapRecorderInterface(VerticalScrollInterface):
                  ctx: ZContext,
                  parent=None):
         self.ctx: ZContext = ctx
-        self.world_patrol_service: WorldPatrolService = WorldPatrolService(ctx)
+        self.world_patrol_service: WorldPatrolService = ctx.world_patrol_service
 
         VerticalScrollInterface.__init__(
             self,

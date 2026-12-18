@@ -30,6 +30,7 @@ from one_dragon.base.operation.application.plugin_import_service import (
     PluginPreviewInfo,
 )
 from one_dragon.base.operation.application.plugin_info import PluginInfo
+from one_dragon.base.operation.application.plugin_market import MarketPlugin
 from one_dragon.base.operation.one_dragon_context import OneDragonContext
 from one_dragon.utils.i18_utils import gt
 from one_dragon_qt.services.plugin_cover_service import PluginCoverService
@@ -60,6 +61,7 @@ class PluginManageInterface(PluginOperationMixin, VerticalScrollInterface):
         parent: QWidget | None = None,
     ) -> None:
         self.init_plugin_operation(ctx, cover_service)
+        self._cards_signature: tuple | None = None
 
         VerticalScrollInterface.__init__(
             self,
@@ -145,18 +147,50 @@ class PluginManageInterface(PluginOperationMixin, VerticalScrollInterface):
     # ------------------------------------------------------------------
 
     def refresh_cards(self) -> None:
-        """重建已安装插件卡片。"""
-        self.card_grid.clear()
-        self.reset_card_registry()
-
+        """重建已安装插件卡片；数据未变化时复用现有卡片。"""
         plugins = self.ctx.factory_manager.third_party_plugins
-        update_count = 0
-        subscribed_count = 0
-        cards: list[PluginCard] = []
+        failed_loads = self.failed_plugin_loads()
+        row_data: list[tuple[PluginInfo, MarketPlugin | None, bool, str]] = []
+        signature_rows: list[tuple] = []
         for plugin_info in plugins:
             entry = self.find_market_entry(plugin_info)
             subscribed = self.is_subscribed(plugin_info)
             update_version = self.pending_update_version(plugin_info, entry) if subscribed else ''
+            row_data.append((plugin_info, entry, subscribed, update_version))
+            cover_path = plugin_info.cover_path
+            cover_mtime = 0
+            if cover_path is not None:
+                try:
+                    cover_mtime = cover_path.stat().st_mtime_ns
+                except OSError:
+                    cover_mtime = 0
+            signature_rows.append((
+                plugin_info.app_id,
+                plugin_info.app_name,
+                plugin_info.version,
+                plugin_info.author,
+                plugin_info.is_dev,
+                plugin_info.has_both_copies,
+                str(plugin_info.plugin_dir or ''),
+                str(cover_path or ''),
+                cover_mtime,
+                entry.plugin_id if entry is not None else '',
+                entry.cover_url if entry is not None else '',
+                subscribed,
+                update_version,
+            ))
+        failed_signature = tuple((str(package_dir), reason) for package_dir, reason in failed_loads)
+        data_signature = (tuple(signature_rows), failed_signature)
+        if self._cards_signature == data_signature:
+            return
+
+        self.card_grid.clear()
+        self.reset_card_registry()
+
+        update_count = 0
+        subscribed_count = 0
+        cards: list[PluginCard] = []
+        for plugin_info, entry, subscribed, update_version in row_data:
             if subscribed:
                 subscribed_count += 1
             if update_version:
@@ -202,7 +236,6 @@ class PluginManageInterface(PluginOperationMixin, VerticalScrollInterface):
             self.card_grid.add_card(card)
             cards.append(card)
 
-        failed_loads = self.failed_plugin_loads()
         for package_dir, reason in failed_loads:
             card = self.make_card(
                 title=package_dir.name,
@@ -229,6 +262,7 @@ class PluginManageInterface(PluginOperationMixin, VerticalScrollInterface):
             text = gt('还没有安装任何插件，去插件商店看看吧')
         self._set_status(text)
         self.set_cards(cards)
+        self._cards_signature = data_signature
 
     def set_controls_enabled(self, enabled: bool) -> None:
         self.import_btn.setEnabled(enabled)

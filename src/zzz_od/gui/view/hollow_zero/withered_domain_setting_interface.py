@@ -21,8 +21,7 @@ from zzz_od.application.hollow_zero.withered_domain.withered_domain_config impor
     HollowZeroExtraTask,
 )
 from zzz_od.hollow_zero.hollow_zero_challenge_config import (
-    HollowZeroChallengeConfig,
-    get_all_hollow_zero_challenge_config,
+    get_all_hollow_zero_challenge_config_names,
 )
 
 if TYPE_CHECKING:
@@ -184,10 +183,10 @@ class WitheredDomainSettingInterface(VerticalScrollInterface, GroupIdMixin):
         更新已有的yml选项
         :return:
         """
-        config_list: list[HollowZeroChallengeConfig] = get_all_hollow_zero_challenge_config()
+        config_names: list[str] = get_all_hollow_zero_challenge_config_names()
         opt_list = [
-            ConfigItem(config.module_name, config.module_name)
-            for config in config_list
+            ConfigItem(config_name, config_name)
+            for config_name in config_names
         ]
         self.challenge_config_opt.set_options_by_list(opt_list)
 

@@ -43,6 +43,7 @@ class ComboBoxSettingCard(SettingCardBase, AdapterInitMixin):
         self.default_content = content
 
         # 选项小标签（ConfigItem.tag），样式同标题栏的「集成/源码」标签；没有 tag 时隐藏
+        self._tag_style_key: tuple[str, bool] | None = None
         self.tag_label = QLabel(self)
         self.tag_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         # 固定高度，否则会被卡片布局纵向拉伸成竖长的方块
@@ -129,6 +130,15 @@ class ComboBoxSettingCard(SettingCardBase, AdapterInitMixin):
 
     def set_options_by_list(self, options: list[ConfigItem]) -> None:
         """通过 ConfigItem 列表设置下拉框选项。"""
+        if self.combo_box.count() == len(options) and len(self._opts_list) == len(options) and all(
+            self._opts_list[i].ui_text == options[i].ui_text
+            and self._opts_list[i].value == options[i].value
+            and self._opts_list[i].desc == options[i].desc
+            and self._opts_list[i].tag == options[i].tag
+            for i in range(len(options))
+        ):
+            return
+
         self.combo_box.blockSignals(True)
         self.combo_box.clear()
         self._opts_list.clear()
@@ -169,8 +179,14 @@ class ComboBoxSettingCard(SettingCardBase, AdapterInitMixin):
         self.tag_label.setVisible(bool(tag))
         if not tag:
             return
-        self.tag_label.setText(gt(tag))
-        text_color = 'white' if isDarkTheme() else '#333333'
+        text = gt(tag)
+        self.tag_label.setText(text)
+        dark = isDarkTheme()
+        style_key = (text, dark)
+        if style_key == self._tag_style_key:
+            return
+        self._tag_style_key = style_key
+        text_color = 'white' if dark else '#333333'
         self.tag_label.setStyleSheet(
             f"color: {text_color}; background-color: rgba(128, 128, 128, 76);"
             " border-radius: 10px; padding: 0px 10px;"

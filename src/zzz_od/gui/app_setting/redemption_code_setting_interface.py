@@ -41,19 +41,19 @@ class CodeCard(MultiLineSettingCard):
         self.is_new = False
         self.readonly = False
 
-        self.code_label = CaptionLabel(text=gt('兑换码'))
+        self.code_label = CaptionLabel(text=gt('兑换码'), parent=parent)
 
-        self.code_input = LineEdit()
+        self.code_input = LineEdit(parent=parent)
         self.code_input.setMinimumWidth(150)
 
-        self.end_dt_label = CaptionLabel(text=gt('过期日期'))
+        self.end_dt_label = CaptionLabel(text=gt('过期日期'), parent=parent)
 
-        self.end_dt_input = LineEdit()
+        self.end_dt_input = LineEdit(parent=parent)
         self.end_dt_input.setValidator(QIntValidator())
         self.end_dt_input.setMaxLength(8)
         self.end_dt_input.setMinimumWidth(100)
 
-        self.delete_btn = ToolButton(FluentIcon.DELETE)
+        self.delete_btn = ToolButton(FluentIcon.DELETE, parent=parent)
         self.delete_btn.clicked.connect(self._on_delete_clicked)
 
         MultiLineSettingCard.__init__(
@@ -119,14 +119,14 @@ class RedemptionCodeSettingInterface(VerticalScrollInterface):
         )
 
     def get_content_widget(self) -> QWidget:
-        self.content_widget = Column()
+        self.content_widget = Column(parent=self)
 
-        self.card_container = Column()
+        self.card_container = Column(parent=self.content_widget)
         self.content_widget.add_widget(self.card_container)
 
         self.card_list: list[CodeCard] = []
 
-        self.add_btn = PrimaryPushButton(text=gt('新增'))
+        self.add_btn = PrimaryPushButton(text=gt('新增'), parent=self.content_widget)
         self.add_btn.clicked.connect(self._on_add_clicked)
         self.content_widget.add_widget(self.add_btn, stretch=1)
 
@@ -141,7 +141,7 @@ class RedemptionCodeSettingInterface(VerticalScrollInterface):
     def _on_add_clicked(self) -> None:
         default_end_dt = int((datetime.now() + timedelta(days=30)).strftime('%Y%m%d'))
 
-        card = CodeCard(parent=self)
+        card = CodeCard(parent=self.card_container)
         card.update_display('', default_end_dt, is_new=True)
         card.changed.connect(self._on_new_code_entered)
         card.deleted.connect(self._on_new_card_deleted)
@@ -225,7 +225,7 @@ class RedemptionCodeSettingInterface(VerticalScrollInterface):
 
         # 需要增加卡片
         while len(self.card_list) < len(display_list):
-            card = CodeCard(parent=self)
+            card = CodeCard(parent=self.card_container)
             card.changed.connect(self._on_code_changed)
             card.deleted.connect(self._on_code_deleted)
             self.card_list.append(card)

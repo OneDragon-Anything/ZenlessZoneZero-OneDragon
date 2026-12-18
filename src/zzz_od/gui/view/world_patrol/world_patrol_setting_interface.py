@@ -46,22 +46,22 @@ class WorldPatrolSettingInterface(VerticalScrollInterface, GroupIdMixin):
         widget.setLayout(col_layout)
 
         # 将左侧和右侧的 widget 添加到主布局中，并均分空间
-        col_layout.addWidget(self._get_left_opts(), stretch=1)
-        col_layout.addWidget(self._get_right_opts(), stretch=1)
+        col_layout.addWidget(self._get_left_opts(widget), stretch=1)
+        col_layout.addWidget(self._get_right_opts(widget), stretch=1)
 
         return widget
 
-    def _get_left_opts(self) -> QWidget:
+    def _get_left_opts(self, parent: QWidget) -> QWidget:
         # 创建左侧的垂直布局容器
-        widget = QWidget(self)
+        widget = QWidget(parent)
         layout = QVBoxLayout(widget)
         layout.setContentsMargins(0, 0, 0, 0)
         widget.setLayout(layout)
 
-        self.help_opt = HelpCard(url='https://one-dragon.com/zzz/zh/feat/feat_one_dragon/world_patrol.html')
+        self.help_opt = HelpCard(url='https://one-dragon.com/zzz/zh/feat/feat_one_dragon/world_patrol.html', parent=widget)
         layout.addWidget(self.help_opt)
 
-        self.auto_battle_opt = ComboBoxSettingCard(icon=FluentIcon.GAME, title='自动战斗')
+        self.auto_battle_opt = ComboBoxSettingCard(icon=FluentIcon.GAME, title='自动战斗', parent=widget)
         layout.addWidget(self.auto_battle_opt)
 
         self.ui_disappear_seconds_opt = SpinBoxSettingCard(
@@ -69,6 +69,7 @@ class WorldPatrolSettingInterface(VerticalScrollInterface, GroupIdMixin):
             title='界面消失预警时间',
             content='UI完全消失持续到该秒数后判定为卡电梯',
             maximum=999,
+            parent=widget,
         )
         layout.addWidget(self.ui_disappear_seconds_opt)
 
@@ -76,6 +77,7 @@ class WorldPatrolSettingInterface(VerticalScrollInterface, GroupIdMixin):
             icon=FluentIcon.SYNC,
             title='单条路线重试上限',
             content='单条路线累计重试次数，超限后跳过该路线',
+            parent=widget,
         )
         layout.addWidget(self.route_retry_times_opt)
 
@@ -83,15 +85,16 @@ class WorldPatrolSettingInterface(VerticalScrollInterface, GroupIdMixin):
             icon=FluentIcon.CALENDAR,
             title='锄地每日循环次数',
             content='一次任务执行内总共执行的轮数',
+            parent=widget,
         )
         layout.addWidget(self.daily_loop_count_opt)
 
         layout.addStretch(1)
         return widget
 
-    def _get_right_opts(self) -> QWidget:
+    def _get_right_opts(self, parent: QWidget) -> QWidget:
         # 创建右侧的垂直布局容器
-        widget = QWidget(self)
+        widget = QWidget(parent)
         layout = QVBoxLayout(widget)
         layout.setContentsMargins(0, 0, 0, 0)
         widget.setLayout(layout)
@@ -99,19 +102,21 @@ class WorldPatrolSettingInterface(VerticalScrollInterface, GroupIdMixin):
         self.run_record_opt = PushSettingCard(
             icon=FluentIcon.HISTORY,
             title='运行记录',
-            text='重置记录'
+            text='重置记录',
+            parent=widget,
         )
         self.run_record_opt.setFixedHeight(50)
         self.run_record_opt.clicked.connect(self._on_reset_record_clicked)
         layout.addWidget(self.run_record_opt)
 
-        self.route_list_opt = ComboBoxSettingCard(icon=FluentIcon.MENU, title='路线名单')
+        self.route_list_opt = ComboBoxSettingCard(icon=FluentIcon.MENU, title='路线名单', parent=widget)
         layout.addWidget(self.route_list_opt)
 
         self.ui_disappear_action_opt = ComboBoxSettingCard(
             icon=FluentIcon.POWER_BUTTON,
             title='界面消失处理方式',
             content='判定为疑似卡电梯后的处理方式',
+            parent=widget,
         )
         layout.addWidget(self.ui_disappear_action_opt)
 
@@ -119,6 +124,7 @@ class WorldPatrolSettingInterface(VerticalScrollInterface, GroupIdMixin):
             icon=FluentIcon.ROTATE,
             title='路线重试处理方式',
             content='路线脱困失败，重试后再次卡住时的处理方式',
+            parent=widget,
         )
         layout.addWidget(self.route_retry_action_opt)
 
@@ -128,6 +134,7 @@ class WorldPatrolSettingInterface(VerticalScrollInterface, GroupIdMixin):
             content='每轮跑完：不足则补等到该秒数，超过则立即开始下一轮',
             minimum=0,
             maximum=86400,
+            parent=widget,
         )
         layout.addWidget(self.loop_interval_seconds_opt)
 

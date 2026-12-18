@@ -51,6 +51,7 @@ class PluginStoreInterface(PluginOperationMixin, VerticalScrollInterface):
         parent: QWidget | None = None,
     ) -> None:
         self.init_plugin_operation(ctx, cover_service)
+        self._cards_ready: bool = False
 
         VerticalScrollInterface.__init__(
             self,
@@ -141,7 +142,7 @@ class PluginStoreInterface(PluginOperationMixin, VerticalScrollInterface):
         # fetched_at 为 0 表示上次读取失败且没有缓存，再进页面时自动重试
         if snapshot is None or snapshot.fetched_at == 0:
             self.load_market()
-        else:
+        elif not self._cards_ready:
             self.refresh_cards()
 
     def closeEvent(self, event: QCloseEvent) -> None:
@@ -204,6 +205,7 @@ class PluginStoreInterface(PluginOperationMixin, VerticalScrollInterface):
         # 推荐区显示或隐藏后必须让父布局重排，否则会保留 0 高度不显示卡片
         self._content_layout.invalidate()
         QTimer.singleShot(0, self._reflow_after_featured)
+        self._cards_ready = True
 
     def _make_card(
         self,

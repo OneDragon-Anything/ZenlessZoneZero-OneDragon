@@ -17,8 +17,7 @@ from one_dragon_qt.widgets.setting_card.spin_box_setting_card import SpinBoxSett
 from one_dragon_qt.widgets.vertical_scroll_interface import VerticalScrollInterface
 from zzz_od.application.hollow_zero.lost_void import lost_void_const
 from zzz_od.application.hollow_zero.lost_void.lost_void_challenge_config import (
-    LostVoidChallengeConfig,
-    get_all_lost_void_challenge_config,
+    get_all_lost_void_challenge_config_names,
 )
 from zzz_od.application.hollow_zero.lost_void.lost_void_config import (
     LostVoidConfig,
@@ -176,10 +175,10 @@ class LostVoidSettingInterface(VerticalScrollInterface, GroupIdMixin):
         更新已有的yml选项
         :return:
         """
-        config_list: list[LostVoidChallengeConfig] = get_all_lost_void_challenge_config()
+        config_names: list[str] = get_all_lost_void_challenge_config_names()
         opt_list = [
-            ConfigItem(config.module_name, config.module_name)
-            for config in config_list
+            ConfigItem(config_name, config_name)
+            for config_name in config_names
         ]
         self.challenge_config_opt.set_options_by_list(opt_list)
 

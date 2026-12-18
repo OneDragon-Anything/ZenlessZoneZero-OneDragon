@@ -1,3 +1,4 @@
+import time
 import webbrowser
 
 from PySide6.QtCore import QSize, Qt, QTimer, Signal
@@ -454,6 +455,7 @@ class InstallerInterface(VerticalScrollInterface):
         self.log_update_timer = QTimer()
         self.log_update_timer.timeout.connect(self.update_log_display)
         self.log_update_timer.setInterval(500)  # 每500ms更新一次
+        self._last_install_cards_check: float = 0.0
 
         button_vlayout.addStretch(1)
         center_hlayout.addWidget(button_widget, stretch=2)
@@ -899,8 +901,12 @@ class InstallerInterface(VerticalScrollInterface):
         self.progress_ring.setVisible(False)
         self.progress_label.setVisible(False)
 
-    def update_all_install_cards(self):
-        """更新所有安装卡的状态"""
+    def update_all_install_cards(self, min_interval: float = 0.0):
+        """更新所有安装卡的状态；显示回调可限制刷新间隔，避免反复切页启动全部检查线程。"""
+        now = time.monotonic()
+        if min_interval > 0 and now - self._last_install_cards_check < min_interval:
+            return
+        self._last_install_cards_check = now
         for card in self.all_install_cards:
             if card:
                 card.check_and_update_display()
@@ -911,7 +917,7 @@ class InstallerInterface(VerticalScrollInterface):
         self.show_install_options()
 
         # 更新所有安装卡的状态
-        self.update_all_install_cards()
+        self.update_all_install_cards(min_interval=30.0)
 
         # 如果是高级模式，检查所有步骤的状态
         if self.is_advanced_mode:

@@ -51,7 +51,7 @@ class InstanceSettingCard(MultiPushSettingCard):
     login = Signal(int)
     delete = Signal(int)
 
-    def __init__(self, instance: OneDragonInstance):
+    def __init__(self, instance: OneDragonInstance, parent: QWidget | None = None):
         self.instance: OneDragonInstance = instance
 
         self.instance_name_input = LineEdit()
@@ -88,6 +88,7 @@ class InstanceSettingCard(MultiPushSettingCard):
             ],
             title=f"{self.instance.idx:02d}",
             icon=FluentIcon.PEOPLE,
+            parent=parent,
         )
         self.update_title()
 
@@ -220,7 +221,7 @@ class SettingInstanceInterface(VerticalScrollInterface):
         子界面内的内容组件 由子类实现
         :return:
         """
-        self.content_widget = Column()
+        self.content_widget = Column(parent=self)
         self._init_content_widget()  # 调用 _init_content_widget 方法初始化内容组件
 
         return self.content_widget
@@ -245,6 +246,7 @@ class SettingInstanceInterface(VerticalScrollInterface):
         guide_opt = HelpCard(
             url="https://one-dragon.com/zzz/zh/config.html",
             content="点击启用后到各模块进行设置，各账户之间的设置是独立的。",
+            parent=self.content_widget,
         )
         self.content_widget.add_widget(guide_opt)
         self.content_widget.add_widget(self._get_instanceSettings_group())
@@ -286,10 +288,10 @@ class SettingInstanceInterface(VerticalScrollInterface):
         self.set_ui_of_game_region(self.ctx.game_account_config.game_region)
 
     def _get_instanceSwitch_group(self) -> QWidget:
-        instance_switch_group = SettingCardGroup(gt("账户列表"))
+        instance_switch_group = SettingCardGroup(gt("账户列表"), parent=self.content_widget)
 
         for instance in self.ctx.one_dragon_config.instance_list:
-            instance_card = InstanceSettingCard(instance)
+            instance_card = InstanceSettingCard(instance, parent=instance_switch_group)
             self.instance_card_list.append(instance_card)
             instance_switch_group.addSettingCard(instance_card)
             instance_card.changed.connect(self._on_instance_changed)
@@ -297,7 +299,7 @@ class SettingInstanceInterface(VerticalScrollInterface):
             instance_card.login.connect(self._on_instance_login)
             instance_card.delete.connect(self._on_instance_delete)
 
-        self.add_btn = PrimaryPushButton(text=gt("新增"))
+        self.add_btn = PrimaryPushButton(text=gt("新增"), parent=instance_switch_group)
         self.add_btn.setFixedHeight(40)  # 设置按钮的固定高度
         self.add_btn.clicked.connect(self._on_add_clicked)
         instance_switch_group.addSettingCard(self.add_btn)
@@ -305,15 +307,16 @@ class SettingInstanceInterface(VerticalScrollInterface):
         return instance_switch_group
 
     def _get_instanceSettings_group(self) -> QWidget:
-        instance_settings_group = SettingCardGroup(gt("当前账户设置"))
+        instance_settings_group = SettingCardGroup(gt("当前账户设置"), parent=self.content_widget)
 
         self.game_path_opt = PushSettingCard(
-            icon=FluentIcon.FOLDER, title="游戏路径", text="选择"
+            icon=FluentIcon.FOLDER, title="游戏路径", text="选择",
+            parent=instance_settings_group,
         )
         self.game_path_opt.clicked.connect(self._on_game_path_clicked)
         instance_settings_group.addSettingCard(self.game_path_opt)
 
-        self.custom_win_title_input = LineEdit()
+        self.custom_win_title_input = LineEdit(parent=instance_settings_group)
         self.custom_win_title_input.setFixedWidth(214)
         self.custom_win_title_input.editingFinished.connect(
             self._update_custom_win_title
@@ -323,13 +326,15 @@ class SettingInstanceInterface(VerticalScrollInterface):
             title="自定义窗口标题",
             extra_btn=self.custom_win_title_input,
             password_hash=base64.b64decode("NTY2ODEwMTBiNzUzZTFhYmU1MmM0NDlkMGFhYjI5MWIyOGYxODA4YTNhOTFiNmJhZWFhNzI2ODgzYmFhZDRiMA==").decode('utf-8'),
+            parent=instance_settings_group,
         )
         self.custom_win_title_opt.value_changed.connect(self._update_custom_win_title)
         self.custom_win_title_input.editingFinished.connect(self._update_custom_win_title)
         instance_settings_group.addSettingCard(self.custom_win_title_opt)
 
         self.game_region_opt = ComboBoxSettingCard(
-            icon=FluentIcon.HOME, title="游戏区服", options_enum=GameRegionEnum
+            icon=FluentIcon.HOME, title="游戏区服", options_enum=GameRegionEnum,
+            parent=instance_settings_group,
         )
         self.game_region_opt.value_changed.connect(self.on_game_region_opt_changed)
         instance_settings_group.addSettingCard(self.game_region_opt)
@@ -338,6 +343,7 @@ class SettingInstanceInterface(VerticalScrollInterface):
             icon=FluentIcon.PEOPLE,
             title="账号",
             input_placeholder="所有信息都明文保存在本地",
+            parent=instance_settings_group,
         )
         instance_settings_group.addSettingCard(self.game_account_opt)
 
@@ -346,11 +352,13 @@ class SettingInstanceInterface(VerticalScrollInterface):
             title="密码",
             input_placeholder="请自行妥善管理",
             is_password=True,
+            parent=instance_settings_group,
         )
         instance_settings_group.addSettingCard(self.game_password_opt)
 
         self.help_bilibili_opt = HelpCard(title='B服使用提示',
-                                          content='B服在登录时会采用BitBlt的截图方法用于识别登录框，登录后还原。')
+                                          content='B服在登录时会采用BitBlt的截图方法用于识别登录框，登录后还原。',
+                                          parent=instance_settings_group)
         instance_settings_group.addSettingCard(self.help_bilibili_opt)
 
         self.bilibili_account_name = TextSettingCard(
@@ -358,6 +366,7 @@ class SettingInstanceInterface(VerticalScrollInterface):
             title="B服用户名",
             content="B服为选择已有登录记录的用户进行登录，需要先手动登录游戏",
             input_placeholder="填写游戏中切换B服账号时显示的用户名",
+            parent=instance_settings_group,
         )
         instance_settings_group.addSettingCard(self.bilibili_account_name)
 
@@ -365,6 +374,7 @@ class SettingInstanceInterface(VerticalScrollInterface):
             icon=FluentIcon.SYNC,
             title="强制重新登录",
             content="单账号运行且自动打开游戏时，开启后会使用当前账号配置重登，关闭时则直接使用游戏当前登录状态",
+            parent=instance_settings_group,
         )
         self.force_login_opt.value_changed.connect(self.ctx.one_dragon_config.set_current_instance_force_login)
         instance_settings_group.addSettingCard(self.force_login_opt)

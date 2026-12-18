@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import requests
-from PySide6.QtCore import QSize, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtCore import QCoreApplication, QSize, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -128,8 +128,16 @@ class BaseThread(QThread):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._is_running = False
+        self._stop_requested = False
+
+    def start(self, *args) -> None:
+        self._stop_requested = False
+        super().start(*args)
 
     def run(self):
+        if self._stop_requested:
+            self._is_running = False
+            return
         self._is_running = True
         try:
             self._run_impl()  # 子类实现具体逻辑
@@ -141,12 +149,16 @@ class BaseThread(QThread):
         raise NotImplementedError
 
     def stop(self):
-        """安全停止线程"""
+        """请求停止线程，不阻塞调用线程"""
         self._is_running = False
+        self._stop_requested = True
+
+    def stop_and_wait(self, timeout_ms: int = 3000) -> None:
+        """仅在应用退出等必须收尾的流程中等待线程结束"""
+        self.stop()
         if self.isRunning():
             self.quit()
-            self.wait(3000)  # 等待最多3秒
-            if self.isRunning():
+            if not self.wait(timeout_ms):
                 self.terminate()
                 self.wait()
 
@@ -459,6 +471,23 @@ class HomeInterface(BaseInterface):
             self._on_dynamic_background_download_start,
             Qt.ConnectionType.BlockingQueuedConnection
         )
+
+        app = QCoreApplication.instance()
+        if app is not None:
+            app.aboutToQuit.connect(self._stop_threads_on_quit)
+
+    def _stop_threads_on_quit(self) -> None:
+        """应用退出时有限等待后台线程收尾，避免线程仍在运行时销毁对象"""
+        self._dynamic_background_downloader.download_starting.disconnect(
+            self._on_dynamic_background_download_start
+        )
+        for runner in (
+            self._check_banner_runner,
+            self._version_poster_downloader,
+            self._static_background_downloader,
+            self._dynamic_background_downloader,
+        ):
+            runner.stop_and_wait()
 
     def showEvent(self, event) -> None:
         """首次显示首页时立即应用标题栏样式，避免需要切页后才生效。"""

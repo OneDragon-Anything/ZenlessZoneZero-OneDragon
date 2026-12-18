@@ -8,12 +8,12 @@ from qfluentwidgets import (
     InfoBarPosition,
     PushButton,
     SettingCardGroup,
-    VBoxLayout,
 )
 
 from one_dragon.base.operation.one_dragon_context import OneDragonContext
 from one_dragon.envs.env_config import ProxyTypeEnum, ScreenshotMethodEnum
 from one_dragon.utils.i18_utils import gt
+from one_dragon_qt.widgets.column import Column
 from one_dragon_qt.widgets.setting_card.combo_box_setting_card import (
     ComboBoxSettingCard,
 )
@@ -37,35 +37,35 @@ class SettingEnvInterface(VerticalScrollInterface):
         )
 
     def get_content_widget(self) -> QWidget:
-        content_widget = QWidget()
-        content_layout = VBoxLayout(content_widget)
-        content_layout.setContentsMargins(0, 0, 0, 0)
-        content_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+        content_widget = Column()
 
         self.help_opt = HelpCard(
             title='设置说明',
             content='不清楚用途时建议保持默认，下载失败或无法截图时再按说明调整',
+            parent=content_widget,
         )
-        content_layout.addWidget(self.help_opt)
-        content_layout.addWidget(self._init_basic_group())
-        content_layout.addWidget(self._init_python_group())
-        content_layout.addWidget(self._init_web_group())
-        content_layout.addWidget(self._init_key_group())
+        content_widget.add_widget(self.help_opt)
+        content_widget.add_widget(self._init_basic_group(content_widget))
+        content_widget.add_widget(self._init_python_group(content_widget))
+        content_widget.add_widget(self._init_web_group(content_widget))
+        content_widget.add_widget(self._init_key_group(content_widget))
 
         return content_widget
 
-    def _init_basic_group(self) -> SettingCardGroup:
-        basic_group = SettingCardGroup(gt('基础'))
+    def _init_basic_group(self, parent: QWidget) -> SettingCardGroup:
+        basic_group = SettingCardGroup(gt('基础'), parent=parent)
 
         self.screenshot_method_opt = ComboBoxSettingCard(
             icon=FluentIcon.CAMERA, title='截图方法', content='前台要求窗口无遮挡，后台要求窗口不被最小化',
             options_enum=ScreenshotMethodEnum,
+            parent=basic_group,
         )
         self.screenshot_method_opt.value_changed.connect(lambda: self.ctx.init_controller())
         basic_group.addSettingCard(self.screenshot_method_opt)
 
         self.debug_opt = SwitchSettingCard(
-            icon=FluentIcon.SEARCH, title='调试模式', content='正常无需开启'
+            icon=FluentIcon.SEARCH, title='调试模式', content='正常无需开启',
+            parent=basic_group,
         )
         self.debug_opt.value_changed.connect(lambda: self.ctx.init_async())
         basic_group.addSettingCard(self.debug_opt)
@@ -74,25 +74,28 @@ class SettingEnvInterface(VerticalScrollInterface):
             icon=FluentIcon.DEVELOPER_TOOLS,
             title='开发者模式',
             content='关闭后隐藏开发工具和实验功能，已有配置不会改变',
+            parent=basic_group,
         )
         self.developer_mode_opt.value_changed.connect(self._on_developer_mode_changed)
         basic_group.addSettingCard(self.developer_mode_opt)
 
         self.copy_screenshot_opt = SwitchSettingCard(
             icon=FluentIcon.CAMERA, title='复制截图到剪贴板',
-            content='按下截图按键时，自动将截图复制到剪贴板'
+            content='按下截图按键时，自动将截图复制到剪贴板',
+            parent=basic_group,
         )
         basic_group.addSettingCard(self.copy_screenshot_opt)
 
         return basic_group
 
-    def _init_python_group(self) -> SettingCardGroup:
-        python_group = SettingCardGroup(gt('Python相关'))
+    def _init_python_group(self, parent: QWidget) -> SettingCardGroup:
+        python_group = SettingCardGroup(gt('Python相关'), parent=parent)
 
         self.pip_source_opt = ComboBoxSettingCard(
             icon=FluentIcon.GLOBE,
             title='Pip源',
             options_list=self.ctx.repo_config.get_source_options('pip_source'),
+            parent=python_group,
         )
         self.pip_choose_best_btn = PushButton(gt('自动测速选择'), self)
         self.pip_choose_best_btn.clicked.connect(self.on_pip_choose_best_clicked)
@@ -102,30 +105,34 @@ class SettingEnvInterface(VerticalScrollInterface):
 
         return python_group
 
-    def _init_web_group(self) -> SettingCardGroup:
-        web_group = SettingCardGroup(gt('网络相关'))
+    def _init_web_group(self, parent: QWidget) -> SettingCardGroup:
+        web_group = SettingCardGroup(gt('网络相关'), parent=parent)
 
         self.proxy_type_opt = ComboBoxSettingCard(
             icon=FluentIcon.GLOBE, title='网络代理', content='免费代理仅能加速工具和模型下载，无法加速代码同步',
-            options_enum=ProxyTypeEnum
+            options_enum=ProxyTypeEnum,
+            parent=web_group,
         )
         self.proxy_type_opt.value_changed.connect(self._on_proxy_type_changed)
         web_group.addSettingCard(self.proxy_type_opt)
 
         self.personal_proxy_input = TextSettingCard(
             icon=FluentIcon.WIFI, title='个人代理',
-            input_placeholder='http://127.0.0.1:7890'
+            input_placeholder='http://127.0.0.1:7890',
+            parent=web_group,
         )
         self.personal_proxy_input.value_changed.connect(lambda: self._on_proxy_changed())
         web_group.addSettingCard(self.personal_proxy_input)
 
         self.gh_proxy_url_opt = TextSettingCard(
-            icon=FluentIcon.GLOBE, title='免费代理'
+            icon=FluentIcon.GLOBE, title='免费代理',
+            parent=web_group,
         )
         web_group.addSettingCard(self.gh_proxy_url_opt)
 
         self.auto_fetch_gh_proxy_url_opt = SwitchSettingCard(
-            icon=FluentIcon.SYNC, title='自动获取免费代理地址', content='获取失败时 可前往 https://ghproxy.link/ 查看自行更新'
+            icon=FluentIcon.SYNC, title='自动获取免费代理地址', content='获取失败时 可前往 https://ghproxy.link/ 查看自行更新',
+            parent=web_group,
         )
         self.fetch_gh_proxy_url_btn = PushButton(gt('获取'), self)
         self.fetch_gh_proxy_url_btn.clicked.connect(self.on_fetch_gh_proxy_url_clicked)
@@ -140,26 +147,30 @@ class SettingEnvInterface(VerticalScrollInterface):
 
         return web_group
 
-    def _init_key_group(self) -> SettingCardGroup:
-        key_group = SettingCardGroup(gt('脚本按键'))
+    def _init_key_group(self, parent: QWidget) -> SettingCardGroup:
+        key_group = SettingCardGroup(gt('脚本按键'), parent=parent)
 
         self.key_start_running_input = KeySettingCard(
             icon=FluentIcon.PLAY, title='开始运行', content='开始、暂停、恢复某个应用',
+            parent=key_group,
         )
         key_group.addSettingCard(self.key_start_running_input)
 
         self.key_stop_running_input = KeySettingCard(
-            icon=FluentIcon.CLOSE, title='停止运行', content='停止正在运行的应用，不能恢复'
+            icon=FluentIcon.CLOSE, title='停止运行', content='停止正在运行的应用，不能恢复',
+            parent=key_group,
         )
         key_group.addSettingCard(self.key_stop_running_input)
 
         self.key_screenshot_input = KeySettingCard(
-            icon=FluentIcon.CAMERA, title='游戏截图', content='用于开发、提交bug。会自动对UID打码，保存在 .debug/images/ 文件夹中'
+            icon=FluentIcon.CAMERA, title='游戏截图', content='用于开发、提交bug。会自动对UID打码，保存在 .debug/images/ 文件夹中',
+            parent=key_group,
         )
         key_group.addSettingCard(self.key_screenshot_input)
 
         self.key_debug_input = KeySettingCard(
-            icon=FluentIcon.MOVE, title='调试按钮', content='用于开发，部分应用开始调试'
+            icon=FluentIcon.MOVE, title='调试按钮', content='用于开发，部分应用开始调试',
+            parent=key_group,
         )
         key_group.addSettingCard(self.key_debug_input)
 

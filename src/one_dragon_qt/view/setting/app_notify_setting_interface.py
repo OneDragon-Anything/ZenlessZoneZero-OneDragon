@@ -100,9 +100,9 @@ class NotifySettingInterface(VerticalScrollInterface):
 
     def get_content_widget(self) -> QWidget:
         """创建通知设置内容。"""
-        content_widget = Column()
+        content_widget = Column(self)
 
-        basic_group = SettingCardGroup(gt('通用'))
+        basic_group = SettingCardGroup(gt('通用'), parent=content_widget)
         content_widget.add_widget(basic_group)
 
         self.merge_error_notify_switch = SwitchSettingCard(
@@ -111,27 +111,32 @@ class NotifySettingInterface(VerticalScrollInterface):
             content='节点通知为全部合并时，失败节点会额外立即推送',
             on_text_cn='开启',
             off_text_cn='关闭',
+            parent=basic_group,
         )
         self.merge_error_notify_switch.value_changed.connect(self._on_merge_error_notify_changed)
         basic_group.addSettingCard(self.merge_error_notify_switch)
 
-        app_group = SettingCardGroup(gt('应用通知'))
+        app_group = SettingCardGroup(gt('应用通知'), parent=content_widget)
         content_widget.add_widget(app_group)
 
         row_cards: list[AppNotifySettingCard] = []
         for app_id, app_name in self.ctx.notify_config.app_map.items():
-            card = AppNotifySettingCard(self.ctx, app_id, app_name)
+            card = AppNotifySettingCard(self.ctx, app_id, app_name, parent=app_group)
             self.app_cards[app_id] = card
             row_cards.append(card)
             if len(row_cards) == 2:
-                app_group.addSettingCard(HorizontalSettingCardGroup(row_cards, spacing=6))
+                app_group.addSettingCard(
+                    HorizontalSettingCardGroup(row_cards, spacing=6, parent=app_group)
+                )
                 row_cards = []
 
         if row_cards:
-            placeholder = QWidget()
+            placeholder = QWidget(app_group)
             placeholder.setFixedHeight(50)
             placeholder.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-            app_group.addSettingCard(HorizontalSettingCardGroup([*row_cards, placeholder], spacing=6))
+            app_group.addSettingCard(
+                HorizontalSettingCardGroup([*row_cards, placeholder], spacing=6, parent=app_group)
+            )
 
         content_widget.add_stretch(1)
         return content_widget

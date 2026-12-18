@@ -44,7 +44,6 @@ LOG_TAIL_MAX_LINES = 30
 STATUS_POLL_INTERVAL_MS = 5000
 LOG_POLL_INTERVAL_MS = 5000
 MESSAGE_MAX_BLOCKS = 300
-RUNNER_WAIT_TIMEOUT_MS = 5000
 NOISY_ACCESS_LOG_PARTS = (
     '"GET /health HTTP/1.1" 200 OK',
     '"GET /game/status HTTP/1.1" 200 OK',
@@ -271,32 +270,49 @@ class McpServiceInterface(VerticalScrollInterface):
 
     def get_content_widget(self) -> QWidget:
         """构造 MCP 服务页内容。"""
-        content = Column(spacing=8)
-        group = SettingCardGroup('MCP 服务')
+        content = Column(self, spacing=8)
+        group = SettingCardGroup('MCP 服务', parent=content)
         content.add_widget(group)
 
-        self.port_card = TextSettingCard(icon=FluentIcon.GLOBE, title='端口', content='仅监听 127.0.0.1')
+        self.port_card = TextSettingCard(
+            icon=FluentIcon.GLOBE,
+            title='端口',
+            content='仅监听 127.0.0.1',
+            parent=group,
+        )
         self.port_card.setValue(str(DEFAULT_MCP_PORT), emit_signal=False)
         group.addSettingCard(self.port_card)
 
-        self.status_card = PushSettingCard(icon=FluentIcon.INFO, title='服务状态', content='尚未探测', text='刷新')
+        self.status_card = PushSettingCard(
+            icon=FluentIcon.INFO,
+            title='服务状态',
+            content='尚未探测',
+            text='刷新',
+            parent=group,
+        )
         self.status_card.clicked.connect(lambda: self._run_action('probe'))
         group.addSettingCard(self.status_card)
 
-        self.copy_card = PushSettingCard(icon=FluentIcon.COPY, title='MCP 地址', content=_server_url(DEFAULT_MCP_PORT), text='复制')
+        self.copy_card = PushSettingCard(
+            icon=FluentIcon.COPY,
+            title='MCP 地址',
+            content=_server_url(DEFAULT_MCP_PORT),
+            text='复制',
+            parent=group,
+        )
         self.copy_card.clicked.connect(self._copy_url)
         group.addSettingCard(self.copy_card)
 
-        action_group = SettingCardGroup('服务操作')
+        action_group = SettingCardGroup('服务操作', parent=content)
         content.add_widget(action_group)
 
-        self.start_btn = PrimaryPushButton(text='启动 F9', icon=FluentIcon.PLAY)
+        self.start_btn = PrimaryPushButton(text='启动 F9', icon=FluentIcon.PLAY, parent=action_group)
         self.start_btn.setShortcut(QKeySequence('F9'))
         self.start_btn.clicked.connect(lambda: self._run_action('start'))
-        self.stop_btn = PushButton(text='停止 F10', icon=FluentIcon.POWER_BUTTON)
+        self.stop_btn = PushButton(text='停止 F10', icon=FluentIcon.POWER_BUTTON, parent=action_group)
         self.stop_btn.setShortcut(QKeySequence('F10'))
         self.stop_btn.clicked.connect(lambda: self._run_action('stop'))
-        self.restart_btn = PushButton(text='重启 F11', icon=FluentIcon.SYNC)
+        self.restart_btn = PushButton(text='重启 F11', icon=FluentIcon.SYNC, parent=action_group)
         self.restart_btn.setShortcut(QKeySequence('F11'))
         self.restart_btn.clicked.connect(lambda: self._run_action('restart'))
         self.action_card = MultiPushSettingCard(
@@ -304,18 +320,25 @@ class McpServiceInterface(VerticalScrollInterface):
             title='服务控制',
             content='按当前端口管理本机 zzz_od.backend.entry.server 进程',
             btn_list=[self.start_btn, self.stop_btn, self.restart_btn],
+            parent=action_group,
         )
         action_group.addSettingCard(self.action_card)
 
-        status_group = SettingCardGroup('当前运行状态')
+        status_group = SettingCardGroup('当前运行状态', parent=content)
         content.add_widget(status_group)
-        self.run_status_card = PushSettingCard(icon=FluentIcon.SPEED_HIGH, title='当前运行状态', content='尚未读取', text='刷新')
+        self.run_status_card = PushSettingCard(
+            icon=FluentIcon.SPEED_HIGH,
+            title='当前运行状态',
+            content='尚未读取',
+            text='刷新',
+            parent=status_group,
+        )
         self.run_status_card.clicked.connect(lambda: self._run_action('status'))
         status_group.addSettingCard(self.run_status_card)
 
-        log_group = SettingCardGroup('运行消息')
+        log_group = SettingCardGroup('运行消息', parent=content)
         content.add_widget(log_group)
-        self.message_box = PlainTextEdit()
+        self.message_box = PlainTextEdit(log_group)
         self.message_box.setReadOnly(True)
         self.message_box.setMaximumBlockCount(MESSAGE_MAX_BLOCKS)
         self.message_box.setMinimumHeight(180)
@@ -332,18 +355,10 @@ class McpServiceInterface(VerticalScrollInterface):
         self._run_action('probe')
 
     def on_interface_hidden(self) -> None:
-        """页面隐藏时停止轮询，避免后台无意义刷新 UI。"""
+        """页面隐藏时只停止轮询；正在执行的后台操作继续完成，切页不等待线程退出。"""
         super().on_interface_hidden()
         self._status_timer.stop()
         self._log_timer.stop()
-        self._wait_runner_finished()
-
-    def _wait_runner_finished(self) -> None:
-        """等待正在执行的服务操作线程退出，避免页面销毁时线程仍在运行。"""
-        if self._runner is None or not self._runner.isRunning():
-            return
-        if not self._runner.wait(RUNNER_WAIT_TIMEOUT_MS):
-            self._append_message('MCP 服务操作仍在执行，将在后台继续完成')
 
     def _port(self) -> int:
         """读取端口输入框；非法输入时回退默认端口。"""
@@ -369,6 +384,8 @@ class McpServiceInterface(VerticalScrollInterface):
 
     def _on_action_finished(self, msg: str, run_status: str) -> None:
         """服务操作结束后刷新卡片状态并写入消息框。"""
+        runner = self._runner
+        self._runner = None
         self.status_card.setContent(msg)
         self.run_status_card.setContent(run_status)
         self._last_run_status = run_status
@@ -376,6 +393,8 @@ class McpServiceInterface(VerticalScrollInterface):
         self._append_message(f'服务消息: {msg}')
         self._append_message(f'当前运行状态: {run_status}')
         self._set_buttons_enabled(True)
+        if runner is not None:
+            runner.deleteLater()
 
     def _copy_url(self) -> None:
         """复制当前端口对应的 MCP 地址。"""

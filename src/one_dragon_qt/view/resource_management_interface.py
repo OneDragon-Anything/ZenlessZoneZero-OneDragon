@@ -1,3 +1,4 @@
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -110,6 +111,7 @@ class ResourceManagementInterface(VerticalScrollInterface):
         self.ctx: OneDragonContext = ctx
         self.download_queue: DownloadQueueService = download_queue
         self._last_proxy_type: str = ctx.env_config.proxy_type
+        self._last_code_display_check: float = 0.0
 
         VerticalScrollInterface.__init__(
             self,
@@ -125,7 +127,7 @@ class ResourceManagementInterface(VerticalScrollInterface):
         self.fetch_page_runner.finished.connect(self.update_page)
 
     def get_content_widget(self) -> QWidget:
-        content_widget = Column(spacing=20)
+        content_widget = Column(parent=self, spacing=20)
         content_widget.setMaximumWidth(1180)
         content_widget.setSizePolicy(
             QSizePolicy.Policy.Expanding,
@@ -133,7 +135,7 @@ class ResourceManagementInterface(VerticalScrollInterface):
         )
         content_widget.v_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
 
-        self.code_card = CodeInstallCard(self.ctx)
+        self.code_card = CodeInstallCard(self.ctx, parent=content_widget)
         self.code_card.titleLabel.setText(gt('代码同步'))
         self.code_card.iconLabel.setIcon(FluentIcon.CODE)
         self.code_card.git_branch_opt.hide()
@@ -161,6 +163,7 @@ class ResourceManagementInterface(VerticalScrollInterface):
             title='代码源',
             content='自动模式优先使用上次成功源',
             options_list=self.ctx.repo_config.repository_options,
+            parent=content_widget,
         )
         self.repository_url_opt.value_changed.connect(lambda: self.ctx.git_service.update_remote())
 
@@ -168,38 +171,43 @@ class ResourceManagementInterface(VerticalScrollInterface):
             icon=FluentIcon.GITHUB,
             title='代码分支',
             options_list=self.ctx.repo_config.branch_options,
+            parent=content_widget,
         )
         self.git_branch_opt.value_changed.connect(self._on_git_branch_changed)
 
         self.auto_update_code_opt = PasswordSwitchSettingCard(
             icon=FluentIcon.SYNC, title='自动更新', content='使用exe启动时，自动检测并更新代码',
             password_hash='69fec7ebc9c57ba044c55deb4e30aa1a6d6788f1da67b824ef96a590f526d20a',
-            reverse_mode=True
+            reverse_mode=True,
+            parent=content_widget,
         )
 
         self.force_update_opt = SwitchSettingCard(
             icon=FluentIcon.SYNC, title='强制更新', content='不懂代码请开启，会将脚本更新到最新并将你的改动覆盖，不会使你的配置失效',
+            parent=content_widget,
         )
 
-        self.custom_git_branch_lineedit = LineEdit()
+        self.custom_git_branch_lineedit = LineEdit(parent=content_widget)
         self.custom_git_branch_lineedit.setPlaceholderText(gt('自定义分支'))
         self.custom_git_branch_lineedit.editingFinished.connect(self._on_custom_branch_edited)
         self.custom_git_branch_opt = PasswordSwitchSettingCard(
             icon=FluentIcon.EDIT,
             title='自定义分支',
             extra_btn=self.custom_git_branch_lineedit,
-            password_hash='9eccbf284f363f3a5f416e879aa9bcb2c8d8445997f97740270fccc98d360a33'
+            password_hash='9eccbf284f363f3a5f416e879aa9bcb2c8d8445997f97740270fccc98d360a33',
+            parent=content_widget,
         )
 
-        self.code_settings_group = SettingCardGroup(gt('代码设置'))
+        self.code_settings_group = SettingCardGroup(gt('代码设置'), parent=content_widget)
         self.code_settings_group.addSettingCard(self.repository_url_opt)
         self.code_settings_group.addSettingCard(self.git_branch_opt)
         self.code_settings_group.addSettingCard(self.force_update_opt)
 
-        self.developer_code_group = SettingCardGroup(gt('开发者选项'))
+        self.developer_code_group = SettingCardGroup(gt('开发者选项'), parent=content_widget)
         self.developer_code_group.addSettingCard(self.auto_update_code_opt)
         self.developer_code_group.addSettingCard(self.custom_git_branch_opt)
 
+        # 该容器只在“代码设置”弹窗中展示，不能挂到页面父控件上，否则会作为未布局子控件叠在页面左上角
         self.code_settings_content = Column(spacing=12)
         self.code_settings_content.v_layout.setAlignment(
             Qt.AlignmentFlag.AlignTop
@@ -250,12 +258,13 @@ class ResourceManagementInterface(VerticalScrollInterface):
 
     def _add_resource_content(self, content_widget: Column) -> None:
         """添加框架通用资源和项目资源。"""
-        self.download_settings_group = SettingCardGroup('下载设置')
+        self.download_settings_group = SettingCardGroup('下载设置', parent=content_widget)
         self.resource_source_opt = ComboBoxSettingCard(
             icon=FluentIcon.GLOBE,
             title='下载源',
             content='自动模式优先使用上次成功源，失败后继续尝试其他源',
             options_list=build_resource_source_options(self.ctx.env_config),
+            parent=self.download_settings_group,
         )
         self.resource_source_opt.combo_box.setFixedWidth(160)
         self.download_settings_group.addSettingCard(self.resource_source_opt)
@@ -264,6 +273,7 @@ class ResourceManagementInterface(VerticalScrollInterface):
             icon=FluentIcon.WIFI,
             title='代理设置',
             content='为代码和资源下载配置网络代理',
+            parent=self.download_settings_group,
         )
         self.proxy_type_opt = ComboBoxSettingCard(
             icon=FluentIcon.GLOBE,
@@ -274,35 +284,8 @@ class ResourceManagementInterface(VerticalScrollInterface):
             self._on_proxy_type_changed
         )
         self.proxy_group.addHeaderWidget(self.proxy_type_opt.combo_box)
-
-        self.proxy_url_input = TextSettingCard(
-            icon=FluentIcon.WIFI,
-            title='代理地址',
-            input_max_width=300,
-        )
-        self.proxy_url_input.line_edit.setFixedWidth(300)
-        self.proxy_url_input.value_changed.connect(
-            lambda _value: self.ctx.env_config.init_system_proxy()
-        )
-        self.proxy_group.addSettingCard(self.proxy_url_input)
-
-        self.auto_fetch_proxy_opt = SwitchSettingCard(
-            icon=FluentIcon.SYNC,
-            title='自动获取免费代理地址',
-            content='仅在使用 GitHub 代理时生效',
-            on_text_cn='',
-            off_text_cn='',
-        )
-        self.fetch_proxy_btn = PushButton(gt('立即获取'), self)
-        self.fetch_proxy_btn.setFixedWidth(112)
-        self.fetch_proxy_btn.clicked.connect(self._fetch_proxy_url)
-        self.auto_fetch_proxy_opt.hBoxLayout.addWidget(
-            self.fetch_proxy_btn,
-            0,
-            Qt.AlignmentFlag.AlignRight,
-        )
-        self.auto_fetch_proxy_opt.hBoxLayout.addSpacing(16)
-        self.proxy_group.addSettingCard(self.auto_fetch_proxy_opt)
+        self._proxy_cards_built = False
+        self.proxy_group.set_lazy_loader(self._build_proxy_cards)
         self.download_settings_group.addSettingCard(self.proxy_group)
 
         self.auto_download_opt = SwitchSettingCard(
@@ -311,11 +294,12 @@ class ResourceManagementInterface(VerticalScrollInterface):
             content='发现资源缺失或有新版本时，跳过确认并自动下载',
             on_text_cn='',
             off_text_cn='',
+            parent=self.download_settings_group,
         )
         self.download_settings_group.addSettingCard(self.auto_download_opt)
         content_widget.add_widget(self.download_settings_group)
 
-        self.download_items_group = SettingCardGroup('更新与下载')
+        self.download_items_group = SettingCardGroup('更新与下载', parent=content_widget)
         self.download_items_group.addSettingCard(self.code_card)
         self.launcher_opt = LauncherDownloadCard(self.ctx)
         self.launcher_opt.use_download_queue(
@@ -391,6 +375,44 @@ class ResourceManagementInterface(VerticalScrollInterface):
         self._last_proxy_type = proxy_type
         self.ctx.env_config.init_system_proxy()
 
+    def _build_proxy_cards(self) -> None:
+        """首次展开代理设置时再构建地址与免费代理卡片。"""
+        group = self.proxy_group
+        self.proxy_url_input = TextSettingCard(
+            icon=FluentIcon.WIFI,
+            title='代理地址',
+            input_max_width=300,
+            parent=group.view,
+        )
+        self.proxy_url_input.line_edit.setFixedWidth(300)
+        self.proxy_url_input.value_changed.connect(
+            lambda _value: self.ctx.env_config.init_system_proxy()
+        )
+
+        self.auto_fetch_proxy_opt = SwitchSettingCard(
+            icon=FluentIcon.SYNC,
+            title='自动获取免费代理地址',
+            content='仅在使用 GitHub 代理时生效',
+            on_text_cn='',
+            off_text_cn='',
+            parent=group.view,
+        )
+        self.fetch_proxy_btn = PushButton(gt('立即获取'), group.view)
+        self.fetch_proxy_btn.setFixedWidth(112)
+        self.fetch_proxy_btn.clicked.connect(self._fetch_proxy_url)
+        self.auto_fetch_proxy_opt.hBoxLayout.addWidget(
+            self.fetch_proxy_btn,
+            0,
+            Qt.AlignmentFlag.AlignRight,
+        )
+        self.auto_fetch_proxy_opt.hBoxLayout.addSpacing(16)
+        group.addSettingCards([self.proxy_url_input, self.auto_fetch_proxy_opt])
+        self._proxy_cards_built = True
+        self.auto_fetch_proxy_opt.init_with_adapter(
+            self.ctx.env_config.get_prop_adapter('auto_fetch_gh_proxy_url')
+        )
+        self._update_proxy_ui()
+
     def _update_proxy_ui(self) -> None:
         """按后端代理类型绑定对应地址配置。"""
         proxy_type = self.ctx.env_config.proxy_type
@@ -398,6 +420,8 @@ class ResourceManagementInterface(VerticalScrollInterface):
         if not proxy_enabled:
             self.proxy_group.setExpand(False)
         self.proxy_group.card.expandButton.setEnabled(proxy_enabled)
+        if not self._proxy_cards_built:
+            return
 
         if proxy_type == ProxyTypeEnum.PERSONAL.value.value:
             self.proxy_url_input.init_with_adapter(
@@ -612,18 +636,19 @@ class ResourceManagementInterface(VerticalScrollInterface):
         self.code_card.git_branch_opt.init_with_value(
             self.ctx.env_config.git_branch
         )
-        self.code_card.check_and_update_display()
+        self._check_code_display(min_interval=30.0)
         self.resource_source_opt.init_with_adapter(
             self.ctx.env_config.get_prop_adapter('resource_source')
         )
         self.proxy_type_opt.init_with_adapter(
             self.ctx.env_config.get_prop_adapter('proxy_type')
         )
-        self.auto_fetch_proxy_opt.init_with_adapter(
-            self.ctx.env_config.get_prop_adapter(
-                'auto_fetch_gh_proxy_url'
+        if self._proxy_cards_built:
+            self.auto_fetch_proxy_opt.init_with_adapter(
+                self.ctx.env_config.get_prop_adapter(
+                    'auto_fetch_gh_proxy_url'
+                )
             )
-        )
         self._update_proxy_ui()
         self.auto_download_opt.init_with_adapter(
             self.ctx.env_config.get_prop_adapter(
@@ -644,6 +669,14 @@ class ResourceManagementInterface(VerticalScrollInterface):
                         )
                     )
                 )
+
+    def _check_code_display(self, min_interval: float = 0.0) -> None:
+        """按最小间隔触发代码状态检查，避免反复切页重复拉取远端。"""
+        now = time.monotonic()
+        if min_interval > 0 and now - self._last_code_display_check < min_interval:
+            return
+        self._last_code_display_check = now
+        self.code_card.check_and_update_display()
 
     def _refresh_code_settings(self) -> None:
         """刷新代码设置控件及开发者选项可见性。"""

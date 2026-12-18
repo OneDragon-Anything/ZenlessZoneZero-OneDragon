@@ -21,11 +21,17 @@ class HallowZeroDataService:
         self.resonium_list: List[Resonium] = []
         self.resonium_cate_list: List[str] = []
         self.cate_2_resonium: dict[str, List[Resonium]] = {}
+        self._loaded: bool = False
 
-    def reload(self):
+    def reload(self) -> None:
         self._load_normal_events()
         self._load_entry_list()
         self._load_resonium()
+        self._loaded = True
+
+    def ensure_loaded(self) -> None:
+        if not self._loaded:
+            self.reload()
 
     def _load_normal_events(self):
         dir_path = os_utils.get_path_under_work_dir('assets', 'game_data', 'hollow_zero', 'normal_event')

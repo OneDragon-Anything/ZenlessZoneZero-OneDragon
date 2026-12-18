@@ -180,7 +180,7 @@ class WitheredDomainChallengeConfigInterface(VerticalScrollInterface):
         :return:
         """
         VerticalScrollInterface.on_interface_shown(self)
-        self.ctx.withered_domain.data_service.reload()
+        self.ctx.withered_domain.data_service.ensure_loaded()
         self._update_whole_display()
 
     def _update_whole_display(self) -> None:

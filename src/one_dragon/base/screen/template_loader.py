@@ -1,9 +1,16 @@
 import os
-from cv2.typing import MatLike
 from typing import List, Optional
 
-from one_dragon.base.screen.template_info import TemplateInfo, is_template_existed
-from one_dragon.utils import os_utils
+from cv2.typing import MatLike
+
+from one_dragon.base.screen.template_info import (
+    TEMPLATE_CONFIG_FILE_NAME,
+    TEMPLATE_MASK_FILE_NAME,
+    TEMPLATE_RAW_FILE_NAME,
+    TemplateInfo,
+    get_template_root_dir_path,
+    is_template_existed,
+)
 
 
 class TemplateLoader:
@@ -23,22 +30,26 @@ class TemplateLoader:
         """
         info_list: List[TemplateInfo] = []
 
-        template_dir = os_utils.get_path_under_work_dir('assets', 'template')
-        sub_name_list_1 = os.listdir(template_dir)
-        for sub_name_1 in sub_name_list_1:
-            sub_dir_1 = os.path.join(template_dir, sub_name_1)
-            if not os.path.isdir(sub_dir_1):
+        template_dir = get_template_root_dir_path()
+        for sub_entry_1 in os.scandir(template_dir):
+            if not sub_entry_1.is_dir():
                 continue
-            sub_name_list_2 = os.listdir(sub_dir_1)
-            for sub_name_2 in sub_name_list_2:
-                sub_dir_2 = os.path.join(sub_dir_1, sub_name_2)
-                if not os.path.isdir(sub_dir_2):
+            for sub_entry_2 in os.scandir(sub_entry_1.path):
+                if not sub_entry_2.is_dir():
+                    continue
+                # 直接用目录项文件名判断文件是否存在，避免每个模板重复多次 stat
+                file_names = {entry.name for entry in os.scandir(sub_entry_2.path)}
+                has_raw = TEMPLATE_RAW_FILE_NAME in file_names
+                has_mask = TEMPLATE_MASK_FILE_NAME in file_names
+                has_config = TEMPLATE_CONFIG_FILE_NAME in file_names
+                if not has_raw and not has_mask and not has_config:
+                    continue
+                if need_raw and not has_raw:
+                    continue
+                if need_config and not has_config:
                     continue
 
-                if not is_template_existed(sub_name_1, sub_name_2, need_raw=need_raw, need_config=need_config):
-                    continue
-
-                info_list.append(TemplateInfo(sub_name_1, sub_name_2))
+                info_list.append(TemplateInfo(sub_entry_1.name, sub_entry_2.name))
 
         return info_list
 

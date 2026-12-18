@@ -240,11 +240,13 @@ class SplitAppRunInterface(AppRunInterface):
         outer_layout.setSpacing(10)
 
         # 左侧：滚动区域（无底边距）
-        scroll_area = FastScrollArea(orient=Qt.Orientation.Vertical)
+        self.left_scroll_area = FastScrollArea(orient=Qt.Orientation.Vertical)
         left_widget = self.get_left_widget()
         left_widget.setStyleSheet("QWidget { background-color: transparent; }")
-        scroll_area.setWidget(left_widget)
-        outer_layout.addWidget(scroll_area, stretch=self._left_stretch)
+        self.left_scroll_area.setWidget(left_widget)
+        # QScrollArea.sizeHint 受 36 倍字高上限约束，内容比上限宽且关闭横向滚动条时会被裁剪
+        self.left_scroll_area.setMinimumWidth(left_widget.minimumSizeHint().width())
+        outer_layout.addWidget(self.left_scroll_area, stretch=self._left_stretch)
 
         # 右侧：运行控件（由 AppRunInterface.get_content_widget 创建）
         right_widget = self.get_content_widget()

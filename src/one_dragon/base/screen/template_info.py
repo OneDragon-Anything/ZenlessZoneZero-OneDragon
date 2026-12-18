@@ -52,13 +52,40 @@ class TemplateInfo(YamlOperator):
         self.auto_mask: bool = self.get('auto_mask', True)
         self.point_updated: bool = False  # 点位是否更改过 开发工具中用
 
-        self.raw: MatLike = cv2_utils.read_image(get_template_raw_path(self.sub_dir, self.template_id))  # 原图
-        self.mask: MatLike = cv2_utils.read_image(get_template_mask_path(self.sub_dir, self.template_id))  # 掩码
+        # 原图/掩码按需读取，批量扫描模板列表时不必把每张图片都读入内存
+        self._raw: MatLike | None = None
+        self._raw_loaded: bool = False
+        self._mask: MatLike | None = None
+        self._mask_loaded: bool = False
 
         # 运算后保存在内存的
         self._gray: MatLike = None  # 灰度图
         self._kps: List[cv2.KeyPoint] = None  # 关键点
         self._desc: MatLike = None  # 描述
+
+    @property
+    def raw(self) -> MatLike | None:
+        if not self._raw_loaded:
+            self._raw = cv2_utils.read_image(get_template_raw_path(self.sub_dir, self.template_id))
+            self._raw_loaded = True
+        return self._raw
+
+    @raw.setter
+    def raw(self, value: MatLike | None) -> None:
+        self._raw = value
+        self._raw_loaded = True
+
+    @property
+    def mask(self) -> MatLike | None:
+        if not self._mask_loaded:
+            self._mask = cv2_utils.read_image(get_template_mask_path(self.sub_dir, self.template_id))
+            self._mask_loaded = True
+        return self._mask
+
+    @mask.setter
+    def mask(self, value: MatLike | None) -> None:
+        self._mask = value
+        self._mask_loaded = True
 
     def get_yml_file_path(self) -> str:
         return get_template_config_path(self.sub_dir, self.template_id)
@@ -575,11 +602,8 @@ def get_template_dir_path(sub_dir: str, template_id: str, make_dir: bool = False
     """
     if make_dir:
         return os_utils.get_path_under_work_dir('assets', 'template', sub_dir, template_id)
-    else:
-        return os.path.join(
-            os_utils.get_path_under_work_dir('assets', 'template'),
-            sub_dir, template_id
-        )
+    # 非创建场景复用缓存目录，避免每次调用都解析工作目录并逐级检查/创建目录
+    return os.path.join(get_template_sub_dir_path(sub_dir), template_id)
 
 
 def is_template_existed(sub_dir: str, template_id: str, need_raw: bool = True, need_config: bool = False) -> bool:
