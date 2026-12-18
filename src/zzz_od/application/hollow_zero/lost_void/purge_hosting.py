@@ -24,14 +24,19 @@ PURGE_DIFFICULTY_OPTIONS: tuple[str, ...] = (
     '难度六',
 )
 
+ETHER_HOSTING_MISSIONS: tuple[str, ...] = (
+    '战线肃清',
+    '特遣调查',
+)
+
 PURGE_HOSTING_MAX_ETHER: int = 9
 
-# 1920x1080 基准下「迷失之地-战线肃清」界面坐标（实机截图校准）
+# 1920x1080 基准下「迷失之地-战线肃清 / 特遣调查」界面坐标（实机截图校准）
 RECT_DIFF_BTN = Rect(1578, 22, 1818, 82)
 RECT_DIFF_LIST = Rect(1566, 94, 1818, 434)
 RECT_TITLE = Rect(986, 208, 1694, 262)
-RECT_BUFF_HEADER = Rect(990, 335, 1220, 390)
-RECT_ETHER_BAR = Rect(990, 830, 1400, 885)
+RECT_BUFF_HEADER = Rect(990, 335, 1360, 400)
+RECT_ETHER_BAR = Rect(990, 818, 1420, 885)
 POS_ETHER_TOGGLE = Point(1785, 857)
 RECT_ETHER_MOD_LIST = Rect(980, 350, 1820, 795)
 RECT_ETHER_CIRCLE_STRIP = Rect(1756, 350, 1816, 795)
@@ -97,7 +102,8 @@ def parse_current_difficulty(ctx: ZContext, screen_rgb: MatLike) -> str | None:
 def is_ether_panel_expanded(ctx: ZContext, screen_rgb: MatLike) -> bool:
     """
     判断右侧卡片当前是否已展开为「以太活性」词条面板。
-    折叠态顶部显示「选择周期增益」，展开态该标题消失并显示词条列表。
+    折叠态顶部在战线肃清显示「选择周期增益」，在特遣调查显示「本周特遣UP代理人」；
+    展开态上述标题消失并显示词条列表。
     """
     header_ocr = ctx.ocr_service.get_ocr_result_list(
         image=screen_rgb,
@@ -105,7 +111,8 @@ def is_ether_panel_expanded(ctx: ZContext, screen_rgb: MatLike) -> bool:
         crop_first=True,
     )
     header_text = ''.join(item.data or '' for item in header_ocr)
-    return not ('周期增益' in header_text or '选择周期' in header_text)
+    collapsed_markers = ('周期增益', '选择周期', '特遣', '代理人')
+    return not any(marker in header_text for marker in collapsed_markers)
 
 
 def parse_ether_activity_bar(ctx: ZContext, screen_rgb: MatLike) -> tuple[int, int] | None:
@@ -235,6 +242,16 @@ def is_reward_modal_open(ctx: ZContext, screen_rgb: MatLike) -> bool:
         crop_first=True,
     )
     return any('挑战奖励' in (item.data or '') for item in ocr_list)
+
+
+def has_reward_modal_top_marker(ctx: ZContext, screen_rgb: MatLike) -> bool:
+    """判断「挑战奖励」列表当前是否已在最顶部（可见「常规奖励」标题）。"""
+    ocr_list = ctx.ocr_service.get_ocr_result_list(
+        image=screen_rgb,
+        rect=Rect(465, 330, 760, 420),
+        crop_first=True,
+    )
+    return any('常规奖励' in (item.data or '') for item in ocr_list)
 
 
 def parse_reward_modal_frame(ctx: ZContext, screen_rgb: MatLike) -> dict[int, bool]:
