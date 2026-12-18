@@ -68,7 +68,7 @@ class LostVoidConfig(ApplicationConfig):
 
     @property
     def purge_hosting_mode(self) -> bool:
-        """战线肃清托管模式：固定目标难度，依次自动通关 0-9 所有未完成的以太活性。"""
+        """以太活性托管模式（战线肃清 / 特遣调查）：自动依次通关 0-9 所有未完成的以太活性。"""
         return self.get('purge_hosting_mode', False)
 
     @purge_hosting_mode.setter
