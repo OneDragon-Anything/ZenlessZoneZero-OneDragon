@@ -79,7 +79,7 @@ class MainAppWindowBase(AppWindowBase):
         )
         self.download_queue.setParent(self)
         self.plugin_cover_service.setParent(self)
-        self.download_queue_dialog = DownloadQueueDialog(self.download_queue, self)
+        self._download_queue_dialog: DownloadQueueDialog | None = None
         self._download_queue_tip: TeachingTip | None = None
         self._closing_after_cancel: bool = False  # 是否已请求取消下载并等待退出
         self._confirming_close: bool = False  # 确认弹窗打开期间忽略重复关闭请求
@@ -92,7 +92,7 @@ class MainAppWindowBase(AppWindowBase):
                 self,
             )
         )
-        self.titleBar.download_queue_requested.connect(self.download_queue_dialog.show_queue)
+        self.titleBar.download_queue_requested.connect(self.show_download_queue)
         self.download_queue.queue_updated.connect(self._update_download_queue_button)
         self._update_download_queue_button()
         self.titleBar.developer_mode_requested.connect(
@@ -204,7 +204,9 @@ class MainAppWindowBase(AppWindowBase):
 
     def show_download_queue(self) -> None:
         """打开下载队列弹窗。"""
-        self.download_queue_dialog.show_queue()
+        if self._download_queue_dialog is None:
+            self._download_queue_dialog = DownloadQueueDialog(self.download_queue, self)
+        self._download_queue_dialog.show_queue()
 
     def show_download_queue_added_tip(self, resource_title: str) -> None:
         """在标题栏下载入口旁提示资源已经加入队列。"""

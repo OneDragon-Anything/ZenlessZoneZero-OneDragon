@@ -356,6 +356,7 @@ class InstallerInterface(VerticalScrollInterface):
         self.install_steps = []
         self.is_all_completed = False
         self.is_advanced_mode = False
+        self.advanced_widget: QWidget | None = None
 
     def get_content_widget(self) -> QWidget:
         content_widget = QWidget()
@@ -367,16 +368,19 @@ class InstallerInterface(VerticalScrollInterface):
         self.basic_widget = self.create_basic_widget()
         self.main_stack.addWidget(self.basic_widget)
 
-        # 创建高级界面
-        self.advanced_widget = self.create_advanced_widget()
-        self.main_stack.addWidget(self.advanced_widget)
-
         # 设置布局
         main_layout = QVBoxLayout(content_widget)
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.addWidget(self.main_stack)
 
         return content_widget
+
+    def _ensure_advanced_widget(self) -> QWidget:
+        """首次进入自定义安装时才创建步骤向导。"""
+        if self.advanced_widget is None:
+            self.advanced_widget = self.create_advanced_widget()
+            self.main_stack.addWidget(self.advanced_widget)
+        return self.advanced_widget
 
     def create_basic_widget(self) -> QWidget:
         content_widget = QWidget()
@@ -663,6 +667,7 @@ class InstallerInterface(VerticalScrollInterface):
 
     def show_advanced(self):
         """切换到高级安装界面"""
+        self._ensure_advanced_widget()
         self.is_advanced_mode = True
         self.main_stack.setCurrentIndex(1)
         self.update_step_display()

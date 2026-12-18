@@ -52,6 +52,9 @@ class PluginStoreInterface(PluginOperationMixin, VerticalScrollInterface):
     ) -> None:
         self.init_plugin_operation(ctx, cover_service)
         self._cards_ready: bool = False
+        self._store_entries: list[MarketPlugin] = []
+        self._filtered_entries: list[MarketPlugin] = []
+        self._installed_map: dict[str, PluginInfo] = {}
 
         VerticalScrollInterface.__init__(
             self,
@@ -178,6 +181,7 @@ class PluginStoreInterface(PluginOperationMixin, VerticalScrollInterface):
 
         entries = self._listed_entries()
         installed_map = self.installed_market_map()
+        self._installed_map = installed_map
 
         featured_cards = [
             self._make_card(entry, self.featured_grid, installed_map)
@@ -188,12 +192,10 @@ class PluginStoreInterface(PluginOperationMixin, VerticalScrollInterface):
         self.featured_label.setVisible(has_featured)
         self.featured_grid.setVisible(has_featured)
 
-        cards = [
-            self._make_card(entry, self.card_grid, installed_map)
-            for entry in entries if not entry.pinned
-        ]
+        self._store_entries = [entry for entry in entries if not entry.pinned]
+        has_regular = bool(self._store_entries)
         # 只有推荐区和普通列表同时存在时才需要分区标注
-        self.list_label.setVisible(has_featured and bool(cards))
+        self.list_label.setVisible(has_featured and has_regular)
 
         if entries:
             snapshot = self.market_snapshot
@@ -201,11 +203,53 @@ class PluginStoreInterface(PluginOperationMixin, VerticalScrollInterface):
             if snapshot is not None and snapshot.from_cache:
                 text += gt('（来自缓存）')
             self._set_status(text)
-        self.set_cards(cards)
+        self.set_card_filter(self._keyword)
         # 推荐区显示或隐藏后必须让父布局重排，否则会保留 0 高度不显示卡片
         self._content_layout.invalidate()
         QTimer.singleShot(0, self._reflow_after_featured)
         self._cards_ready = True
+
+    def set_card_filter(self, keyword: str) -> None:
+        """按关键字过滤商店条目并只创建当前页卡片。"""
+        self._keyword = (keyword or '').strip()
+        text = self._keyword.casefold()
+        if not text:
+            self._filtered_entries = list(self._store_entries)
+        else:
+            self._filtered_entries = [
+                entry for entry in self._store_entries
+                if text in entry.name.casefold()
+            ]
+        self._page_index = 0
+        self._apply_fixed_visibility()
+        self.update_paging()
+
+    def update_paging(self) -> None:
+        """按当前页创建/复用卡片，其余页不提前创建。"""
+        if not hasattr(self, '_pager'):
+            return
+        self._page_size = self._calc_page_size()
+        page_count = max(
+            1,
+            (len(self._filtered_entries) + self._page_size - 1) // self._page_size,
+        )
+        self._page_index = max(0, min(self._page_index, page_count - 1))
+        self._pager.set_page_count(page_count)
+        self._pager.set_current_page(self._page_index)
+
+        start = self._page_index * self._page_size
+        page_cards = [
+            self._ensure_store_card(entry)
+            for entry in self._filtered_entries[start:start + self._page_size]
+        ]
+        self._card_grid.apply_visible(page_cards)
+
+    def _ensure_store_card(self, entry: MarketPlugin) -> PluginCard:
+        """首次翻到包含该插件的页时才创建卡片。"""
+        card = self._cards_by_key.get(entry.plugin_id)
+        if card is not None:
+            return card
+        return self._make_card(entry, self._card_grid, self._installed_map)
 
     def _make_card(
         self,
@@ -262,7 +306,9 @@ class PluginStoreInterface(PluginOperationMixin, VerticalScrollInterface):
 
     def set_controls_enabled(self, enabled: bool) -> None:
         self.refresh_btn.setEnabled(enabled)
-        for card in self._all_cards + self._fixed_cards:
+        for card in self._cards_by_key.values():
+            card.set_enabled_state(enabled)
+        for card in self._fixed_cards:
             card.set_enabled_state(enabled)
 
     def resizeEvent(self, event: QResizeEvent) -> None:

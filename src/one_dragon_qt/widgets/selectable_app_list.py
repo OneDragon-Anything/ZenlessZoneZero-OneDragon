@@ -171,7 +171,7 @@ class SelectableAppList(DraggableList):
 
     def _add_card(self, app_id: str, app_name: str) -> None:
         idx = len(self._cards)
-        card = SelectableAppCard(app_id, app_name, index=idx)
+        card = SelectableAppCard(app_id, app_name, index=idx, parent=self)
         card.clicked.connect(self._on_card_clicked)
         card.setting_clicked.connect(self.app_setting_clicked)
         card.remove_clicked.connect(self._on_remove_clicked)

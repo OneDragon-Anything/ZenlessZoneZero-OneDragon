@@ -72,9 +72,13 @@ class SettingGameInterface(VerticalScrollInterface):
         self.ctx: ZContext = ctx
         self._overlay_cards_built: bool = False
         self._background_action_cards_built: bool = False
+        self._xbox_action_cards_built: bool = False
+        self._ds4_action_cards_built: bool = False
         self._launch_argument_cards_built: bool = False
         self._keyboard_cards_built: bool = False
         self._gamepad_cards_built: bool = False
+        self._xbox_gamepad_cards_built: bool = False
+        self._ds4_gamepad_cards_built: bool = False
 
     def get_content_widget(self) -> QWidget:
         content_widget = PageColumn()
@@ -244,7 +248,9 @@ class SettingGameInterface(VerticalScrollInterface):
             icon=FluentIcon.GAME, title='后台手柄类型',
             options_enum=GamepadTypeEnum,
         )
-        self.background_gamepad_type_opt.value_changed.connect(self._toggle_action_cards)
+        self.background_gamepad_type_opt.value_changed.connect(
+            self._on_background_gamepad_type_changed
+        )
         background_group.addHeaderWidget(self.background_gamepad_type_opt.combo_box)
 
         self._xbox_action_cards: dict[str, GamepadActionKeyCard] = {}
@@ -263,48 +269,69 @@ class SettingGameInterface(VerticalScrollInterface):
         )
         background_group.addSettingCard(self.mouse_flash_duration_opt)
 
-        # Xbox 动作键卡片
-        for action in GamepadActionEnum:
-            action_name: str = action.value.value
-            if not action_name:
-                continue
-            card = GamepadActionKeyCard(
-                icon=FluentIcon.GAME,
-                title=action.value.ui_text,
-                modifier_enum=XboxButtonEnum,
-                button_enum=XboxButtonEnum,
-                parent=background_group.view,
-            )
-            self._xbox_action_cards[action_name] = card
-            background_group.addSettingCard(card)
-
-        # DS4 动作键卡片
-        for action in GamepadActionEnum:
-            action_name: str = action.value.value
-            if not action_name:
-                continue
-            card = GamepadActionKeyCard(
-                icon=FluentIcon.GAME,
-                title=action.value.ui_text,
-                modifier_enum=Ds4ButtonEnum,
-                button_enum=Ds4ButtonEnum,
-                parent=background_group.view,
-            )
-            self._ds4_action_cards[action_name] = card
-            background_group.addSettingCard(card)
-
         self._background_action_cards_built = True
+        self._ensure_background_action_cards()
         self._init_background_action_cards()
+
+    def _ensure_background_action_cards(self) -> None:
+        if self._background_action_cards_built:
+            is_xbox = (
+                self.ctx.game_config.background_gamepad_type
+                == GamepadTypeEnum.XBOX.value.value
+            )
+            self._build_background_action_cards_for_type(is_xbox)
+
+    def _build_background_action_cards_for_type(self, is_xbox: bool) -> None:
+        """只创建当前所选手柄类型对应的动作键卡片。"""
+        if is_xbox:
+            if self._xbox_action_cards_built:
+                return
+            button_enum = XboxButtonEnum
+            card_map = self._xbox_action_cards
+        else:
+            if self._ds4_action_cards_built:
+                return
+            button_enum = Ds4ButtonEnum
+            card_map = self._ds4_action_cards
+
+        for action in GamepadActionEnum:
+            action_name: str = action.value.value
+            if not action_name:
+                continue
+            card = GamepadActionKeyCard(
+                icon=FluentIcon.GAME,
+                title=action.value.ui_text,
+                modifier_enum=button_enum,
+                button_enum=button_enum,
+                parent=self.background_group.view,
+            )
+            card_map[action_name] = card
+            self.background_group.addSettingCard(card)
+
+        if is_xbox:
+            self._xbox_action_cards_built = True
+            self._init_xbox_action_cards()
+        else:
+            self._ds4_action_cards_built = True
+            self._init_ds4_action_cards()
 
     def _init_background_action_cards(self) -> None:
         if not self._background_action_cards_built:
             return
         self.mouse_flash_duration_opt.init_with_adapter(self.ctx.game_config.get_prop_adapter('mouse_flash_duration'))
+        if self._xbox_action_cards_built:
+            self._init_xbox_action_cards()
+        if self._ds4_action_cards_built:
+            self._init_ds4_action_cards()
+        self._toggle_action_cards()
+
+    def _init_xbox_action_cards(self) -> None:
         for action_name, card in self._xbox_action_cards.items():
             card.init_with_adapter(self.ctx.game_config.get_prop_adapter(f'xbox_action_{action_name}'))
+
+    def _init_ds4_action_cards(self) -> None:
         for action_name, card in self._ds4_action_cards.items():
             card.init_with_adapter(self.ctx.game_config.get_prop_adapter(f'ds4_action_{action_name}'))
-        self._toggle_action_cards()
 
     def _get_launch_argument_group(self, parent: QWidget) -> QWidget:
         launch_argument_group = ExpandSettingCardGroup(
@@ -417,51 +444,65 @@ class SettingGameInterface(VerticalScrollInterface):
         return gamepad_group
 
     def _build_gamepad_cards(self) -> None:
-        gamepad_group = self.gamepad_group
-
-        # xbox
-        self.xbox_key_press_time_opt = DoubleSpinBoxSettingCard(
-            icon=FluentIcon.GAME, title='单次按键持续时间(秒)',
-            content='自行调整，过小可能按键被吞，过大可能影响操作',
-            parent=gamepad_group.view,
-        )
-        gamepad_group.addSettingCard(self.xbox_key_press_time_opt)
-
-        for action in GameKeyAction:
-            card = ComboBoxSettingCard(
-                icon=FluentIcon.GAME, title=action.value.label, options_enum=XboxButtonEnum,
-                parent=gamepad_group.view,
-            )
-            gamepad_group.addSettingCard(card)
-            self._xbox_cards[action] = card
-
-        # ds4
-        self.ds4_key_press_time_opt = DoubleSpinBoxSettingCard(
-            icon=FluentIcon.GAME, title='单次按键持续时间(秒)',
-            content='自行调整，过小可能按键被吞，过大可能影响操作',
-            parent=gamepad_group.view,
-        )
-        gamepad_group.addSettingCard(self.ds4_key_press_time_opt)
-
-        for action in GameKeyAction:
-            card = ComboBoxSettingCard(
-                icon=FluentIcon.GAME, title=action.value.label, options_enum=Ds4ButtonEnum,
-                parent=gamepad_group.view,
-            )
-            gamepad_group.addSettingCard(card)
-            self._ds4_cards[action] = card
-
         self._gamepad_cards_built = True
+        self._ensure_gamepad_cards(self.gamepad_display_combo.currentIndex())
         self._init_gamepad_cards()
         self._toggle_gamepad_cards(self.gamepad_display_combo.currentIndex())
+
+    def _ensure_gamepad_cards(self, index: int) -> None:
+        """只创建当前所选手柄类型的卡片。"""
+        gamepad_group = self.gamepad_group
+        if index == 0:
+            if self._xbox_gamepad_cards_built:
+                return
+            self.xbox_key_press_time_opt = DoubleSpinBoxSettingCard(
+                icon=FluentIcon.GAME, title='单次按键持续时间(秒)',
+                content='自行调整，过小可能按键被吞，过大可能影响操作',
+                parent=gamepad_group.view,
+            )
+            gamepad_group.addSettingCard(self.xbox_key_press_time_opt)
+            for action in GameKeyAction:
+                card = ComboBoxSettingCard(
+                    icon=FluentIcon.GAME, title=action.value.label, options_enum=XboxButtonEnum,
+                    parent=gamepad_group.view,
+                )
+                gamepad_group.addSettingCard(card)
+                self._xbox_cards[action] = card
+            self._xbox_gamepad_cards_built = True
+            self._init_xbox_gamepad_cards()
+        else:
+            if self._ds4_gamepad_cards_built:
+                return
+            self.ds4_key_press_time_opt = DoubleSpinBoxSettingCard(
+                icon=FluentIcon.GAME, title='单次按键持续时间(秒)',
+                content='自行调整，过小可能按键被吞，过大可能影响操作',
+                parent=gamepad_group.view,
+            )
+            gamepad_group.addSettingCard(self.ds4_key_press_time_opt)
+            for action in GameKeyAction:
+                card = ComboBoxSettingCard(
+                    icon=FluentIcon.GAME, title=action.value.label, options_enum=Ds4ButtonEnum,
+                    parent=gamepad_group.view,
+                )
+                gamepad_group.addSettingCard(card)
+                self._ds4_cards[action] = card
+            self._ds4_gamepad_cards_built = True
+            self._init_ds4_gamepad_cards()
 
     def _init_gamepad_cards(self) -> None:
         if not self._gamepad_cards_built:
             return
+        if self._xbox_gamepad_cards_built:
+            self._init_xbox_gamepad_cards()
+        if self._ds4_gamepad_cards_built:
+            self._init_ds4_gamepad_cards()
+
+    def _init_xbox_gamepad_cards(self) -> None:
         self.xbox_key_press_time_opt.init_with_adapter(self.ctx.game_config.get_prop_adapter('xbox_key_press_time'))
         for action, card in self._xbox_cards.items():
             card.init_with_adapter(self.ctx.game_config.get_prop_adapter(f'xbox_key_{action.value.value}'))
 
+    def _init_ds4_gamepad_cards(self) -> None:
         self.ds4_key_press_time_opt.init_with_adapter(self.ctx.game_config.get_prop_adapter('ds4_key_press_time'))
         for action, card in self._ds4_cards.items():
             card.init_with_adapter(self.ctx.game_config.get_prop_adapter(f'ds4_key_{action.value.value}'))
@@ -489,18 +530,28 @@ class SettingGameInterface(VerticalScrollInterface):
         """根据头部下拉框切换 Xbox/DS4 卡片可见性"""
         if not self._gamepad_cards_built:
             return
+        self._ensure_gamepad_cards(index)
         is_xbox = index == 0
 
-        self.xbox_key_press_time_opt.setVisible(is_xbox)
-        for card in self._xbox_cards.values():
-            card.setVisible(is_xbox)
+        if self._xbox_gamepad_cards_built:
+            self.xbox_key_press_time_opt.setVisible(is_xbox)
+            for card in self._xbox_cards.values():
+                card.setVisible(is_xbox)
 
-        self.ds4_key_press_time_opt.setVisible(not is_xbox)
-        for card in self._ds4_cards.values():
-            card.setVisible(not is_xbox)
+        if self._ds4_gamepad_cards_built:
+            self.ds4_key_press_time_opt.setVisible(not is_xbox)
+            for card in self._ds4_cards.values():
+                card.setVisible(not is_xbox)
+
+    def _on_background_gamepad_type_changed(self, *_) -> None:
+        if self._background_action_cards_built:
+            self._ensure_background_action_cards()
+        self._toggle_action_cards()
 
     def _toggle_action_cards(self) -> None:
         """根据配置切换 Xbox/DS4 动作键卡片可见性。"""
+        if not self._background_action_cards_built:
+            return
         is_xbox = self.ctx.game_config.background_gamepad_type == GamepadTypeEnum.XBOX.value.value
         for card in self._xbox_action_cards.values():
             card.setVisible(is_xbox)

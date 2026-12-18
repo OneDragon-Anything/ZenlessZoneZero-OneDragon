@@ -112,6 +112,8 @@ class ResourceManagementInterface(VerticalScrollInterface):
         self.download_queue: DownloadQueueService = download_queue
         self._last_proxy_type: str = ctx.env_config.proxy_type
         self._last_code_display_check: float = 0.0
+        self._code_settings_built: bool = False
+        self._history_built: bool = False
 
         VerticalScrollInterface.__init__(
             self,
@@ -158,94 +160,6 @@ class ResourceManagementInterface(VerticalScrollInterface):
             self.settings_button,
             alignment=Qt.AlignmentFlag.AlignRight,
         )
-        self.repository_url_opt = ComboBoxSettingCard(
-            icon=FluentIcon.APPLICATION,
-            title='代码源',
-            content='自动模式优先使用上次成功源',
-            options_list=self.ctx.repo_config.repository_options,
-            parent=content_widget,
-        )
-        self.repository_url_opt.value_changed.connect(lambda: self.ctx.git_service.update_remote())
-
-        self.git_branch_opt = ComboBoxSettingCard(
-            icon=FluentIcon.GITHUB,
-            title='代码分支',
-            options_list=self.ctx.repo_config.branch_options,
-            parent=content_widget,
-        )
-        self.git_branch_opt.value_changed.connect(self._on_git_branch_changed)
-
-        self.auto_update_code_opt = PasswordSwitchSettingCard(
-            icon=FluentIcon.SYNC, title='自动更新', content='使用exe启动时，自动检测并更新代码',
-            password_hash='69fec7ebc9c57ba044c55deb4e30aa1a6d6788f1da67b824ef96a590f526d20a',
-            reverse_mode=True,
-            parent=content_widget,
-        )
-
-        self.force_update_opt = SwitchSettingCard(
-            icon=FluentIcon.SYNC, title='强制更新', content='不懂代码请开启，会将脚本更新到最新并将你的改动覆盖，不会使你的配置失效',
-            parent=content_widget,
-        )
-
-        self.custom_git_branch_lineedit = LineEdit(parent=content_widget)
-        self.custom_git_branch_lineedit.setPlaceholderText(gt('自定义分支'))
-        self.custom_git_branch_lineedit.editingFinished.connect(self._on_custom_branch_edited)
-        self.custom_git_branch_opt = PasswordSwitchSettingCard(
-            icon=FluentIcon.EDIT,
-            title='自定义分支',
-            extra_btn=self.custom_git_branch_lineedit,
-            password_hash='9eccbf284f363f3a5f416e879aa9bcb2c8d8445997f97740270fccc98d360a33',
-            parent=content_widget,
-        )
-
-        self.code_settings_group = SettingCardGroup(gt('代码设置'), parent=content_widget)
-        self.code_settings_group.addSettingCard(self.repository_url_opt)
-        self.code_settings_group.addSettingCard(self.git_branch_opt)
-        self.code_settings_group.addSettingCard(self.force_update_opt)
-
-        self.developer_code_group = SettingCardGroup(gt('开发者选项'), parent=content_widget)
-        self.developer_code_group.addSettingCard(self.auto_update_code_opt)
-        self.developer_code_group.addSettingCard(self.custom_git_branch_opt)
-
-        # 该容器只在“代码设置”弹窗中展示，不能挂到页面父控件上，否则会作为未布局子控件叠在页面左上角
-        self.code_settings_content = PageColumn()
-        self.code_settings_content.v_layout.setAlignment(
-            Qt.AlignmentFlag.AlignTop
-        )
-        self.code_settings_content.setSizePolicy(
-            QSizePolicy.Policy.Expanding,
-            QSizePolicy.Policy.Maximum,
-        )
-        self.code_settings_content.add_widget(self.code_settings_group)
-        self.code_settings_content.add_widget(self.developer_code_group)
-
-        self.log_table = TableWidget()
-        self.log_table.setMinimumHeight(self.page_size * 42)
-
-        self.log_table.setBorderVisible(True)
-        self.log_table.setBorderRadius(8)
-
-        self.log_table.setWordWrap(True)
-        self.log_table.setColumnCount(5)
-        self.log_table.setColumnWidth(0, 50)
-        self.log_table.setColumnWidth(1, 100)
-        self.log_table.setColumnWidth(2, 150)
-        self.log_table.setColumnWidth(3, 200)
-        # 设置最后一列占用剩余空间
-        self.log_table.horizontalHeader().setStretchLastSection(True)
-        self.log_table.verticalHeader().hide()
-        self.log_table.setHorizontalHeaderLabels([
-            gt('回滚'),
-            gt('ID'),
-            gt('作者'),
-            gt('时间'),
-            gt('内容')
-        ])
-        self.pager = PipsPager()
-        self.pager.setPageNumber(1)
-        self.pager.setVisibleNumber(5)
-        self.pager.currentIndexChanged.connect(self.on_page_changed)
-        self.pager.setItemAlignment(Qt.AlignmentFlag.AlignCenter)
         self._add_resource_content(content_widget)
 
         page_widget = QWidget()
@@ -597,8 +511,109 @@ class ResourceManagementInterface(VerticalScrollInterface):
                 self.ctx.model_config.ocr_use_gpu = previous
                 self.ocr_opt.gpu_opt.setChecked(previous)
 
+    def _ensure_code_settings_widgets(self) -> None:
+        """首次打开代码设置弹窗时才创建其中的卡片。"""
+        if self._code_settings_built:
+            return
+        content = PageColumn()
+        content.v_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+        content.setSizePolicy(
+            QSizePolicy.Policy.Expanding,
+            QSizePolicy.Policy.Maximum,
+        )
+        self.code_settings_content = content
+
+        self.code_settings_group = SettingCardGroup(gt('代码设置'), parent=content)
+        self.repository_url_opt = ComboBoxSettingCard(
+            icon=FluentIcon.APPLICATION,
+            title='代码源',
+            content='自动模式优先使用上次成功源',
+            options_list=self.ctx.repo_config.repository_options,
+            parent=self.code_settings_group,
+        )
+        self.repository_url_opt.value_changed.connect(
+            lambda: self.ctx.git_service.update_remote()
+        )
+        self.git_branch_opt = ComboBoxSettingCard(
+            icon=FluentIcon.GITHUB,
+            title='代码分支',
+            options_list=self.ctx.repo_config.branch_options,
+            parent=self.code_settings_group,
+        )
+        self.git_branch_opt.value_changed.connect(self._on_git_branch_changed)
+        self.force_update_opt = SwitchSettingCard(
+            icon=FluentIcon.SYNC,
+            title='强制更新',
+            content='不懂代码请开启，会将脚本更新到最新并将你的改动覆盖，不会使你的配置失效',
+            parent=self.code_settings_group,
+        )
+        self.code_settings_group.addSettingCard(self.repository_url_opt)
+        self.code_settings_group.addSettingCard(self.git_branch_opt)
+        self.code_settings_group.addSettingCard(self.force_update_opt)
+
+        self.developer_code_group = SettingCardGroup(gt('开发者选项'), parent=content)
+        self.auto_update_code_opt = PasswordSwitchSettingCard(
+            icon=FluentIcon.SYNC,
+            title='自动更新',
+            content='使用exe启动时，自动检测并更新代码',
+            password_hash='69fec7ebc9c57ba044c55deb4e30aa1a6d6788f1da67b824ef96a590f526d20a',
+            reverse_mode=True,
+            parent=self.developer_code_group,
+        )
+        self.custom_git_branch_lineedit = LineEdit(parent=self.developer_code_group)
+        self.custom_git_branch_lineedit.setPlaceholderText(gt('自定义分支'))
+        self.custom_git_branch_lineedit.editingFinished.connect(
+            self._on_custom_branch_edited
+        )
+        self.custom_git_branch_opt = PasswordSwitchSettingCard(
+            icon=FluentIcon.EDIT,
+            title='自定义分支',
+            extra_btn=self.custom_git_branch_lineedit,
+            password_hash='9eccbf284f363f3a5f416e879aa9bcb2c8d8445997f97740270fccc98d360a33',
+            parent=self.developer_code_group,
+        )
+        self.developer_code_group.addSettingCard(self.auto_update_code_opt)
+        self.developer_code_group.addSettingCard(self.custom_git_branch_opt)
+        content.add_widget(self.code_settings_group)
+        content.add_widget(self.developer_code_group)
+
+        self._code_settings_built = True
+        self._refresh_code_settings()
+
+    def _ensure_history_widgets(self) -> None:
+        """首次打开版本记录弹窗时才创建表格与分页器。"""
+        if self._history_built:
+            return
+        self.log_table = TableWidget()
+        self.log_table.setMinimumHeight(self.page_size * 42)
+        self.log_table.setBorderVisible(True)
+        self.log_table.setBorderRadius(8)
+        self.log_table.setWordWrap(True)
+        self.log_table.setColumnCount(5)
+        self.log_table.setColumnWidth(0, 50)
+        self.log_table.setColumnWidth(1, 100)
+        self.log_table.setColumnWidth(2, 150)
+        self.log_table.setColumnWidth(3, 200)
+        # 设置最后一列占用剩余空间
+        self.log_table.horizontalHeader().setStretchLastSection(True)
+        self.log_table.verticalHeader().hide()
+        self.log_table.setHorizontalHeaderLabels([
+            gt('回滚'),
+            gt('ID'),
+            gt('作者'),
+            gt('时间'),
+            gt('内容')
+        ])
+        self.pager = PipsPager()
+        self.pager.setPageNumber(1)
+        self.pager.setVisibleNumber(5)
+        self.pager.currentIndexChanged.connect(self.on_page_changed)
+        self.pager.setItemAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._history_built = True
+
     def _show_history_dialog(self) -> None:
         """按需加载并展示代码版本记录。"""
+        self._ensure_history_widgets()
         if not hasattr(self, 'history_dialog'):
             self.history_dialog = MessageBoxBase(self.window())
             self.history_dialog.yesButton.setText(gt('关闭'))
@@ -612,7 +627,7 @@ class ResourceManagementInterface(VerticalScrollInterface):
 
     def _show_code_settings_dialog(self) -> None:
         """打开代码同步设置弹窗。"""
-        self._refresh_code_settings()
+        self._ensure_code_settings_widgets()
         if not hasattr(self, 'code_settings_dialog'):
             self.code_settings_dialog = MessageBoxBase(self.window())
             self.code_settings_dialog.yesButton.setText(gt('关闭'))
@@ -680,6 +695,8 @@ class ResourceManagementInterface(VerticalScrollInterface):
 
     def _refresh_code_settings(self) -> None:
         """刷新代码设置控件及开发者选项可见性。"""
+        if not self._code_settings_built:
+            return
         self.auto_update_code_opt.init_with_adapter(self.ctx.env_config.get_prop_adapter('auto_update_code'))
         self.force_update_opt.init_with_adapter(self.ctx.env_config.get_prop_adapter('force_update'))
         self.custom_git_branch_opt.init_with_adapter(self.ctx.env_config.get_prop_adapter('custom_git_branch'))
@@ -703,7 +720,7 @@ class ResourceManagementInterface(VerticalScrollInterface):
 
     def _update_developer_visibility(self) -> None:
         """按开发者模式显示代码高级选项。"""
-        if not self._init:
+        if not self._init or not self._code_settings_built:
             return
         developer_mode = self.ctx.env_config.developer_mode
         self.developer_code_group.setVisible(developer_mode)
@@ -723,6 +740,8 @@ class ResourceManagementInterface(VerticalScrollInterface):
         :param total:
         :return:
         """
+        if not self._history_built:
+            return
         self.pager.setPageNumber((total + self.page_size - 1) // self.page_size)
         if self.page_num == -1:  # 还没有加载过任何分页
             self.page_num = 0
@@ -750,6 +769,8 @@ class ResourceManagementInterface(VerticalScrollInterface):
         :param log_list:
         :return:
         """
+        if not self._history_built:
+            return
         page_size = len(log_list)
         self.log_table.setRowCount(page_size)
 
@@ -795,9 +816,10 @@ class ResourceManagementInterface(VerticalScrollInterface):
         if not success:
             return
 
-        self.pager.setCurrentIndex(0)
         self.page_num = -1
-        self.start_fetch_total()
+        if self._history_built:
+            self.pager.setCurrentIndex(0)
+            self.start_fetch_total()
 
     def on_reset_commit_clicked(self) -> None:
         """
@@ -822,7 +844,8 @@ class ResourceManagementInterface(VerticalScrollInterface):
         branch = str(value)
         self.ctx.env_config.git_branch = branch
         self.code_card.git_branch_opt.init_with_value(branch)
-        self.custom_git_branch_lineedit.setText(branch)
+        if self._code_settings_built:
+            self.custom_git_branch_lineedit.setText(branch)
         self.code_card.check_and_update_display()
 
     def _on_custom_branch_edited(self) -> None:

@@ -67,6 +67,7 @@ class BattleAssistantInterface(AppRunInterface):
         self.ctx: ZContext = ctx
         self.app_id: str = auto_battle_const.APP_ID
         self._init = False  # VerticalScrollInterface 的 guard
+        self.dodge_page: QWidget | None = None
         self.auto_op_loaded_signal.connect(self._on_auto_op_loaded_signal)
 
     # ------------------------------------------------------------------
@@ -123,9 +124,7 @@ class BattleAssistantInterface(AppRunInterface):
         # 整个配置区域 QStackedWidget（高度跟随当前页面）
         self.mode_stacked = QStackedWidget()
         self.auto_battle_page = self._build_auto_battle_page()
-        self.dodge_page = self._build_dodge_page()
         self.mode_stacked.addWidget(self.auto_battle_page)
-        self.mode_stacked.addWidget(self.dodge_page)
         self.mode_stacked.currentChanged.connect(self._on_stacked_page_changed)
         top.add_widget(self.mode_stacked)
 
@@ -233,13 +232,23 @@ class BattleAssistantInterface(AppRunInterface):
                 w.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Ignored)
         self.mode_stacked.adjustSize()
 
+    def _ensure_dodge_page(self) -> QWidget:
+        """首次切换到闪避助手时才创建其配置页。"""
+        if self.dodge_page is not None:
+            return self.dodge_page
+        self.dodge_page = self._build_dodge_page()
+        self.mode_stacked.addWidget(self.dodge_page)
+        self._init_dodge_config_cards()
+        return self.dodge_page
+
     def _apply_mode(self, mode: str) -> None:
         is_auto = mode == self.MODE_AUTO_BATTLE
         self.app_id = auto_battle_const.APP_ID if is_auto else dodge_assistant_const.APP_ID
 
-        self.mode_stacked.setCurrentWidget(
-            self.auto_battle_page if is_auto else self.dodge_page
+        target_page = (
+            self.auto_battle_page if is_auto else self._ensure_dodge_page()
         )
+        self.mode_stacked.setCurrentWidget(target_page)
         self.task_display.setVisible(is_auto)
         self.task_display.set_update_display(is_auto)
 
@@ -248,7 +257,22 @@ class BattleAssistantInterface(AppRunInterface):
     # ------------------------------------------------------------------
 
     def _init_config_cards(self) -> None:
-        # auto battle
+        self._init_auto_battle_config_cards()
+        if self.dodge_page is not None:
+            self._init_dodge_config_cards()
+
+        # shared
+        self.gpu_opt.init_with_adapter(
+            get_prop_adapter(self.ctx.model_config, 'flash_classifier_gpu')
+        )
+        self.screenshot_opt.init_with_adapter(
+            get_prop_adapter(self.ctx.battle_assistant_config, 'screenshot_interval')
+        )
+        self.background_mode_opt.init_with_adapter(
+            get_prop_adapter(self.ctx.battle_assistant_config, 'background_mode')
+        )
+
+    def _init_auto_battle_config_cards(self) -> None:
         self._update_auto_battle_config_opts()
         self.config_opt.init_with_adapter(
             get_prop_adapter(self.ctx.battle_assistant_config, 'auto_battle_config')
@@ -260,21 +284,12 @@ class BattleAssistantInterface(AppRunInterface):
             get_prop_adapter(self.ctx.battle_assistant_config, 'use_merged_file')
         )
 
-        # dodge
+    def _init_dodge_config_cards(self) -> None:
+        if self.dodge_page is None:
+            return
         self._update_dodge_way_opts()
         self.dodge_opt.init_with_adapter(
             get_prop_adapter(self.ctx.battle_assistant_config, 'dodge_assistant_config')
-        )
-
-        # shared
-        self.gpu_opt.init_with_adapter(
-            get_prop_adapter(self.ctx.model_config, 'flash_classifier_gpu')
-        )
-        self.screenshot_opt.init_with_adapter(
-            get_prop_adapter(self.ctx.battle_assistant_config, 'screenshot_interval')
-        )
-        self.background_mode_opt.init_with_adapter(
-            get_prop_adapter(self.ctx.battle_assistant_config, 'background_mode')
         )
 
     # ------------------------------------------------------------------

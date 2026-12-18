@@ -113,6 +113,7 @@ class DirectoryPickerInterface(QWidget):
         self._runner: UnpackResourceRunner | None = None
         self._last_log: str = ""
         self._pending_log: str = ""
+        self._progress_page: QWidget | None = None
 
         # 节流计时器：最多每 250 ms 刷新一次文件名，避免闪烁
         self._log_timer = QTimer(self)
@@ -188,25 +189,39 @@ class DirectoryPickerInterface(QWidget):
         pick_layout.addLayout(button_layout)
         pick_layout.addStretch(1)
 
-        # 进度页（page 1）：count → bar → status + stretch
-        progress_page = QWidget()
+        # 展示切换器：进度页在确认路径后才创建
+        self.picker_stack = QStackedWidget()
+        self.picker_stack.addWidget(pick_page)
+        main_layout.addWidget(self.picker_stack)
+
+        # 添加弹性空间
+        main_layout.addStretch(1)
+
+    def _ensure_progress_page(self) -> QWidget:
+        """首次开始搬运时才创建进度页。"""
+        if self._progress_page is not None:
+            return self._progress_page
+        progress_page = QWidget(self.picker_stack)
         pg_layout = QVBoxLayout(progress_page)
         pg_layout.setContentsMargins(0, 0, 0, 0)
         pg_layout.setSpacing(0)
-        self.progress_bar = ProgressBar()
+        self.progress_bar = ProgressBar(progress_page)
         self.progress_bar.setRange(0, 1)
         self.progress_bar.setValue(0)
-        self.indet_progress_bar = IndeterminateProgressBar()
+        self.indet_progress_bar = IndeterminateProgressBar(progress_page)
         # 用内层 stack 切换两种进度条，保证布局高度稳定
-        self.bar_stack = QStackedWidget()
+        self.bar_stack = QStackedWidget(progress_page)
         self.bar_stack.addWidget(self.progress_bar)       # index 0: 复制阶段（确定进度）
         self.bar_stack.addWidget(self.indet_progress_bar) # index 1: 清理阶段（不确定进度）
         self.bar_stack.setCurrentIndex(0)
         # 第一行：正在复制 xx/xx（BodyLabel，字号稍大）
-        self.count_label = BodyLabel(self.translator.get_text('preparing'))
+        self.count_label = BodyLabel(
+            self.translator.get_text('preparing'),
+            progress_page,
+        )
         self.count_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         # 第二行：具体文件路径（CaptionLabel，省略过长路径）
-        self.status_label = CaptionLabel('')
+        self.status_label = CaptionLabel('', progress_page)
         self.status_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         self.status_label.setWordWrap(False)
         # 禁止 status_label 撑宽窗口；文本过长时 _on_unpack_log 会做 ElideMiddle
@@ -218,15 +233,9 @@ class DirectoryPickerInterface(QWidget):
         pg_layout.addSpacing(8)
         pg_layout.addWidget(self.status_label)
         pg_layout.addStretch(1)
-
-        # 展示切换器
-        self.picker_stack = QStackedWidget()
-        self.picker_stack.addWidget(pick_page)
+        self._progress_page = progress_page
         self.picker_stack.addWidget(progress_page)
-        main_layout.addWidget(self.picker_stack)
-
-        # 添加弹性空间
-        main_layout.addStretch(1)
+        return progress_page
 
     def _on_browse_clicked(self):
         """浏览按钮点击事件"""
@@ -299,6 +308,7 @@ class DirectoryPickerInterface(QWidget):
             return
 
         # 启动解包，切换到进度页
+        self._ensure_progress_page()
         self.picker_stack.setCurrentIndex(1)
 
         self._runner = UnpackResourceRunner(self.installer_dir, self.selected_path)

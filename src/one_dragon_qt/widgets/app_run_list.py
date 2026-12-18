@@ -133,6 +133,7 @@ class AppRunList(DraggableList):
                 index=idx,
                 run_record=run_record,
                 switch_on=app.enabled,
+                parent=self,
                 enable_opacity_effect=self._enable_opacity_effect,
             )
             self._app_cards.append(card)
