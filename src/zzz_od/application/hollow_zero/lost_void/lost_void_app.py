@@ -903,11 +903,49 @@ class LostVoidApp(ZApplication):
         self._purge_adjust_scrolls += 1
         return self.round_retry(f'滚动以太词条列表 ({cur_ether}/{effective_target})', wait=0.6)
 
+    def _reset_run_priority_state(self) -> None:
+        """每局开始/结束后清空局内动态优先级与战斗组优先级，避免跨局残留干扰武备追新。"""
+        self.ctx.lost_void.priority_updated = False
+        self.ctx.lost_void.dynamic_priority_list.clear()
+        self.ctx.lost_void.dynamic_abandon_list.clear()
+        if self.ctx.lost_void.challenge_config is not None:
+            self.ctx.lost_void.challenge_config.clear_artifact_priority_in_battle()
+
+    @staticmethod
+    def _strategy_card_click_pos(circle_x: int, circle_y: int) -> Point | None:
+        """
+        将调查战略卡片右上角的等级/无等级圆圈坐标转换为卡片正文中心坐标。
+        过滤掉屏幕边缘被截断的卡片及右上角杂点，避免点在卡片边缘未能切换战略。
+        """
+        if not (260 <= circle_x <= 1850 and 240 <= circle_y <= 360):
+            return None
+        return Point(max(120, circle_x - 120), min(680, circle_y + 160))
+
+    def _ocr_strategy_card_title(self, circle_x: int, circle_y: int) -> str:
+        """读取指定圆圈所属调查战略卡片的标题文本，便于日志排查。"""
+        h, w = self.last_screenshot.shape[:2]
+        rect = Rect(
+            max(0, circle_x - 270),
+            max(0, circle_y + 110),
+            min(w, circle_x - 10),
+            min(h, circle_y + 230),
+        )
+        ocr_list = self.ctx.ocr_service.get_ocr_result_list(
+            image=self.last_screenshot,
+            rect=rect,
+            crop_first=True,
+        )
+        for item in ocr_list:
+            if item.data and '战略' in item.data:
+                return item.data.strip()
+        return ' '.join(item.data.strip() for item in ocr_list if item.data).strip() or '未知战略'
+
     @node_from(from_name='副本画面识别')
     @node_from(from_name='战线肃清-选择托管难度', status='常规模式已选定难度')
     @node_from(from_name='战线肃清-调整以太浓度')
     @operation_node(name='打开调查战略列表')
     def open_strategy_list(self) -> OperationRoundResult:
+        self._reset_run_priority_state()
         return self.round_by_click_area('迷失之地-战线肃清', '按钮-调查战略',
                                         success_wait=1, retry_wait=1)
 
@@ -938,21 +976,24 @@ class LostVoidApp(ZApplication):
         """
         追新模式下的选择逻辑
         """
-        # 优先寻找无等级战略
+        # 优先寻找无等级战略（点击卡片正文中心而非右上角边缘小圆圈）
         log.debug("【追新模式】 开始执行无等级圈圈流水线分析...")
         no_level_context = self.ctx.cv_service.run_pipeline('调查战略无等级圈圈', self.last_screenshot)
         if no_level_context.is_success and no_level_context.contours:
-            target_contour = no_level_context.contours[0]
-            M = cv2.moments(target_contour)
-            if M["m00"] == 0:
-                log.debug("【追新模式】 轮廓面积为零，跳过无等级战略检测")
-            else:
-                center_x = int(M["m10"] / M["m00"])
-                center_y = int(M["m01"] / M["m00"])
-                offset_x, offset_y = no_level_context.crop_offset
-                click_pos = Point(center_x + offset_x, center_y + offset_y)
-                log.debug(
-                    f"【追新模式】 找到无等级战略，点击坐标: {click_pos} (相对: ({center_x}, {center_y}), 偏移: {no_level_context.crop_offset})"
+            offset_x, offset_y = no_level_context.crop_offset
+            for target_contour in no_level_context.contours:
+                M = cv2.moments(target_contour)
+                if M["m00"] == 0:
+                    continue
+                circle_x = int(M["m10"] / M["m00"]) + offset_x
+                circle_y = int(M["m01"] / M["m00"]) + offset_y
+                click_pos = self._strategy_card_click_pos(circle_x, circle_y)
+                if click_pos is None:
+                    continue
+                card_title = self._ocr_strategy_card_title(circle_x, circle_y)
+                log.info(
+                    '【追新模式】找到无等级战略 [%s]，点击卡片正文坐标 %s (圆圈坐标=(%d, %d))',
+                    card_title, click_pos, circle_x, circle_y,
                 )
                 self.ctx.controller.click(click_pos)
                 time.sleep(1)
@@ -974,10 +1015,19 @@ class LostVoidApp(ZApplication):
                 swipe_attempts += 1
                 continue
 
-            target_contour_to_click = None
+            offset_x, offset_y = frame_context.crop_offset
+            target_circle: tuple[int, int] | None = None
             log.debug(f"【追新模式】 找到 {len(frame_context.contours)} 个战略外框，"
                       f"{len(digit_context.contours) if digit_context.is_success and digit_context.contours else 0} 个等级数字。开始匹配...")
             for frame_contour in frame_context.contours:
+                M_frame = cv2.moments(frame_contour)
+                if M_frame["m00"] == 0:
+                    continue
+                fc_x = int(M_frame["m10"] / M_frame["m00"]) + offset_x
+                fc_y = int(M_frame["m01"] / M_frame["m00"]) + offset_y
+                if self._strategy_card_click_pos(fc_x, fc_y) is None:
+                    continue
+
                 frame_rect = cv2.boundingRect(frame_contour)
                 found_digit_contour = None
 
@@ -996,17 +1046,16 @@ class LostVoidApp(ZApplication):
 
                 if found_digit_contour is None:
                     log.debug("【追新模式】 找到一个未满级/无等级目标，准备点击。")
-                    target_contour_to_click = frame_contour
+                    target_circle = (fc_x, fc_y)
                     break
 
-            if target_contour_to_click is not None:
-                M = cv2.moments(target_contour_to_click)
-                center_x = int(M["m10"] / M["m00"])
-                center_y = int(M["m01"] / M["m00"])
-                offset_x, offset_y = frame_context.crop_offset
-                click_pos = Point(center_x + offset_x, center_y + offset_y)
-                log.debug(
-                    f"【追新模式】 点击目标坐标: {click_pos} (相对: ({center_x}, {center_y}), 偏移: {frame_context.crop_offset})"
+            if target_circle is not None:
+                circle_x, circle_y = target_circle
+                click_pos = self._strategy_card_click_pos(circle_x, circle_y)
+                card_title = self._ocr_strategy_card_title(circle_x, circle_y)
+                log.info(
+                    '【追新模式】找到未满级战略 [%s]，点击卡片正文坐标 %s (圆圈坐标=(%d, %d))',
+                    card_title, click_pos, circle_x, circle_y,
                 )
                 self.ctx.controller.click(click_pos)
                 time.sleep(1)
@@ -1017,19 +1066,27 @@ class LostVoidApp(ZApplication):
             self.screenshot()
             swipe_attempts += 1
 
-        # 回退逻辑: 选择第一个
+        # 回退逻辑: 选择第一个有效战略卡片
         frame_context = self.ctx.cv_service.run_pipeline('调查战略等级圈圈', self.last_screenshot)
         if frame_context.is_success and frame_context.contours:
-            target_contour = frame_context.contours[0]
-            M = cv2.moments(target_contour)
-            center_x = int(M["m10"] / M["m00"])
-            center_y = int(M["m01"] / M["m00"])
             offset_x, offset_y = frame_context.crop_offset
-            click_pos = Point(center_x + offset_x, center_y + offset_y)
-            log.debug(f"【追新模式-回退】 点击目标坐标: {click_pos} (相对: ({center_x}, {center_y}), 偏移: {frame_context.crop_offset})")
-            self.ctx.controller.click(click_pos)
-            time.sleep(1)
-            return self._click_confirm_after_strategy_chosen()
+            for target_contour in frame_context.contours:
+                M = cv2.moments(target_contour)
+                if M["m00"] == 0:
+                    continue
+                circle_x = int(M["m10"] / M["m00"]) + offset_x
+                circle_y = int(M["m01"] / M["m00"]) + offset_y
+                click_pos = self._strategy_card_click_pos(circle_x, circle_y)
+                if click_pos is None:
+                    continue
+                card_title = self._ocr_strategy_card_title(circle_x, circle_y)
+                log.info(
+                    '【追新模式-回退】点击战略 [%s]，坐标 %s (圆圈坐标=(%d, %d))',
+                    card_title, click_pos, circle_x, circle_y,
+                )
+                self.ctx.controller.click(click_pos)
+                time.sleep(1)
+                return self._click_confirm_after_strategy_chosen()
 
         return self.round_fail("追新模式失败：未找到任何可选择的调查战略")
 
@@ -1219,6 +1276,7 @@ class LostVoidApp(ZApplication):
                 screen_name_list=['迷失之地-战线肃清', '迷失之地-特遣调查', '迷失之地-入口-周期', '迷失之地-入口-常规'],
             )
             if landed is not None:
+                self._reset_run_priority_state()
                 self.run_record.add_complete_times()
                 return self.round_success(landed)
 
@@ -1226,6 +1284,7 @@ class LostVoidApp(ZApplication):
         if not result.is_success:
             return result
 
+        self._reset_run_priority_state()
         self.run_record.add_complete_times()
         if self.use_priority_agent:
             self.run_record.complete_task_force_with_up = True
