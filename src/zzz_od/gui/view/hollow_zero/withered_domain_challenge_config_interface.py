@@ -13,7 +13,7 @@ from qfluentwidgets import (
 
 from one_dragon.base.config.config_item import ConfigItem
 from one_dragon.utils.i18_utils import gt
-from one_dragon_qt.widgets.column import Column
+from one_dragon_qt.widgets.column import Column, PageColumn
 from one_dragon_qt.widgets.combo_box import ComboBox
 from one_dragon_qt.widgets.editable_combo_box import EditableComboBox
 from one_dragon_qt.widgets.row import Row
@@ -23,6 +23,7 @@ from one_dragon_qt.widgets.setting_card.combo_box_setting_card import (
 from one_dragon_qt.widgets.setting_card.multi_push_setting_card import (
     MultiPushSettingCard,
 )
+from one_dragon_qt.widgets.setting_card.setting_card_column import SettingCardColumn
 from one_dragon_qt.widgets.setting_card.switch_setting_card import SwitchSettingCard
 from one_dragon_qt.widgets.setting_card.text_setting_card import TextSettingCard
 from one_dragon_qt.widgets.vertical_scroll_interface import VerticalScrollInterface
@@ -62,7 +63,7 @@ class WitheredDomainChallengeConfigInterface(VerticalScrollInterface):
         return content_widget
 
     def _init_left_part(self) -> QWidget:
-        widget = Column()
+        widget = PageColumn()
 
         btn_row = Row()
         widget.add_widget(btn_row)
@@ -94,9 +95,11 @@ class WitheredDomainChallengeConfigInterface(VerticalScrollInterface):
         self.error_message.setTextColor(FluentThemeColor.RED.value)
         widget.add_widget(self.error_message)
 
+        cards = SettingCardColumn(parent=widget)
+
         self.name_opt = TextSettingCard(icon=FluentIcon.GAME, title='配置名称', content='默认配置复制后可修改')
         self.name_opt.value_changed.connect(self._on_name_changed)
-        widget.add_widget(self.name_opt)
+        cards.add_widget(self.name_opt)
 
         self.agent_btn_list: list[EditableComboBox] = []
         for _ in range(3):
@@ -106,21 +109,21 @@ class WitheredDomainChallengeConfigInterface(VerticalScrollInterface):
 
         self.agents_opt = MultiPushSettingCard(btn_list=self.agent_btn_list, icon=FluentIcon.PEOPLE,
                                                title='目标配队', content='按照自动战斗配置 选择角色位置')
-        widget.add_widget(self.agents_opt)
+        cards.add_widget(self.agents_opt)
 
         self.buy_only_priority_opt = SwitchSettingCard(icon=FluentIcon.BROOM,
                                                        title='仅购买优先级', content='邦布商人购买时只购买符合优先级的')
         self.buy_only_priority_opt.value_changed.connect(self._on_buy_only_priority_changed)
-        widget.add_widget(self.buy_only_priority_opt)
+        cards.add_widget(self.buy_only_priority_opt)
 
         self.auto_battle_opt = ComboBoxSettingCard(icon=FluentIcon.GAME, title='自动战斗')
         self.auto_battle_opt.value_changed.connect(self._on_auto_battle_config_changed)
-        widget.add_widget(self.auto_battle_opt)
+        cards.add_widget(self.auto_battle_opt)
 
         self.path_finding_opt = ComboBoxSettingCard(icon=FluentIcon.MARKET, title='寻路方式',
                                                     options_enum=HollowZeroChallengePathFinding)
         self.path_finding_opt.value_changed.connect(self._on_path_finding_changed)
-        widget.add_widget(self.path_finding_opt)
+        cards.add_widget(self.path_finding_opt)
 
         go_in_1_step_widget = Column()
         go_in_1_step_title = SubtitleLabel(text=gt('一步可达时前往'))
@@ -148,8 +151,8 @@ class WitheredDomainChallengeConfigInterface(VerticalScrollInterface):
         self.pathfinding_widget.h_layout.addWidget(waypoint_widget)
         self.pathfinding_widget.h_layout.addWidget(avoid_widget)
 
-        widget.add_widget(self.pathfinding_widget)
-
+        cards.add_widget(self.pathfinding_widget)
+        widget.add_widget(cards)
         widget.add_stretch(1)
         return widget
 

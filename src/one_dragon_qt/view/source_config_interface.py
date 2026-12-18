@@ -6,14 +6,14 @@ from qfluentwidgets import (
     FluentIcon,
     PrimaryPushButton,
     PushButton,
-    SettingCardGroup,
     TitleLabel,
 )
 
 from one_dragon.base.operation.one_dragon_env_context import OneDragonEnvContext
 from one_dragon.envs.env_config import ProxyTypeEnum
 from one_dragon.utils.i18_utils import gt
-from one_dragon_qt.widgets.column import Column
+from one_dragon_qt.utils.layout_utils import Margins
+from one_dragon_qt.widgets.column import PageColumn
 from one_dragon_qt.widgets.horizontal_setting_card_group import (
     HorizontalSettingCardGroup,
 )
@@ -23,6 +23,7 @@ from one_dragon_qt.widgets.resource_download_dialog import (
 from one_dragon_qt.widgets.setting_card.combo_box_setting_card import (
     ComboBoxSettingCard,
 )
+from one_dragon_qt.widgets.setting_card.setting_card_group import SettingCardGroup
 from one_dragon_qt.widgets.setting_card.text_setting_card import TextSettingCard
 from one_dragon_qt.widgets.vertical_scroll_interface import VerticalScrollInterface
 
@@ -45,9 +46,7 @@ class SourceConfigInterface(VerticalScrollInterface):
 
     def get_content_widget(self) -> QWidget:
         """获取内容组件"""
-        content_widget = Column(self)
-        content_widget.v_layout.setContentsMargins(40, 40, 40, 40)
-        content_widget.v_layout.setSpacing(10)
+        content_widget = PageColumn(self, margins=Margins(40, 40, 40, 40))
 
         # 标题
         title_label = TitleLabel(content_widget)

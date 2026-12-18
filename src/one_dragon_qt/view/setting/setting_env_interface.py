@@ -7,18 +7,18 @@ from qfluentwidgets import (
     InfoBar,
     InfoBarPosition,
     PushButton,
-    SettingCardGroup,
 )
 
 from one_dragon.base.operation.one_dragon_context import OneDragonContext
 from one_dragon.envs.env_config import ProxyTypeEnum, ScreenshotMethodEnum
 from one_dragon.utils.i18_utils import gt
-from one_dragon_qt.widgets.column import Column
+from one_dragon_qt.widgets.column import PageColumn
 from one_dragon_qt.widgets.setting_card.combo_box_setting_card import (
     ComboBoxSettingCard,
 )
 from one_dragon_qt.widgets.setting_card.help_card import HelpCard
 from one_dragon_qt.widgets.setting_card.key_setting_card import KeySettingCard
+from one_dragon_qt.widgets.setting_card.setting_card_group import SettingCardGroup
 from one_dragon_qt.widgets.setting_card.switch_setting_card import SwitchSettingCard
 from one_dragon_qt.widgets.setting_card.text_setting_card import TextSettingCard
 from one_dragon_qt.widgets.vertical_scroll_interface import VerticalScrollInterface
@@ -37,7 +37,7 @@ class SettingEnvInterface(VerticalScrollInterface):
         )
 
     def get_content_widget(self) -> QWidget:
-        content_widget = Column()
+        content_widget = PageColumn()
 
         self.help_opt = HelpCard(
             title='设置说明',

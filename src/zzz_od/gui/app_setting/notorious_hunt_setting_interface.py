@@ -14,7 +14,7 @@ from one_dragon.base.config.config_item import ConfigItem
 from one_dragon.utils.i18_utils import gt
 from one_dragon_qt.services.app_setting.app_setting_provider import GroupIdMixin
 from one_dragon_qt.utils.config_utils import get_prop_adapter
-from one_dragon_qt.widgets.column import Column
+from one_dragon_qt.widgets.column import PageColumn
 from one_dragon_qt.widgets.combo_box import ComboBox
 from one_dragon_qt.widgets.draggable_list import DraggableList, DraggableListItem
 from one_dragon_qt.widgets.horizontal_setting_card_group import (
@@ -228,7 +228,7 @@ class NotoriousHuntSettingInterface(VerticalScrollInterface, GroupIdMixin):
         self._displayed_plan_signature: tuple | None = None
 
     def get_content_widget(self) -> QWidget:
-        self.content_widget = Column()
+        self.content_widget = PageColumn()
 
         self.weekly_challenge_start_weekday_opt = ComboBoxSettingCard(
             icon=FluentIcon.CALENDAR,
@@ -244,13 +244,10 @@ class NotoriousHuntSettingInterface(VerticalScrollInterface, GroupIdMixin):
         )
 
         self.content_widget.add_widget(
-            HorizontalSettingCardGroup([self.weekly_challenge_start_weekday_opt, self.loop_opt], spacing=6)
+            HorizontalSettingCardGroup([self.weekly_challenge_start_weekday_opt, self.loop_opt])
         )
 
         self.drag_list = DraggableList()
-        drag_list_layout = self.drag_list.layout()
-        if drag_list_layout is not None:
-            drag_list_layout.setSpacing(0)
         self.drag_list.order_changed.connect(self._on_order_changed)
         self.content_widget.add_widget(self.drag_list)
 
@@ -280,9 +277,6 @@ class NotoriousHuntSettingInterface(VerticalScrollInterface, GroupIdMixin):
 
             self.card_list.append(card)
             self.drag_list.add_list_item(card)
-            card_layout = card.layout()
-            if card_layout is not None:
-                card_layout.setContentsMargins(0, 4, 0, 4)
             idx += 1
         self._displayed_config = self.config
         self._displayed_plan_signature = self._plan_list_signature()

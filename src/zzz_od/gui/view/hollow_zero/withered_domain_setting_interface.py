@@ -2,17 +2,20 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QWidget
 from qfluentwidgets import FluentIcon, PushSettingCard
 
 from one_dragon.base.config.config_item import ConfigItem
 from one_dragon.utils.log_utils import log
 from one_dragon_qt.services.app_setting.app_setting_provider import GroupIdMixin
 from one_dragon_qt.utils.config_utils import get_prop_adapter
+from one_dragon_qt.widgets.row import Row
 from one_dragon_qt.widgets.setting_card.combo_box_setting_card import (
     ComboBoxSettingCard,
 )
 from one_dragon_qt.widgets.setting_card.help_card import HelpCard
+from one_dragon_qt.widgets.setting_card.setting_card_column import SettingCardColumn
 from one_dragon_qt.widgets.setting_card.spin_box_setting_card import SpinBoxSettingCard
 from one_dragon_qt.widgets.vertical_scroll_interface import VerticalScrollInterface
 from zzz_od.application.hollow_zero.withered_domain import withered_domain_const
@@ -40,27 +43,16 @@ class WitheredDomainSettingInterface(VerticalScrollInterface, GroupIdMixin):
         self.ctx: ZContext = ctx
 
     def get_content_widget(self) -> QWidget:
-        # 创建一个容器 widget 用于水平排列
-        col_widget = QWidget(self)
-        col_layout = QHBoxLayout(col_widget)
-        col_layout.setContentsMargins(0, 0, 0, 0)
-        col_widget.setLayout(col_layout)
+        content = Row(self)
+        content.add_widget(self._get_left_opts(), stretch=1, alignment=Qt.AlignmentFlag.AlignTop)
+        content.add_widget(self._get_right_opts(), stretch=1, alignment=Qt.AlignmentFlag.AlignTop)
+        return content
 
-        # 将左侧和右侧的 widget 添加到主布局中，并均分空间
-        col_layout.addWidget(self._get_left_opts(), stretch=1)
-        col_layout.addWidget(self._get_right_opts(), stretch=1)
-
-        return col_widget
-
-    def _get_left_opts(self) -> QWidget:
-        # 创建左侧的垂直布局容器
-        left_widget = QWidget(self)
-        left_layout = QVBoxLayout(left_widget)
-        left_layout.setContentsMargins(0, 0, 0, 0)
-        left_widget.setLayout(left_layout)
+    def _get_left_opts(self) -> SettingCardColumn:
+        left_widget = SettingCardColumn(self)
 
         self.help_opt = HelpCard(url='https://one-dragon.com/zzz/zh/feat/feat_one_dragon/withered_domain.html')
-        left_layout.addWidget(self.help_opt)
+        left_widget.add_widget(self.help_opt)
 
         # 创建一个组合框设置卡片，标题为“挑战副本”
         self.mission_opt = ComboBoxSettingCard(
@@ -68,7 +60,7 @@ class WitheredDomainSettingInterface(VerticalScrollInterface, GroupIdMixin):
             title='挑战副本',
             content='选择空洞及难度等级',
         )
-        left_layout.addWidget(self.mission_opt)
+        left_widget.add_widget(self.mission_opt)
 
         # 创建一个文本设置卡片
         self.weekly_plan_times_opt = SpinBoxSettingCard(
@@ -76,14 +68,14 @@ class WitheredDomainSettingInterface(VerticalScrollInterface, GroupIdMixin):
             title='每周基础次数',
             content='完整通关，用于完成委托任务'
         )
-        left_layout.addWidget(self.weekly_plan_times_opt)
+        left_widget.add_widget(self.weekly_plan_times_opt)
 
         self.daily_plan_times_opt = SpinBoxSettingCard(
             icon=FluentIcon.CALENDAR,  # 选择与时间相关的图标
             title='每天进入次数',
             content='将空洞分摊到每天运行',
         )
-        left_layout.addWidget(self.daily_plan_times_opt)
+        left_widget.add_widget(self.daily_plan_times_opt)
 
         self.extra_task_opt = ComboBoxSettingCard(
             icon=FluentIcon.CALENDAR,  # 选择与时间相关的图标
@@ -91,17 +83,13 @@ class WitheredDomainSettingInterface(VerticalScrollInterface, GroupIdMixin):
             content='完成基础次数后，继续刷取',
             options_enum=HollowZeroExtraTask
         )
-        left_layout.addWidget(self.extra_task_opt)
+        left_widget.add_widget(self.extra_task_opt)
 
-        left_layout.addStretch(1)
+        left_widget.add_stretch(1)
         return left_widget
 
-    def _get_right_opts(self) -> QWidget:
-        # 创建右侧的垂直布局容器
-        right_widget = QWidget(self)
-        right_layout = QVBoxLayout(right_widget)
-        right_layout.setContentsMargins(0, 0, 0, 0)
-        right_widget.setLayout(right_layout)
+    def _get_right_opts(self) -> SettingCardColumn:
+        right_widget = SettingCardColumn(self)
 
         self.run_record_opt = PushSettingCard(
             icon=FluentIcon.SYNC,
@@ -109,14 +97,14 @@ class WitheredDomainSettingInterface(VerticalScrollInterface, GroupIdMixin):
             text='重置记录'
         )
         self.run_record_opt.clicked.connect(self._on_reset_record_clicked)
-        right_layout.addWidget(self.run_record_opt)
+        right_widget.add_widget(self.run_record_opt)
 
         # 创建一个组合框设置卡片，标题为“挑战配置”
         self.challenge_config_opt = ComboBoxSettingCard(
             icon=FluentIcon.SETTING,  # 选择与设置相关的图标
             title='挑战配置', content='选择角色、鸣徽和事件',
         )
-        right_layout.addWidget(self.challenge_config_opt)
+        right_widget.add_widget(self.challenge_config_opt)
 
         self.extra_exit_opt = ComboBoxSettingCard(
             icon=FluentIcon.CALENDAR,  # 选择与时间相关的图标
@@ -124,9 +112,9 @@ class WitheredDomainSettingInterface(VerticalScrollInterface, GroupIdMixin):
             content='额外刷取时，选择何时退出',
             options_enum=HollowZeroExtraExitEnum
         )
-        right_layout.addWidget(self.extra_exit_opt)
+        right_widget.add_widget(self.extra_exit_opt)
 
-        right_layout.addStretch(1)
+        right_widget.add_stretch(1)
         return right_widget
 
     def on_interface_shown(self) -> None:

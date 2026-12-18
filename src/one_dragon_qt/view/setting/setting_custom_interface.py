@@ -10,7 +10,6 @@ from qfluentwidgets import (
     Dialog,
     FluentIcon,
     PrimaryPushButton,
-    SettingCardGroup,
     Theme,
     setTheme,
 )
@@ -24,7 +23,7 @@ from one_dragon.base.operation.one_dragon_context import OneDragonContext
 from one_dragon.utils import app_utils, os_utils
 from one_dragon.utils.i18_utils import gt
 from one_dragon_qt.services.theme_manager import ThemeManager
-from one_dragon_qt.widgets.column import Column
+from one_dragon_qt.widgets.column import PageColumn
 from one_dragon_qt.widgets.setting_card.combo_box_setting_card import (
     ComboBoxSettingCard,
 )
@@ -32,6 +31,7 @@ from one_dragon_qt.widgets.setting_card.help_card import HelpCard
 from one_dragon_qt.widgets.setting_card.password_switch_setting_card import (
     PasswordSwitchSettingCard,
 )
+from one_dragon_qt.widgets.setting_card.setting_card_group import SettingCardGroup
 from one_dragon_qt.widgets.vertical_scroll_interface import VerticalScrollInterface
 
 
@@ -48,7 +48,7 @@ class SettingCustomInterface(VerticalScrollInterface):
         )
 
     def get_content_widget(self) -> QWidget:
-        content_widget = Column(self)
+        content_widget = PageColumn(self)
 
         self.help_opt = HelpCard(
             title='设置说明',

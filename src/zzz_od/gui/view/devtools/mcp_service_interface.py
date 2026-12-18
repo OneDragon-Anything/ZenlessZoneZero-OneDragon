@@ -24,15 +24,15 @@ from qfluentwidgets import (
     PlainTextEdit,
     PrimaryPushButton,
     PushButton,
-    SettingCardGroup,
 )
 
 from one_dragon.utils import os_utils
-from one_dragon_qt.widgets.column import Column
+from one_dragon_qt.widgets.column import PageColumn
 from one_dragon_qt.widgets.setting_card.multi_push_setting_card import (
     MultiPushSettingCard,
 )
 from one_dragon_qt.widgets.setting_card.push_setting_card import PushSettingCard
+from one_dragon_qt.widgets.setting_card.setting_card_group import SettingCardGroup
 from one_dragon_qt.widgets.setting_card.text_setting_card import TextSettingCard
 from one_dragon_qt.widgets.vertical_scroll_interface import VerticalScrollInterface
 from zzz_od.context.zzz_context import ZContext
@@ -270,7 +270,7 @@ class McpServiceInterface(VerticalScrollInterface):
 
     def get_content_widget(self) -> QWidget:
         """构造 MCP 服务页内容。"""
-        content = Column(self, spacing=8)
+        content = PageColumn(self)
         group = SettingCardGroup('MCP 服务', parent=content)
         content.add_widget(group)
 

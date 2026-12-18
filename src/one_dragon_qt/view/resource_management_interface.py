@@ -11,7 +11,6 @@ from qfluentwidgets import (
     MessageBoxBase,
     PipsPager,
     PushButton,
-    SettingCardGroup,
     SubtitleLabel,
     TableWidget,
     ToolButton,
@@ -35,7 +34,7 @@ from one_dragon_qt.services.download_queue_service import (
     DownloadQueueService,
     ResourceDownloadSpec,
 )
-from one_dragon_qt.widgets.column import Column
+from one_dragon_qt.widgets.column import PageColumn
 from one_dragon_qt.widgets.download_card.launcher_download_card import (
     LauncherDownloadCard,
 )
@@ -55,6 +54,7 @@ from one_dragon_qt.widgets.setting_card.expand_setting_card_group import (
 from one_dragon_qt.widgets.setting_card.password_switch_setting_card import (
     PasswordSwitchSettingCard,
 )
+from one_dragon_qt.widgets.setting_card.setting_card_group import SettingCardGroup
 from one_dragon_qt.widgets.setting_card.switch_setting_card import SwitchSettingCard
 from one_dragon_qt.widgets.setting_card.text_setting_card import TextSettingCard
 from one_dragon_qt.widgets.vertical_scroll_interface import VerticalScrollInterface
@@ -127,7 +127,7 @@ class ResourceManagementInterface(VerticalScrollInterface):
         self.fetch_page_runner.finished.connect(self.update_page)
 
     def get_content_widget(self) -> QWidget:
-        content_widget = Column(parent=self, spacing=20)
+        content_widget = PageColumn(parent=self)
         content_widget.setMaximumWidth(1180)
         content_widget.setSizePolicy(
             QSizePolicy.Policy.Expanding,
@@ -208,7 +208,7 @@ class ResourceManagementInterface(VerticalScrollInterface):
         self.developer_code_group.addSettingCard(self.custom_git_branch_opt)
 
         # 该容器只在“代码设置”弹窗中展示，不能挂到页面父控件上，否则会作为未布局子控件叠在页面左上角
-        self.code_settings_content = Column(spacing=12)
+        self.code_settings_content = PageColumn()
         self.code_settings_content.v_layout.setAlignment(
             Qt.AlignmentFlag.AlignTop
         )
@@ -256,7 +256,7 @@ class ResourceManagementInterface(VerticalScrollInterface):
         page_layout.addStretch(1)
         return page_widget
 
-    def _add_resource_content(self, content_widget: Column) -> None:
+    def _add_resource_content(self, content_widget: PageColumn) -> None:
         """添加框架通用资源和项目资源。"""
         self.download_settings_group = SettingCardGroup('下载设置', parent=content_widget)
         self.resource_source_opt = ComboBoxSettingCard(

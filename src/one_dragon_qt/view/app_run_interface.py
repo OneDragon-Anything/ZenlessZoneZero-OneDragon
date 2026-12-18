@@ -1,6 +1,6 @@
 from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QWidget
 from qfluentwidgets import (
     FluentIcon,
     FluentIconBase,
@@ -21,8 +21,11 @@ from one_dragon.base.operation.one_dragon_context import (
 )
 from one_dragon.utils.i18_utils import gt
 from one_dragon.utils.log_utils import log
+from one_dragon_qt.utils.layout_utils import LayoutSpacing
+from one_dragon_qt.widgets.column import Column
 from one_dragon_qt.widgets.fast_scroll_area import FastScrollArea
 from one_dragon_qt.widgets.log_display_card import LogDisplayCard
+from one_dragon_qt.widgets.row import Row
 from one_dragon_qt.widgets.vertical_scroll_interface import VerticalScrollInterface
 
 
@@ -85,51 +88,46 @@ class AppRunInterface(VerticalScrollInterface):
         self.app_id: str = app_id
 
     def get_content_widget(self) -> QWidget:
-        content_widget = QWidget()
-        content_layout = QVBoxLayout(content_widget)
-        content_layout.setContentsMargins(0, 0, 0, 0)
-        content_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+        content_widget = Column()
 
         widget_at_top = self.get_widget_at_top()
         if widget_at_top is not None:
-            content_layout.addWidget(widget_at_top)
+            content_widget.add_widget(widget_at_top)
 
         self.state_text = SubtitleLabel()
         self.state_text.setText(f"{gt('当前状态')} {self.ctx.run_context.run_status_text}")
         self.state_text.setAlignment(Qt.AlignmentFlag.AlignHCenter)
-        content_layout.addWidget(self.state_text)
+        content_widget.add_widget(self.state_text)
 
         # 按钮行
-        btn_row_widget = QWidget()
-        btn_row_layout = QHBoxLayout(btn_row_widget)
-        btn_row_layout.setContentsMargins(0, 0, 0, 0)
-        content_layout.addWidget(btn_row_widget)
+        btn_row_widget = Row()
+        content_widget.add_widget(btn_row_widget)
 
         self.start_btn = PrimaryPushButton(
             text=f"{gt('开始')} {self.ctx.key_start_running.upper()}",
             icon=FluentIcon.PLAY,
         )
         self.start_btn.clicked.connect(self._on_start_clicked)
-        btn_row_layout.addWidget(self.start_btn)
+        btn_row_widget.add_widget(self.start_btn, stretch=1, alignment=Qt.AlignmentFlag.AlignTop)
 
         self.stop_btn = PushButton(
             text=f"{gt('停止')} {self.ctx.key_stop_running.upper()}",
             icon=FluentIcon.CLOSE
         )
         self.stop_btn.clicked.connect(self._on_stop_clicked)
-        btn_row_layout.addWidget(self.stop_btn)
+        btn_row_widget.add_widget(self.stop_btn, stretch=1, alignment=Qt.AlignmentFlag.AlignTop)
 
         self.log_card = LogDisplayCard()
-        content_layout.addWidget(self.log_card)
+        content_widget.add_widget(self.log_card)
 
         self.app_runner = AppRunner(self.ctx)
         self.app_runner.state_changed.connect(self.on_context_state_changed)
 
         widget_at_bottom = self.get_widget_at_bottom()
         if widget_at_bottom is not None:
-            content_layout.addWidget(widget_at_bottom)
+            content_widget.add_widget(widget_at_bottom)
 
-        content_layout.setStretch(content_layout.count() - 1, 1)
+        content_widget.v_layout.setStretch(content_widget.v_layout.count() - 1, 1)
 
         return content_widget
 
@@ -237,7 +235,7 @@ class SplitAppRunInterface(AppRunInterface):
 
         outer_layout = QHBoxLayout(self)
         outer_layout.setContentsMargins(11, 11, 11, 0)
-        outer_layout.setSpacing(10)
+        outer_layout.setSpacing(LayoutSpacing.MD)
 
         # 左侧：滚动区域（无底边距）
         self.left_scroll_area = FastScrollArea(orient=Qt.Orientation.Vertical)

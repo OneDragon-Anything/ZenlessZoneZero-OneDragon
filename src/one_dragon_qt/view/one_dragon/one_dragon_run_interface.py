@@ -7,7 +7,6 @@ from PySide6.QtWidgets import QWidget
 from qfluentwidgets import (
     FluentIcon,
     PushButton,
-    SettingCardGroup,
 )
 
 from one_dragon.base.config.one_dragon_config import (
@@ -39,6 +38,7 @@ from one_dragon_qt.widgets.setting_card.combo_box_setting_card import (
     ComboBoxSettingCard,
 )
 from one_dragon_qt.widgets.setting_card.help_card import HelpCard
+from one_dragon_qt.widgets.setting_card.setting_card_group import SettingCardGroup
 from one_dragon_qt.widgets.setting_card.switch_setting_card import SwitchSettingCard
 from one_dragon_qt.windows.main_app_window_base import MainAppWindowBase
 

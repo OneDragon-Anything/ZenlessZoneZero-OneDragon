@@ -14,7 +14,6 @@ from qfluentwidgets import (
     MessageBox,
     PrimaryPushButton,
     PushButton,
-    SettingCardGroup,
     ToolButton,
 )
 
@@ -26,7 +25,7 @@ from one_dragon.base.config.one_dragon_config import (
 from one_dragon.base.operation.one_dragon_context import OneDragonContext
 from one_dragon.utils.i18_utils import gt
 from one_dragon.utils.log_utils import log
-from one_dragon_qt.widgets.column import Column
+from one_dragon_qt.widgets.column import PageColumn
 from one_dragon_qt.widgets.combo_box import ComboBox
 from one_dragon_qt.widgets.setting_card.combo_box_setting_card import (
     ComboBoxSettingCard,
@@ -39,6 +38,7 @@ from one_dragon_qt.widgets.setting_card.password_switch_setting_card import (
     PasswordSwitchSettingCard,
 )
 from one_dragon_qt.widgets.setting_card.push_setting_card import PushSettingCard
+from one_dragon_qt.widgets.setting_card.setting_card_group import SettingCardGroup
 from one_dragon_qt.widgets.setting_card.switch_setting_card import SwitchSettingCard
 from one_dragon_qt.widgets.setting_card.text_setting_card import TextSettingCard
 from one_dragon_qt.widgets.vertical_scroll_interface import VerticalScrollInterface
@@ -221,7 +221,7 @@ class SettingInstanceInterface(VerticalScrollInterface):
         子界面内的内容组件 由子类实现
         :return:
         """
-        self.content_widget = Column(parent=self)
+        self.content_widget = PageColumn(parent=self)
         self._init_content_widget()  # 调用 _init_content_widget 方法初始化内容组件
 
         return self.content_widget

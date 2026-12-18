@@ -1,7 +1,7 @@
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
-from one_dragon_qt.utils.layout_utils import Margins
+from one_dragon_qt.utils.layout_utils import LayoutSpacing, Margins
 
 
 class Column(QWidget):
@@ -13,14 +13,18 @@ class Column(QWidget):
         column.add_widget(button1)
     """
 
-    def __init__(self, parent=None, spacing: int | None = None, margins: Margins | None = None):
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        spacing: int = LayoutSpacing.SM,
+        margins: Margins | None = None,
+    ):
         QWidget.__init__(self, parent=parent)
 
         self.v_layout = QVBoxLayout(self)
         self.v_layout.setContentsMargins(0, 0, 0, 0)
 
-        if spacing is not None:
-            self.v_layout.setSpacing(spacing)
+        self.v_layout.setSpacing(spacing)
 
         if margins is not None:
             self.v_layout.setContentsMargins(margins.left, margins.top, margins.right, margins.bottom)
@@ -39,3 +43,10 @@ class Column(QWidget):
             child = self.v_layout.takeAt(0)
             if child.widget():
                 child.widget().deleteLater()
+
+
+class PageColumn(Column):
+    """页面根容器，统一页面内各区块之间的间距。"""
+
+    def __init__(self, parent: QWidget | None = None, margins: Margins | None = None):
+        super().__init__(parent=parent, spacing=LayoutSpacing.PAGE, margins=margins)

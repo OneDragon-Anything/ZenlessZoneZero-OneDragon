@@ -21,7 +21,7 @@ from one_dragon.base.push.push_config import PushProxy
 from one_dragon.base.push.push_email_services import PushEmailServices
 from one_dragon.utils.i18_utils import gt
 from one_dragon_qt.utils.config_utils import get_prop_adapter
-from one_dragon_qt.widgets.column import Column
+from one_dragon_qt.widgets.column import PageColumn
 from one_dragon_qt.widgets.setting_card.code_editor_setting_card import (
     CodeEditorSettingCard,
 )
@@ -42,6 +42,7 @@ from one_dragon_qt.widgets.setting_card.multi_push_setting_card import (
     MultiPushSettingCard,
 )
 from one_dragon_qt.widgets.setting_card.qq_bot_bind_card import QQBotBindCard
+from one_dragon_qt.widgets.setting_card.setting_card_column import SettingCardColumn
 from one_dragon_qt.widgets.setting_card.switch_setting_card import SwitchSettingCard
 from one_dragon_qt.widgets.setting_card.text_setting_card import TextSettingCard
 from one_dragon_qt.widgets.setting_card.yaml_config_adapter import YamlConfigAdapter
@@ -86,7 +87,7 @@ class SettingPushInterface(VerticalScrollInterface):
         self._page_shown: bool = False
 
     def get_content_widget(self) -> QWidget:
-        content_widget = Column()
+        content_widget = PageColumn()
 
         self.help_opt = HelpCard(
             title='设置说明',
@@ -95,34 +96,36 @@ class SettingPushInterface(VerticalScrollInterface):
         )
         content_widget.add_widget(self.help_opt)
 
+        card_column = SettingCardColumn(parent=content_widget)
+
         self.title_opt = TextSettingCard(
             icon=FluentIcon.MESSAGE,
             title='自定义通知标题',
             input_placeholder='一条龙运行通知',
-            parent=content_widget,
+            parent=card_column,
         )
-        content_widget.add_widget(self.title_opt)
+        card_column.add_widget(self.title_opt)
 
         self.send_image_opt = SwitchSettingCard(
-            icon=FluentIcon.PHOTO, title='通知中附带图片', parent=content_widget,
+            icon=FluentIcon.PHOTO, title='通知中附带图片', parent=card_column,
         )
-        content_widget.add_widget(self.send_image_opt)
+        card_column.add_widget(self.send_image_opt)
 
         self.proxy_opt = ComboBoxSettingCard(
             icon=FluentIcon.GLOBE,
             title='代理设置',
             options_enum=PushProxy,
-            parent=content_widget,
+            parent=card_column,
         )
         self.proxy_opt.value_changed.connect(self._set_proxy_input_visibility)
-        content_widget.add_widget(self.proxy_opt)
+        card_column.add_widget(self.proxy_opt)
 
         self.proxy_input_opt = TextSettingCard(
             icon=FluentIcon.GLOBE,
             title='个人代理地址',
-            parent=content_widget,
+            parent=card_column,
         )
-        content_widget.add_widget(self.proxy_input_opt)
+        card_column.add_widget(self.proxy_input_opt)
 
         self.test_current_btn = PushButton(text='测试当前方式', icon=FluentIcon.SEND, parent=self)
         self.test_current_btn.clicked.connect(self._send_test_message)
@@ -134,9 +137,10 @@ class SettingPushInterface(VerticalScrollInterface):
             title='测试通知方式',
             content='发送测试消息验证通知配置',
             btn_list=[self.test_current_btn, self.test_all_btn],
-            parent=content_widget,
+            parent=card_column,
         )
-        content_widget.add_widget(self.test_notification_card)
+        card_column.add_widget(self.test_notification_card)
+        content_widget.add_widget(card_column)
 
         # 通知方式 — 手风琴组：下拉框作为头部，渠道配置项作为子卡片
         self.notification_method_opt = ComboBoxSettingCard(

@@ -17,10 +17,11 @@ from qfluentwidgets import (
 )
 
 from one_dragon.utils.i18_utils import gt
-from one_dragon_qt.widgets.column import Column
+from one_dragon_qt.widgets.column import PageColumn
 from one_dragon_qt.widgets.setting_card.multi_push_setting_card import (
     MultiLineSettingCard,
 )
+from one_dragon_qt.widgets.setting_card.setting_card_column import SettingCardColumn
 from one_dragon_qt.widgets.vertical_scroll_interface import VerticalScrollInterface
 from zzz_od.application.redemption_code.redemption_code_config import (
     RedemptionCodeConfig,
@@ -119,9 +120,9 @@ class RedemptionCodeSettingInterface(VerticalScrollInterface):
         )
 
     def get_content_widget(self) -> QWidget:
-        self.content_widget = Column(parent=self)
+        self.content_widget = PageColumn(parent=self)
 
-        self.card_container = Column(parent=self.content_widget)
+        self.card_container = SettingCardColumn(parent=self.content_widget)
         self.content_widget.add_widget(self.card_container)
 
         self.card_list: list[CodeCard] = []

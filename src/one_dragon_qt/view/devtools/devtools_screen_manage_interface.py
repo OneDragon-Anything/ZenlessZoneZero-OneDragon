@@ -43,6 +43,7 @@ from one_dragon.utils.i18_utils import gt
 from one_dragon.utils.log_utils import log
 from one_dragon_qt.mixins.history_mixin import HistoryMixin
 from one_dragon_qt.utils.layout_utils import Margins
+from one_dragon_qt.widgets.column import PageColumn
 from one_dragon_qt.widgets.combo_box import ComboBox
 from one_dragon_qt.widgets.cv2_image import Cv2Image
 from one_dragon_qt.widgets.editable_combo_box import EditableComboBox
@@ -206,10 +207,8 @@ class DevtoolsScreenManageInterface(VerticalScrollInterface, HistoryMixin):
     def _init_left_part(self) -> QWidget:
         scroll_area = FastScrollArea()
 
-        control_widget = QWidget()
-        control_layout = QVBoxLayout(control_widget)
-        control_layout.setContentsMargins(0, 0, 0, 0)
-        control_layout.setSpacing(12)
+        control_widget = PageColumn()
+        control_layout = control_widget.v_layout
 
         self.merge_opt = PushSettingCard(
             icon=FluentIcon.SETTING,

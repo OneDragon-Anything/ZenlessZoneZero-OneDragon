@@ -177,7 +177,6 @@ class SelectableAppList(DraggableList):
         card.remove_clicked.connect(self._on_remove_clicked)
         self._cards.append(card)
         self.add_list_item(card)
-        card.layout().setContentsMargins(0, 0, 0, 0)
         card.set_selected(False)
 
     def _clear_cards(self) -> None:

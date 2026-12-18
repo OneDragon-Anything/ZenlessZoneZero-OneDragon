@@ -14,7 +14,7 @@ from one_dragon.base.config.config_item import ConfigItem
 from one_dragon.utils.i18_utils import gt
 from one_dragon_qt.services.app_setting.app_setting_provider import GroupIdMixin
 from one_dragon_qt.utils.config_utils import get_prop_adapter
-from one_dragon_qt.widgets.column import Column
+from one_dragon_qt.widgets.column import PageColumn
 from one_dragon_qt.widgets.combo_box import ComboBox
 from one_dragon_qt.widgets.draggable_list import DraggableList, DraggableListItem
 from one_dragon_qt.widgets.horizontal_setting_card_group import (
@@ -31,6 +31,7 @@ from one_dragon_qt.widgets.setting_card.multi_push_setting_card import (
     MultiLineSettingCard,
     MultiPushSettingCard,
 )
+from one_dragon_qt.widgets.setting_card.setting_card_column import SettingCardColumn
 from one_dragon_qt.widgets.setting_card.switch_setting_card import SwitchSettingCard
 from one_dragon_qt.widgets.vertical_scroll_interface import VerticalScrollInterface
 from zzz_od.application.battle_assistant.auto_battle_config import (
@@ -419,7 +420,7 @@ class ChargePlanInterface(VerticalScrollInterface, GroupIdMixin):
         self._displayed_plan_signature: tuple | None = None
 
     def get_content_widget(self) -> QWidget:
-        self.content_widget = Column(parent=self)
+        self.content_widget = PageColumn(parent=self)
 
         self.help_opt = HelpCard(
             url='https://one-dragon.com/zzz/zh/feat/feat_one_dragon/charge_plan.html',
@@ -429,21 +430,23 @@ class ChargePlanInterface(VerticalScrollInterface, GroupIdMixin):
         )
         self.content_widget.add_widget(self.help_opt)
 
-        self.loop_opt = SwitchSettingCard(icon=FluentIcon.SYNC, title='循环执行', content='开启后，除本次已跳过的特训目标外，其余计划均已完成时会重置全部计划', parent=self.content_widget)
-        self.skip_plan_opt = SwitchSettingCard(icon=FluentIcon.FLAG, title='跳过计划', content='开启后，某项计划因电量不足且无法恢复达标时，会依次尝试后续计划', parent=self.content_widget)
-        self.content_widget.add_widget(HorizontalSettingCardGroup([self.loop_opt, self.skip_plan_opt], spacing=6, parent=self.content_widget))
+        settings_column = SettingCardColumn(parent=self.content_widget)
 
-        self.daily_reset_plan_times_opt = SwitchSettingCard(icon=FluentIcon.HISTORY, title='每日重置', content='开启后，每天首次运行体力计划前，会将所有体力计划已运行次数清零', parent=self.content_widget)
-        self.restore_charge_opt = ComboBoxSettingCard(icon=FluentIcon.ADD_TO, title='恢复电量', content='电量不足时尝试按所选方式有效补足缺口', options_enum=RestoreChargeEnum, parent=self.content_widget)
-        self.content_widget.add_widget(HorizontalSettingCardGroup([self.daily_reset_plan_times_opt, self.restore_charge_opt], spacing=6, parent=self.content_widget))
+        self.loop_opt = SwitchSettingCard(icon=FluentIcon.SYNC, title='循环执行', content='开启后，除本次已跳过的特训目标外，其余计划均已完成时会重置全部计划', parent=settings_column)
+        self.skip_plan_opt = SwitchSettingCard(icon=FluentIcon.FLAG, title='跳过计划', content='开启后，某项计划因电量不足且无法恢复达标时，会依次尝试后续计划', parent=settings_column)
+        settings_column.add_widget(HorizontalSettingCardGroup([self.loop_opt, self.skip_plan_opt], parent=settings_column))
+
+        self.daily_reset_plan_times_opt = SwitchSettingCard(icon=FluentIcon.HISTORY, title='每日重置', content='开启后，每天首次运行体力计划前，会将所有体力计划已运行次数清零', parent=settings_column)
+        self.restore_charge_opt = ComboBoxSettingCard(icon=FluentIcon.ADD_TO, title='恢复电量', content='电量不足时尝试按所选方式有效补足缺口', options_enum=RestoreChargeEnum, parent=settings_column)
+        settings_column.add_widget(HorizontalSettingCardGroup([self.daily_reset_plan_times_opt, self.restore_charge_opt], parent=settings_column))
 
         self.double_reward_group = ExpandSettingCardGroup(
             icon=FluentIcon.FLAG,
             title='多倍活动',
             content='开启后，自动识别并执行多倍活动；执行数量取活动剩余数量与当前电量可承担数量的较小值',
-            parent=self.content_widget,
+            parent=settings_column,
         )
-        self.content_widget.add_widget(self.double_reward_group)
+        settings_column.add_widget(self.double_reward_group)
 
         # 自动识别实战模拟室和区域巡防的多倍活动开关
         # 卡片本体不进布局，仅将开关按钮交给分组头部；不能设置 parent，否则会作为孤儿控件叠在页面左上角
@@ -477,8 +480,9 @@ class ChargePlanInterface(VerticalScrollInterface, GroupIdMixin):
             self.cancel_btn,
             self.remove_all_completed_btn,
             self.remove_all_btn
-        ], icon=FluentIcon.DELETE, title='删除体力计划', parent=self.content_widget)
-        self.content_widget.add_widget(self.remove_setting_card)
+        ], icon=FluentIcon.DELETE, title='删除体力计划', parent=settings_column)
+        settings_column.add_widget(self.remove_setting_card)
+        self.content_widget.add_widget(settings_column)
 
         # 创建可拖动的列表容器
         self.drag_list = DraggableList(self.content_widget)

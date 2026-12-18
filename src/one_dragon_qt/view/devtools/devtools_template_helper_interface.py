@@ -33,6 +33,7 @@ from one_dragon.utils.i18_utils import gt
 from one_dragon.utils.log_utils import log
 from one_dragon_qt.mixins.history_mixin import HistoryMixin
 from one_dragon_qt.utils.layout_utils import Margins
+from one_dragon_qt.widgets.column import PageColumn
 from one_dragon_qt.widgets.combo_box import ComboBox
 from one_dragon_qt.widgets.cv2_image import Cv2Image
 from one_dragon_qt.widgets.editable_combo_box import EditableComboBox
@@ -42,6 +43,7 @@ from one_dragon_qt.widgets.row import Row
 from one_dragon_qt.widgets.setting_card.multi_push_setting_card import (
     MultiPushSettingCard,
 )
+from one_dragon_qt.widgets.setting_card.setting_card_column import SettingCardColumn
 from one_dragon_qt.widgets.setting_card.switch_setting_card import SwitchSettingCard
 from one_dragon_qt.widgets.setting_card.text_setting_card import TextSettingCard
 from one_dragon_qt.widgets.teaching_tip import TeachingTip
@@ -88,10 +90,8 @@ class DevtoolsTemplateHelperInterface(VerticalScrollInterface, HistoryMixin):
     def _init_left_part(self) -> QWidget:
         scroll_area = FastScrollArea()
 
-        control_widget = QWidget()
-        control_layout = QVBoxLayout(control_widget)
-        control_layout.setContentsMargins(0, 0, 0, 0)
-        control_layout.setSpacing(6)
+        control_widget = PageColumn()
+        control_layout = control_widget.v_layout
 
         btn_row = Row(spacing=6, margins=Margins(0, 0, 0, 0))
         control_layout.addWidget(btn_row)
@@ -142,20 +142,23 @@ class DevtoolsTemplateHelperInterface(VerticalScrollInterface, HistoryMixin):
         self.save_mask_btn.clicked.connect(self._on_save_mask_clicked)
         save_row.add_widget(self.save_mask_btn)
 
+        cards = SettingCardColumn(parent=control_widget)
+        control_layout.addWidget(cards)
+
         self.template_sub_dir_opt = TextSettingCard(icon=FluentIcon.HOME, title='画面')
         self.template_sub_dir_opt.line_edit.setFixedWidth(240)
         self.template_sub_dir_opt.value_changed.connect(self._on_template_sub_dir_changed)
-        control_layout.addWidget(self.template_sub_dir_opt)
+        cards.v_layout.addWidget(self.template_sub_dir_opt)
 
         self.template_id_opt = TextSettingCard(icon=FluentIcon.HOME, title='模板ID')
         self.template_id_opt.line_edit.setFixedWidth(240)
         self.template_id_opt.value_changed.connect(self._on_template_id_changed)
-        control_layout.addWidget(self.template_id_opt)
+        cards.v_layout.addWidget(self.template_id_opt)
 
         self.template_name_opt = TextSettingCard(icon=FluentIcon.HOME, title='模板名称')
         self.template_name_opt.line_edit.setFixedWidth(240)
         self.template_name_opt.value_changed.connect(self._on_template_name_changed)
-        control_layout.addWidget(self.template_name_opt)
+        cards.v_layout.addWidget(self.template_name_opt)
 
         self.h_move_input = LineEdit()
         self.h_move_input.setPlaceholderText(gt('横'))
@@ -172,7 +175,7 @@ class DevtoolsTemplateHelperInterface(VerticalScrollInterface, HistoryMixin):
 
         self.move_opt = MultiPushSettingCard(icon=FluentIcon.MOVE, title='微调',
                                              btn_list=[self.h_move_input, self.v_move_input, self.move_btn])
-        control_layout.addWidget(self.move_opt)
+        cards.v_layout.addWidget(self.move_opt)
 
         self.template_shape_opt = ComboBox()
         shape_items = [shape.value for shape in TemplateShapeEnum]
@@ -189,11 +192,11 @@ class DevtoolsTemplateHelperInterface(VerticalScrollInterface, HistoryMixin):
             btn_list=[self.template_shape_opt, self.shape_help_btn]
         )
 
-        control_layout.addWidget(self.template_shape_help_opt)
+        cards.v_layout.addWidget(self.template_shape_help_opt)
 
         self.auto_mask_opt = SwitchSettingCard(icon=FluentIcon.HOME, title='自动生成掩码')
         self.auto_mask_opt.value_changed.connect(self._on_auto_mask_changed)
-        control_layout.addWidget(self.auto_mask_opt)
+        cards.v_layout.addWidget(self.auto_mask_opt)
 
         self.point_table = TableWidget()
         self.point_table.setBorderVisible(True)

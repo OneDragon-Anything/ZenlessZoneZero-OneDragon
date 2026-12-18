@@ -12,12 +12,13 @@ from qfluentwidgets import (
 
 from one_dragon.base.config.config_item import ConfigItem
 from one_dragon.utils.i18_utils import gt
-from one_dragon_qt.widgets.column import Column
+from one_dragon_qt.widgets.column import Column, PageColumn
 from one_dragon_qt.widgets.combo_box import ComboBox
 from one_dragon_qt.widgets.row import Row
 from one_dragon_qt.widgets.setting_card.combo_box_setting_card import (
     ComboBoxSettingCard,
 )
+from one_dragon_qt.widgets.setting_card.setting_card_column import SettingCardColumn
 from one_dragon_qt.widgets.setting_card.switch_setting_card import SwitchSettingCard
 from one_dragon_qt.widgets.setting_card.text_setting_card import TextSettingCard
 from one_dragon_qt.widgets.vertical_scroll_interface import VerticalScrollInterface
@@ -58,7 +59,7 @@ class LostVoidChallengeConfigInterface(VerticalScrollInterface):
         return content_widget
 
     def _init_left_part(self) -> QWidget:
-        widget = Column()
+        widget = PageColumn()
 
         btn_row = Row()
         widget.add_widget(btn_row)
@@ -90,65 +91,68 @@ class LostVoidChallengeConfigInterface(VerticalScrollInterface):
         self.error_message.setTextColor(FluentThemeColor.RED.value)
         widget.add_widget(self.error_message)
 
+        cards = SettingCardColumn(parent=widget)
+
         self.name_opt = TextSettingCard(icon=FluentIcon.GAME, title='配置名称', content='默认配置复制后可修改')
         self.name_opt.value_changed.connect(self._on_name_changed)
-        widget.add_widget(self.name_opt)
+        cards.add_widget(self.name_opt)
 
         self.predefined_team_opt = ComboBoxSettingCard(icon=FluentIcon.GAME, title='预备编队')
-        widget.add_widget(self.predefined_team_opt)
+        cards.add_widget(self.predefined_team_opt)
 
         self.priority_team_opt = SwitchSettingCard(icon=FluentIcon.GAME, title='当期UP代理人',
                                                    content='每周第1次 优先选择包含当期UP的编队')
         self.priority_team_opt.value_changed.connect(self.on_priority_team_changed)
-        widget.add_widget(self.priority_team_opt)
+        cards.add_widget(self.priority_team_opt)
 
         self.manually_choose_agent_opt = SwitchSettingCard(icon=FluentIcon.PEOPLE, title='矩阵行动 - 手动选择代理人',
                                                            content='需要在下框配置代理人 可用试用角色（矩阵行动无法保存默认配队）')
         self.manually_choose_agent_opt.value_changed.connect(self.on_manually_choose_agent_changed)
-        widget.add_widget(self.manually_choose_agent_opt)
+        cards.add_widget(self.manually_choose_agent_opt)
 
         self.team_info_card = TeamSettingCard(only_agents=True)
         self.team_info_card.changed.connect(self._on_team_info_changed)
-        widget.add_widget(self.team_info_card)
+        cards.add_widget(self.team_info_card)
 
         self.auto_battle_opt = ComboBoxSettingCard(icon=FluentIcon.GAME, title='自动战斗',
                                                    content='预备编队使用游戏内配队时生效')
         self.auto_battle_opt.value_changed.connect(self._on_auto_battle_config_changed)
-        widget.add_widget(self.auto_battle_opt)
+        cards.add_widget(self.auto_battle_opt)
 
         self.chase_new_mode_opt = SwitchSettingCard(icon=FluentIcon.TAG, title='追新模式',
                                                       content='优先选择未满级的调查战略，开启后将禁用下方的调查战略选项')
         self.chase_new_mode_opt.value_changed.connect(self._on_chase_new_mode_toggled)
-        widget.add_widget(self.chase_new_mode_opt)
+        cards.add_widget(self.chase_new_mode_opt)
 
         self.investigation_strategy_opt = ComboBoxSettingCard(icon=FluentIcon.GAME, title='调查战略',
                                                               options_enum=LostVoidPeriodBuffNo)
-        widget.add_widget(self.investigation_strategy_opt)
+        cards.add_widget(self.investigation_strategy_opt)
 
         self.period_buff_no_opt = ComboBoxSettingCard(icon=FluentIcon.GAME, title='周期增益',
                                                       options_enum=LostVoidPeriodBuffNo)
-        widget.add_widget(self.period_buff_no_opt)
+        cards.add_widget(self.period_buff_no_opt)
 
         self.store_gold_opt = SwitchSettingCard(icon=FluentIcon.GAME, title='商店-使用金币购买',
                                                 content='想不买东西速刷时或在刷取成就:「空洞金融大亨」时关闭')
-        widget.add_widget(self.store_gold_opt)
+        cards.add_widget(self.store_gold_opt)
 
         self.store_blood_opt = SwitchSettingCard(icon=FluentIcon.GAME, title='商店-使用血量购买',
                                                  content='练度低情况下 仅建议绝境武备开启')
-        widget.add_widget(self.store_blood_opt)
+        cards.add_widget(self.store_blood_opt)
 
         self.store_blood_min_opt = TextSettingCard(icon=FluentIcon.GAME, title='商店-使用血量购买',
                                                    content='血量 ≥ x% 时 才会进行购买')
-        widget.add_widget(self.store_blood_min_opt)
+        cards.add_widget(self.store_blood_min_opt)
 
         self.priority_new_opt = SwitchSettingCard(icon=FluentIcon.GAME, title='优先选择NEW!藏品',
                                                   content='最高优先级 但不保证识别正确')
-        widget.add_widget(self.priority_new_opt)
+        cards.add_widget(self.priority_new_opt)
 
         self.buy_only_priority_2_opt = TextSettingCard(icon=FluentIcon.GAME, title='x次内只买高优先级',
                                                        content='到达第 x 轮（已刷新 x-1 次）后 才购买高优先级之外的藏品')
-        widget.add_widget(self.buy_only_priority_2_opt)
+        cards.add_widget(self.buy_only_priority_2_opt)
 
+        widget.add_widget(cards)
         widget.add_stretch(1)
         return widget
 

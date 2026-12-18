@@ -4,7 +4,6 @@ from qfluentwidgets import (
     ColorDialog,
     FluentIcon,
     PushButton,
-    SettingCardGroup,
     ToolTipFilter,
     ToolTipPosition,
 )
@@ -24,7 +23,7 @@ from one_dragon_qt.overlay.overlay_config import (
     OverlayConfig,
 )
 from one_dragon_qt.utils.gamepad_hint import check_background_mode_available
-from one_dragon_qt.widgets.column import Column
+from one_dragon_qt.widgets.column import PageColumn
 from one_dragon_qt.widgets.combo_box import ComboBox
 from one_dragon_qt.widgets.level_slider import LevelSlider
 from one_dragon_qt.widgets.setting_card.combo_box_setting_card import (
@@ -43,6 +42,7 @@ from one_dragon_qt.widgets.setting_card.multi_push_setting_card import (
     MultiPushSettingCard,
 )
 from one_dragon_qt.widgets.setting_card.push_setting_card import PushSettingCard
+from one_dragon_qt.widgets.setting_card.setting_card_group import SettingCardGroup
 from one_dragon_qt.widgets.setting_card.spin_box_setting_card import (
     DoubleSpinBoxSettingCard,
     SpinBoxSettingCard,
@@ -77,7 +77,7 @@ class SettingGameInterface(VerticalScrollInterface):
         self._gamepad_cards_built: bool = False
 
     def get_content_widget(self) -> QWidget:
-        content_widget = Column()
+        content_widget = PageColumn()
 
         self.help_opt = HelpCard(
             url='https://one-dragon.com/zzz/zh/setting/setting_game.html',
