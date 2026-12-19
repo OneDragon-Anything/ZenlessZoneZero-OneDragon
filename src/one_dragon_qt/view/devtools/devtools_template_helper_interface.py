@@ -368,6 +368,10 @@ class DevtoolsTemplateHelperInterface(VerticalScrollInterface, HistoryMixin):
         else:
             self.existed_yml_btn.init_with_value(self.chosen_template)
 
+    def _invalidate_point_table_signature(self) -> None:
+        """原地修改点位后清掉签名，避免撤销撞旧签名跳过表格重建。"""
+        self._point_table_signature = None
+
     def _update_point_table_display(self):
         """
         更新区域表格的显示
@@ -759,6 +763,7 @@ class DevtoolsTemplateHelperInterface(VerticalScrollInterface, HistoryMixin):
                     'old_points': [Point(p.x, p.y) for p in self.chosen_template.point_list]
                 })
                 self.chosen_template.remove_point_by_idx(row_idx)
+                self._invalidate_point_table_signature()
                 self.point_table.removeRow(row_idx)
                 self._update_all_image_display()
 
@@ -787,6 +792,7 @@ class DevtoolsTemplateHelperInterface(VerticalScrollInterface, HistoryMixin):
                     'old_points': [Point(p.x, p.y) for p in self.chosen_template.point_list]
                 })
                 self.chosen_template.point_list[row] = new_point
+                self._invalidate_point_table_signature()
                 self.chosen_template.point_updated = True
                 self._update_all_image_display()
 
@@ -957,6 +963,7 @@ class DevtoolsTemplateHelperInterface(VerticalScrollInterface, HistoryMixin):
         """应用撤回操作"""
         if self.chosen_template is None:
             return
+        self._invalidate_point_table_signature()
 
         # 恢复到记录的旧状态
         self.chosen_template.point_list = [Point(p.x, p.y) for p in change_record['old_points']]
@@ -968,6 +975,7 @@ class DevtoolsTemplateHelperInterface(VerticalScrollInterface, HistoryMixin):
         """应用恢复操作"""
         if self.chosen_template is None:
             return
+        self._invalidate_point_table_signature()
 
         change_type = change_record['type']
 
