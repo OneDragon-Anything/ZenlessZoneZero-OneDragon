@@ -557,6 +557,10 @@ class TemplateInfo(YamlOperator):
         复制变成一个新的
         :return:
         """
+        # 原图/掩码按 self.template_id 懒加载，先读进内存再改 ID，
+        # 否则之后会按尚未落盘的新 ID 路径读图得到 None
+        _ = self.raw
+        _ = self.mask
         self.template_id = self.template_id + '_copy'
 
         self.old_sub_dir = self.sub_dir  # 无需删除
