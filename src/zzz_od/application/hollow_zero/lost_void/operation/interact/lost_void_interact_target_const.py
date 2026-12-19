@@ -1,12 +1,12 @@
 from enum import Enum
-from typing import Optional, Union
 
-from one_dragon.base.config.config_item import ConfigItem
 from one_dragon.utils import str_utils
 from one_dragon.utils.i18_utils import gt
-from zzz_od.application.hollow_zero.lost_void.lost_void_challenge_config import LostVoidRegionType
+from zzz_od.application.hollow_zero.lost_void.lost_void_challenge_config import (
+    LostVoidRegionType,
+)
 from zzz_od.context.zzz_context import ZContext
-from zzz_od.game_data.agent import AgentEnum, Agent
+from zzz_od.game_data.agent import Agent, AgentEnum
 
 
 class LostVoidInteractNPC(Enum):
@@ -52,7 +52,7 @@ class LostVoidInteractTarget:
 
 
 
-def match_interact_target(ctx: ZContext, ocr_result: str,) -> Optional[LostVoidInteractTarget]:
+def match_interact_target(ctx: ZContext, ocr_result: str) -> LostVoidInteractTarget | None:
     """
     匹配具体的交互目标
     @param ctx: 上下文
@@ -60,12 +60,11 @@ def match_interact_target(ctx: ZContext, ocr_result: str,) -> Optional[LostVoidI
     @return: 交互目标
     """
     # 删除一些交互时候可能识别到的特殊字符
-    ocr_result = ocr_result.replace('<', '')
-    ocr_result = ocr_result.replace('>', '')
+    ocr_result = ocr_result.replace('<', '').replace('>', '').strip()
     if len(ocr_result) == 0:
         return None
 
-    target_list: list[Union[str, Agent]] = (
+    target_list: list[str | Agent] = (
             [i.value.value for i in LostVoidRegionType]  # 入口
             + [i.value for i in LostVoidInteractNPC]  # NPC
             + [i.value for i in AgentEnum]  # 代理人

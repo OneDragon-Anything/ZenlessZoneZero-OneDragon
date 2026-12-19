@@ -26,6 +26,7 @@ class LostVoidRegionType(Enum):
     FRIENDLY_TALK = ConfigItem('挚交会谈')
     ELITE = ConfigItem('战斗-道中危机')
     BOSS = ConfigItem('战斗-终结之役')
+    MIST = ConfigItem('迷雾区域')
 
     @classmethod
     def from_value(cls, value: str):
@@ -332,4 +333,4 @@ def get_lost_void_challenge_new_name() -> str:
         except Exception:
             pass
 
-    return '%s%02d' % (prefix, max_idx + 1)
+    return f'{prefix}{max_idx + 1:02d}'
