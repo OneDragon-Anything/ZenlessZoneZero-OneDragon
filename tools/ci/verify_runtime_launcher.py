@@ -35,13 +35,13 @@ def verify_pyz_archive(pyz_path: Path) -> int:
             continue
         raw = pyz[offset:offset + length]
         if len(raw) != length:
-            raise RuntimeError(f'PYZ 条目越界: {name}')
+            raise RuntimeError(f'PYZ entry out of bounds: {name}')
         try:
             code_bytes = zlib.decompress(raw)
             if item_type in (_compat.PYZ_ITEM_MODULE, _compat.PYZ_ITEM_PACKAGE):
                 marshal.loads(code_bytes)
         except Exception as exc:
-            raise RuntimeError(f'PYZ 条目损坏: {name} ({exc})') from exc
+            raise RuntimeError(f'PYZ entry corrupted: {name} ({exc})') from exc
         verified += 1
 
     return verified
@@ -63,7 +63,7 @@ def verify_executable_version(executable_path: Path) -> str:
     stderr = result.stderr.decode('utf-8', errors='replace').strip()
     if result.returncode != 0 or not stdout:
         raise RuntimeError(
-            f'--version 执行失败 (exit={result.returncode}): stdout={stdout!r}, stderr={stderr!r}'
+            f'--version failed (exit={result.returncode}): stdout={stdout!r}, stderr={stderr!r}'
         )
     return stdout
 
@@ -137,7 +137,7 @@ def check_import(module_name: str, import_name: str) -> None:
             importlib.import_module(f"{{module_name}}.{{import_name}}")
     except Exception as exc:
         target = f"{{module_name}}.{{import_name}}" if import_name else module_name
-        failures.append(f"import {{target}} 失败: {{type(exc).__name__}}: {{exc}}")
+        failures.append(f"import {{target}} failed: {{type(exc).__name__}}: {{exc}}")
 
 
 for item in normal_imports:
@@ -153,7 +153,7 @@ try:
         decoded.load()
         assert decoded.size == (2, 2)
 except Exception as exc:
-    failures.append(f"PIL PNG 编解码失败: {{type(exc).__name__}}: {{exc}}")
+    failures.append(f"PIL PNG encode/decode failed: {{type(exc).__name__}}: {{exc}}")
 
 if QML_SMOKE_FILE is not None:
     try:
@@ -178,7 +178,7 @@ if QML_SMOKE_FILE is not None:
             raise RuntimeError(f"roots={{len(engine.rootObjects())}}, warnings={{qml_warnings}}")
         del engine
     except Exception as exc:
-        failures.append(f"PySide6 QML 离屏加载失败: {{type(exc).__name__}}: {{exc}}")
+        failures.append(f"PySide6 QML offscreen load failed: {{type(exc).__name__}}: {{exc}}")
 
 for item in deferred_imports:
     check_import(*item)
@@ -188,7 +188,7 @@ if failures:
         print(msg, file=sys.stderr)
     raise SystemExit(1)
 
-print(f"冻结环境校验通过: manifest 导入项={{len(imports)}}, qml_smoke={{QML_SMOKE_FILE is not None}}")
+print(f"Frozen environment check passed: manifest imports={{len(imports)}}, qml_smoke={{QML_SMOKE_FILE is not None}}")
 ''',
         encoding='utf-8',
     )
@@ -211,10 +211,10 @@ def verify_runtime_launcher(runtime_root: Path) -> None:
         if not p.is_file()
     ]
     if missing:
-        raise RuntimeError(f'RuntimeLauncher 产物缺失关键文件: {", ".join(missing)}')
+        raise RuntimeError(f'RuntimeLauncher output is missing required files: {", ".join(missing)}')
 
     if (runtime_root / 'src').is_dir():
-        print(f'启动器版本输出: {verify_executable_version(executable_path)}', flush=True)
+        print(f'Launcher version output: {verify_executable_version(executable_path)}', flush=True)
 
     qml_smoke_file = QML_SMOKE_FILE if QML_SMOKE_FILE.is_file() else None
     with tempfile.TemporaryDirectory(prefix='od-verify-runtime-') as tmp:
@@ -227,7 +227,7 @@ def verify_runtime_launcher(runtime_root: Path) -> None:
         _compat._extract_bootstrap_modules(executable_bytes, importer_dir)
 
         verified_entries = verify_pyz_archive(pyz_path)
-        print(f'PYZ 归档校验通过: {verified_entries} 个条目', flush=True)
+        print(f'PYZ archive check passed: {verified_entries} entries', flush=True)
 
         probe_path = work_dir / 'verify_runtime_probe.py'
         _write_probe_script(probe_path, runtime_dir, pyz_path, importer_dir, qml_smoke_file)
@@ -259,7 +259,7 @@ def verify_runtime_launcher(runtime_root: Path) -> None:
             if text:
                 print(text, flush=True)
         if result.returncode != 0:
-            raise RuntimeError(f'冻结环境冒烟校验失败 (exit={result.returncode})')
+            raise RuntimeError(f'Frozen environment smoke check failed (exit={result.returncode})')
 
 
 def main() -> int:
@@ -279,5 +279,5 @@ if __name__ == '__main__':
     try:
         raise SystemExit(main())
     except Exception as error:
-        print(f'错误: {error}', flush=True)
+        print(f'Error: {error}', flush=True)
         raise SystemExit(1) from error
