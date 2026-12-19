@@ -646,6 +646,8 @@ class InstallerInterface(VerticalScrollInterface):
         self.log_display_label.setVisible(False)
         if success:
             if self.extra_install_cards:
+                # 步骤列表在高级向导首次创建时才填充
+                self._ensure_advanced_widget()
                 self.current_step = len(self.install_steps) - 1
                 self._from_one_click_install = True
                 self.show_advanced()
