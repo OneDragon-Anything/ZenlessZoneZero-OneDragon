@@ -3,7 +3,7 @@ import sys
 if not getattr(sys, 'frozen', False):
     import argparse
     import ast
-    import atexit
+    import asyncio
     import base64
     import builtins
     import contextlib
@@ -27,14 +27,11 @@ if not getattr(sys, 'frozen', False):
     import locale
     import logging
     import math
-    import matplotlib.font_manager
-    import matplotlib.pyplot
     import numpy
     import onnxruntime
     import os
     import os.path
     import platform
-    import polib
     import psutil
     import pyautogui
     import pyclipper
@@ -47,7 +44,6 @@ if not getattr(sys, 'frozen', False):
     import requests
     import secrets
     import shutil
-    import signal
     import smtplib
     import soundcard
     import stat
@@ -58,10 +54,13 @@ if not getattr(sys, 'frozen', False):
     import threading
     import time
     import traceback
+    import types
+    import typing
     import urllib.error
     import urllib.parse
     import urllib.request
     import uuid
+    import uvicorn
     import vgamepad
     import warnings
     import webbrowser
@@ -86,7 +85,6 @@ if not getattr(sys, 'frozen', False):
     from abc import ABC, abstractmethod
     from collections import defaultdict, deque
     from collections.abc import Callable, Iterable, Iterator, Sequence
-    from colorama import Fore, Style, init
     from concurrent.futures import Future, ThreadPoolExecutor, TimeoutError
     from contextlib import suppress
     from copy import deepcopy
@@ -110,9 +108,12 @@ if not getattr(sys, 'frozen', False):
     from logging import DEBUG
     from logging.handlers import TimedRotatingFileHandler
     from math import gcd, isfinite
+    from mcp.server import MCPServer
+    from mcp.types import ToolAnnotations
     from packaging import version
     from pathlib import Path, PurePosixPath, PureWindowsPath
     from pyautogui import screenshot
+    from pydantic import BaseModel, ConfigDict, Field
     from pygetwindow import Win32Window
     from pygit2 import Blob, Commit, Oid, Remote, RemoteCallbacks, Repository, Walker, discover_repository, init_repository, settings
     from pygit2.enums import CheckoutStrategy, ConfigLevel, ResetMode, SortMode
@@ -139,9 +140,12 @@ if not getattr(sys, 'frozen', False):
     from shapely.geometry import Polygon
     from shiboken6 import isValid
     from soundcard.mediafoundation import SoundcardRuntimeWarning
+    from starlette.applications import Starlette
+    from starlette.requests import Request
+    from starlette.responses import JSONResponse, Response
     from threading import Event, Lock
     from types import ModuleType, TracebackType
-    from typing import Any, Callable, ClassVar, Dict, IO, Iterable, List, Literal, NamedTuple, Optional, Protocol, TYPE_CHECKING, Tuple, Type, TypeVar, Union, cast
+    from typing import Annotated, Any, Callable, ClassVar, Dict, IO, Iterable, List, Literal, NamedTuple, Optional, Protocol, TYPE_CHECKING, Tuple, Type, TypeVar, Union, cast
     from urllib.parse import urlencode, urljoin, urlparse, urlsplit
     from uuid import uuid4
     from yaml import CSafeLoader, SafeLoader
