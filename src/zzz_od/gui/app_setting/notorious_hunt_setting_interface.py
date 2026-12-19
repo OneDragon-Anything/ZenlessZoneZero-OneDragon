@@ -9,7 +9,7 @@ from qfluentwidgets import (
 )
 
 from one_dragon.base.config.config_item import ConfigItem
-from one_dragon.utils.i18_utils import gt
+from one_dragon.utils.i18_utils import get_default_lang, gt
 from one_dragon_qt.services.app_setting.app_setting_provider import GroupIdMixin
 from one_dragon_qt.utils.config_utils import get_prop_adapter
 from one_dragon_qt.widgets.column import PageColumn
@@ -260,7 +260,13 @@ class NotoriousHuntSettingInterface(VerticalScrollInterface, GroupIdMixin):
         return self.content_widget
 
     def _plan_list_signature(self) -> tuple:
-        return tuple(tuple(plan.to_dict().items()) for plan in self.config.plan_list)
+        # 下拉选项还依赖编队名、自动战斗配置和当前语言，跨页改动后也需要刷新卡片
+        return (
+            tuple(tuple(plan.to_dict().items()) for plan in self.config.plan_list),
+            tuple((team.idx, team.name) for team in self.ctx.team_config.team_list),
+            tuple(item.value for item in get_auto_battle_op_config_list(sub_dir='auto_battle')),
+            get_default_lang(),
+        )
 
     def update_plan_list_display(self) -> None:
         plan_list = self.config.plan_list
