@@ -52,6 +52,7 @@ class PluginStoreInterface(PluginOperationMixin, VerticalScrollInterface):
     ) -> None:
         self.init_plugin_operation(ctx, cover_service)
         self._cards_ready: bool = False
+        self._cards_signature: tuple | None = None
         self._store_entries: list[MarketPlugin] = []
         self._filtered_entries: list[MarketPlugin] = []
         self._installed_map: dict[str, PluginInfo] = {}
@@ -147,7 +148,8 @@ class PluginStoreInterface(PluginOperationMixin, VerticalScrollInterface):
         # fetched_at 为 0 表示上次读取失败且没有缓存，再进页面时自动重试
         if snapshot is None or snapshot.fetched_at == 0:
             self.load_market()
-        elif not self._cards_ready:
+        else:
+            # 订阅状态/忽略版本可能在别的页面或详情弹窗里改过，签名未变时 refresh_cards 直接返回
             self.refresh_cards()
 
     def closeEvent(self, event: QCloseEvent) -> None:
@@ -175,8 +177,44 @@ class PluginStoreInterface(PluginOperationMixin, VerticalScrollInterface):
         # 运营置顶的单独一行展示，这里保持置顶在前便于分组
         return sorted(entries, key=lambda entry: not entry.pinned)
 
+    def _card_signature(self) -> tuple:
+        """卡片展示内容依赖的数据签名，用于判断是否需要重建。"""
+        snapshot = self.market_snapshot
+        entries = self._listed_entries()
+        installed_map = self.installed_market_map()
+        rows: list[tuple] = []
+        for entry in entries:
+            plugin_info = installed_map.get(entry.plugin_id)
+            subscribed = plugin_info is not None and self.is_subscribed(plugin_info)
+            update_version = (
+                self.pending_update_version(plugin_info, entry)
+                if subscribed and plugin_info is not None else ''
+            )
+            rows.append((
+                entry.plugin_id,
+                entry.name,
+                entry.latest_version,
+                entry.author_name,
+                entry.cover_url,
+                entry.pinned,
+                entry.stale,
+                plugin_info.app_id if plugin_info is not None else '',
+                plugin_info.version if plugin_info is not None else '',
+                str(plugin_info.plugin_dir or '') if plugin_info is not None else '',
+                subscribed,
+                update_version,
+            ))
+        return (
+            snapshot.fetched_at if snapshot is not None else 0,
+            snapshot.from_cache if snapshot is not None else False,
+            tuple(rows),
+        )
+
     def refresh_cards(self) -> None:
         """重建商店卡片。置顶插件单独一行，其余按分页显示。"""
+        signature = self._card_signature()
+        if self._cards_signature == signature:
+            return
         self.card_grid.clear()
         self.featured_grid.clear()
         self.reset_card_registry()
@@ -210,6 +248,7 @@ class PluginStoreInterface(PluginOperationMixin, VerticalScrollInterface):
         self._content_layout.invalidate()
         QTimer.singleShot(0, self._reflow_after_featured)
         self._cards_ready = True
+        self._cards_signature = signature
 
     def set_card_filter(self, keyword: str) -> None:
         """按关键字过滤商店条目并只创建当前页卡片。"""
