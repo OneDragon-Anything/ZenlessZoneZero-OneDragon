@@ -62,10 +62,9 @@ class PageColumn(Column):
         tail_stretch: bool = True,
     ):
         super().__init__(parent=parent, spacing=LayoutSpacing.PAGE, margins=margins)
-        self._tail_stretch_index: int | None = None
+        self._tail_stretch: bool = tail_stretch
         if tail_stretch:
             self.v_layout.addStretch(1)
-            self._tail_stretch_index = self.v_layout.count() - 1
 
     def add_widget(
         self,
@@ -73,25 +72,23 @@ class PageColumn(Column):
         stretch: int = 0,
         alignment: Qt.AlignmentFlag = Qt.AlignmentFlag.AlignTop,
     ):
-        if self._tail_stretch_index is None:
+        if not self._tail_stretch:
             super().add_widget(widget, stretch=stretch, alignment=alignment)
             return
-        self.v_layout.insertWidget(self._tail_stretch_index, widget, stretch=stretch, alignment=alignment)
-        self._tail_stretch_index += 1
+        # 尾部弹簧没有子控件，视为末项；外部 removeWidget/deleteLater 后下标仍成立
+        self.v_layout.insertWidget(max(0, self.v_layout.count() - 1), widget, stretch=stretch, alignment=alignment)
 
     def add_stretch(self, stretch: int):
-        if self._tail_stretch_index is None:
+        if not self._tail_stretch:
             super().add_stretch(stretch)
             return
-        self.v_layout.insertStretch(self._tail_stretch_index, stretch)
-        self._tail_stretch_index += 1
+        self.v_layout.insertStretch(max(0, self.v_layout.count() - 1), stretch)
 
     def clear_widgets(self) -> None:
-        if self._tail_stretch_index is None:
+        if not self._tail_stretch:
             super().clear_widgets()
             return
         while self.v_layout.count() > 1:
             child = self.v_layout.takeAt(0)
             if child.widget():
                 child.widget().deleteLater()
-        self._tail_stretch_index = 0
