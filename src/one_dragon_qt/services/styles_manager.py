@@ -3,7 +3,7 @@ from enum import Enum
 from PySide6.QtWidgets import QApplication
 from qfluentwidgets import StyleSheetBase, Theme, qconfig, setFontFamilies
 
-from one_dragon_qt._rc import resource
+from .._rc import resource
 
 UI_FONT_FAMILIES: list[str] = ['Microsoft YaHei UI', 'Microsoft YaHei']
 
