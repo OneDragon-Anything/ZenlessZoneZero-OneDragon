@@ -8,7 +8,6 @@ from PySide6.QtWidgets import QVBoxLayout, QWidget
 from qfluentwidgets import (
     FlyoutViewBase,
     SettingCard,
-    SubtitleLabel,
     TeachingTipTailPosition,
 )
 
@@ -17,6 +16,7 @@ from one_dragon.base.operation.one_dragon_context import OneDragonContext
 from one_dragon.utils.i18_utils import gt
 from one_dragon_qt.utils.layout_utils import Margins
 from one_dragon_qt.widgets.app_setting.app_setting_flyout import AppSettingFlyout
+from one_dragon_qt.widgets.label import SubtitleLabel
 from one_dragon_qt.widgets.setting_card.combo_box_setting_card import (
     ComboBoxSettingCard,
 )

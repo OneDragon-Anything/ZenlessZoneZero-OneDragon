@@ -493,7 +493,7 @@ class ChargePlanInterface(VerticalScrollInterface, GroupIdMixin):
 
         self.plus_btn = PrimaryPushButton(text=gt('新增'), parent=self.content_widget)
         self.plus_btn.clicked.connect(self._on_add_clicked)
-        self.content_widget.add_widget(self.plus_btn, stretch=1)
+        self.content_widget.add_widget(self.plus_btn)
 
         return self.content_widget
 

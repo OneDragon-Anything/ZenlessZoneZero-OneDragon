@@ -5,13 +5,7 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Signal
 from PySide6.QtGui import QCloseEvent
-from qfluentwidgets import (
-    InfoBar,
-    InfoBarIcon,
-    InfoBarPosition,
-    MessageBox,
-    TeachingTipTailPosition,
-)
+from qfluentwidgets import TeachingTipTailPosition
 
 from one_dragon.base.operation.context_app_setting_refresh_event import (
     ContextAppSettingRefreshEvent,
@@ -34,6 +28,8 @@ from one_dragon_qt.services.resource_update_coordinator import (
 from one_dragon_qt.widgets.back_navigation_button import BackNavigationButton
 from one_dragon_qt.widgets.base_interface import BaseInterface
 from one_dragon_qt.widgets.download_queue_dialog import DownloadQueueDialog
+from one_dragon_qt.widgets.dwm_dialog import MessageBox
+from one_dragon_qt.widgets.info_bar import InfoBar, InfoBarIcon, InfoBarPosition
 from one_dragon_qt.widgets.pivot_navi_interface import PivotNavigatorInterface
 from one_dragon_qt.widgets.teaching_tip import TeachingTip
 from one_dragon_qt.windows.app_window_base import AppWindowBase

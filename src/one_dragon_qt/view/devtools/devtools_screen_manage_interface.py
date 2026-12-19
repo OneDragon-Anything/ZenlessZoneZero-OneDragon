@@ -207,7 +207,8 @@ class DevtoolsScreenManageInterface(VerticalScrollInterface, HistoryMixin):
     def _init_left_part(self) -> QWidget:
         scroll_area = FastScrollArea()
 
-        control_widget = PageColumn()
+        # 左侧表格用显式 stretch=1 撑满剩余高度，关闭 PageColumn 的尾部占位
+        control_widget = PageColumn(tail_stretch=False)
         control_layout = control_widget.v_layout
 
         self.merge_opt = PushSettingCard(

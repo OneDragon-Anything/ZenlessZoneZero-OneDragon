@@ -2,13 +2,7 @@ import os
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QWidget
-from qfluentwidgets import (
-    InfoBar,
-    InfoBarIcon,
-    InfoBarManager,
-    InfoBarPosition,
-    PushButton,
-)
+from qfluentwidgets import PushButton
 
 from one_dragon.base.controller.pc_button import pc_button_utils
 from one_dragon.base.web.common_downloader import (
@@ -20,6 +14,12 @@ from one_dragon.utils.log_utils import log
 from one_dragon_qt.services.download_queue_service import (
     ResourceDownloadSpec,
     ResourceDownloadTaskState,
+)
+from one_dragon_qt.widgets.info_bar import (
+    InfoBar,
+    InfoBarIcon,
+    InfoBarManager,
+    InfoBarPosition,
 )
 
 

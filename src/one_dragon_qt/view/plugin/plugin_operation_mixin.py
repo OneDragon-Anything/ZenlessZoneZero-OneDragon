@@ -19,7 +19,6 @@ from packaging import version
 from PySide6.QtCore import QObject, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QPixmap
 from PySide6.QtWidgets import QApplication, QWidget
-from qfluentwidgets import InfoBar, InfoBarPosition, MessageBox
 
 from one_dragon.base.config.plugin_subscription_config import PluginSubscriptionConfig
 from one_dragon.base.operation.application.plugin_import_service import (
@@ -67,6 +66,8 @@ from one_dragon_qt.view.plugin.plugin_detail_dialog import (
     PluginDetailData,
     PluginDetailDialog,
 )
+from one_dragon_qt.widgets.dwm_dialog import MessageBox
+from one_dragon_qt.widgets.info_bar import InfoBar, InfoBarPosition
 from one_dragon_qt.widgets.plugin_card import (
     BADGE_FAILED,
     BADGE_INSTALLED,

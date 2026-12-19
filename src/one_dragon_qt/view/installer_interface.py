@@ -20,8 +20,6 @@ from qfluentwidgets import (
     ProgressBar,
     ProgressRing,
     PushButton,
-    SubtitleLabel,
-    TitleLabel,
 )
 
 from one_dragon.base.operation.one_dragon_env_context import OneDragonEnvContext
@@ -35,6 +33,7 @@ from one_dragon_qt.widgets.install_card.launcher_install_card import LauncherIns
 from one_dragon_qt.widgets.install_card.python_install_card import PythonInstallCard
 from one_dragon_qt.widgets.install_card.uv_install_card import UVInstallCard
 from one_dragon_qt.widgets.install_card.venv_install_card import VenvInstallCard
+from one_dragon_qt.widgets.label import SubtitleLabel
 from one_dragon_qt.widgets.log_display_card import LogReceiver
 from one_dragon_qt.widgets.vertical_scroll_interface import VerticalScrollInterface
 
@@ -92,7 +91,6 @@ class StepIndicator(QWidget):
                     border-radius: 15px;
                     background-color: #f0f0f0;
                     color: #666;
-                    font-weight: bold;
                 }
             """)
             circle.setText(str(i + 1))
@@ -132,12 +130,11 @@ class StepIndicator(QWidget):
                         border-radius: 15px;
                         background-color: #00a86b;
                         color: white;
-                        font-weight: bold;
                         font-size: 16px;
                     }
                 """)
                 circle.setText("✓")
-                name_label.setStyleSheet("color: #00a86b; font-weight: bold;")
+                name_label.setStyleSheet("color: #00a86b;")
             elif i == step:
                 circle.setStyleSheet("""
                     QLabel {
@@ -145,12 +142,11 @@ class StepIndicator(QWidget):
                         border-radius: 15px;
                         background-color: #0078d4;
                         color: white;
-                        font-weight: bold;
                         font-size: 14px;
                     }
                 """)
                 circle.setText(str(i + 1))
-                name_label.setStyleSheet("color: #0078d4; font-weight: bold;")
+                name_label.setStyleSheet("color: #0078d4;")
             else:
                 circle.setStyleSheet("""
                     QLabel {
@@ -158,7 +154,6 @@ class StepIndicator(QWidget):
                         border-radius: 15px;
                         background-color: #f0f0f0;
                         color: #666;
-                        font-weight: bold;
                         font-size: 14px;
                     }
                 """)
@@ -174,12 +169,11 @@ class StepIndicator(QWidget):
                     border-radius: 15px;
                     background-color: #ff8c00;
                     color: white;
-                    font-weight: bold;
                     font-size: 16px;
                 }
             """)
             circle.setText("!")
-            name_label.setStyleSheet("color: #ff8c00; font-weight: bold;")
+            name_label.setStyleSheet("color: #ff8c00;")
 
 
 class InstallStepWidget(QWidget):
@@ -270,7 +264,7 @@ class InstallStepWidget(QWidget):
         if all_completed:
             self.is_completed = True
             self.status_label.setText(gt('✓ 已满足所有条件'))
-            self.status_label.setStyleSheet("color: #00a86b; font-weight: bold;")
+            self.status_label.setStyleSheet("color: #00a86b;")
         elif has_pending:
             self.is_completed = False
             if self.is_optional:
@@ -297,7 +291,7 @@ class InstallStepWidget(QWidget):
     def skip_step(self):
         self.is_skipped = True
         self.status_label.setText(gt('⚠ 已跳过此步骤'))
-        self.status_label.setStyleSheet("color: #ff8c00; font-weight: bold;")
+        self.status_label.setStyleSheet("color: #ff8c00;")
         self.step_skipped.emit()
 
     def on_install_finished(self, success: bool):
@@ -305,7 +299,7 @@ class InstallStepWidget(QWidget):
             return
         if not success:  # 失败了 重置进度
             self.status_label.setText(gt('✗ 安装失败'))
-            self.status_label.setStyleSheet("color: #d13438; font-weight: bold;")
+            self.status_label.setStyleSheet("color: #d13438;")
             self.installing_idx = -1
 
             # 安装失败时自动打开帮助文档
@@ -334,7 +328,7 @@ class InstallStepWidget(QWidget):
                 # 所有安装完成
                 self.is_completed = True
                 self.status_label.setText(gt('✓ 安装完成'))
-                self.status_label.setStyleSheet("color: #00a86b; font-weight: bold;")
+                self.status_label.setStyleSheet("color: #00a86b;")
                 self.installing_idx = -1
                 self.step_completed.emit(True)
 
@@ -500,7 +494,7 @@ class InstallerInterface(VerticalScrollInterface):
         main_layout.setSpacing(20)
 
         # 主标题
-        title_label = TitleLabel(gt('一条龙安装向导'))
+        title_label = SubtitleLabel(gt('一条龙安装向导'))
         title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         main_layout.addWidget(title_label, stretch=1)
 

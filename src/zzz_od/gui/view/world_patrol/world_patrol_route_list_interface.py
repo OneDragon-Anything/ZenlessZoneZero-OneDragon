@@ -143,7 +143,7 @@ class WorldPatrolRouteListInterface(VerticalScrollInterface):
 
         # 标题
         title_label = BodyLabel('路线列表')
-        title_label.setStyleSheet("font-size: 16px; font-weight: bold;")
+        title_label.setStyleSheet("font-size: 16px;")
         list_layout.addWidget(title_label)
 
         # 路线列表
@@ -153,7 +153,7 @@ class WorldPatrolRouteListInterface(VerticalScrollInterface):
 
         # 可用路线列表
         available_label = BodyLabel('当前区域可用路线')
-        available_label.setStyleSheet("font-size: 14px; font-weight: bold;")
+        available_label.setStyleSheet("font-size: 14px;")
         list_layout.addWidget(available_label)
 
         self.source_route_list_widget = QListWidget()

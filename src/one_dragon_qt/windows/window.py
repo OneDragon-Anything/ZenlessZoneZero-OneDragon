@@ -11,8 +11,6 @@ from PySide6.QtWidgets import (
 from qfluentwidgets import (
     FluentIcon,
     FluentStyleSheet,
-    InfoBar,
-    InfoBarPosition,
     MSFluentWindow,
     NavigationBar,
     SplitTitleBar,
@@ -24,6 +22,7 @@ from qfluentwidgets.components.widgets.frameless_window import FramelessWindow
 from qfluentwidgets.window.stacked_widget import StackedWidget
 
 from one_dragon_qt.utils.layout_utils import apply_shadow
+from one_dragon_qt.widgets.info_bar import InfoBar, InfoBarPosition
 
 
 # 伪装父类 (替换 FluentWindowBase 初始化)

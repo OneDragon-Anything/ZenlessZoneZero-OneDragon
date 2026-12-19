@@ -6,7 +6,6 @@ from qfluentwidgets import (
     FluentIconBase,
     PrimaryPushButton,
     PushButton,
-    SubtitleLabel,
 )
 
 from one_dragon.base.operation.application import application_const
@@ -24,6 +23,7 @@ from one_dragon.utils.log_utils import log
 from one_dragon_qt.utils.layout_utils import LayoutSpacing
 from one_dragon_qt.widgets.column import Column
 from one_dragon_qt.widgets.fast_scroll_area import FastScrollArea
+from one_dragon_qt.widgets.label import SubtitleLabel
 from one_dragon_qt.widgets.log_display_card import LogDisplayCard
 from one_dragon_qt.widgets.row import Row
 from one_dragon_qt.widgets.vertical_scroll_interface import VerticalScrollInterface

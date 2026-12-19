@@ -57,7 +57,6 @@ class SettingCustomInterface(VerticalScrollInterface):
         )
         content_widget.add_widget(self.help_opt)
         content_widget.add_widget(self._init_basic_group(content_widget))
-        content_widget.add_stretch(1)
 
         return content_widget
 

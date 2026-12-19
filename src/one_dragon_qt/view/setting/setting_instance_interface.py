@@ -11,7 +11,6 @@ from qfluentwidgets import (
     Dialog,
     FluentIcon,
     LineEdit,
-    MessageBox,
     PrimaryPushButton,
     PushButton,
     ToolButton,
@@ -27,6 +26,7 @@ from one_dragon.utils.i18_utils import gt
 from one_dragon.utils.log_utils import log
 from one_dragon_qt.widgets.column import PageColumn
 from one_dragon_qt.widgets.combo_box import ComboBox
+from one_dragon_qt.widgets.dwm_dialog import MessageBox
 from one_dragon_qt.widgets.setting_card.combo_box_setting_card import (
     ComboBoxSettingCard,
 )
@@ -251,7 +251,6 @@ class SettingInstanceInterface(VerticalScrollInterface):
         self.content_widget.add_widget(guide_opt)
         self.content_widget.add_widget(self._get_instanceSettings_group())
         self.content_widget.add_widget(self._get_instanceSwitch_group())
-        self.content_widget.add_stretch(1)
 
     def _refresh_content_widget(self) -> None:
         """

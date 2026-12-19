@@ -18,18 +18,18 @@ from qfluentwidgets import (
     FluentIcon,
     IndeterminateProgressBar,
     LineEdit,
-    MessageBox,
     PixmapLabel,
     PrimaryPushButton,
     ProgressBar,
     SplitTitleBar,
-    SubtitleLabel,
     ToolButton,
 )
 
 from one_dragon_qt.services.styles_manager import OdQtStyleSheet
 from one_dragon_qt.services.unpack_runner import UnpackResourceRunner
 from one_dragon_qt.utils.image_utils import scale_pixmap_for_high_dpi
+from one_dragon_qt.widgets.dwm_dialog import MessageBox
+from one_dragon_qt.widgets.label import SubtitleLabel
 from one_dragon_qt.windows.window import PhosWindow
 
 

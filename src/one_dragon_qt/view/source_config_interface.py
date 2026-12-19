@@ -6,7 +6,6 @@ from qfluentwidgets import (
     FluentIcon,
     PrimaryPushButton,
     PushButton,
-    TitleLabel,
 )
 
 from one_dragon.base.operation.one_dragon_env_context import OneDragonEnvContext
@@ -17,6 +16,7 @@ from one_dragon_qt.widgets.column import PageColumn
 from one_dragon_qt.widgets.horizontal_setting_card_group import (
     HorizontalSettingCardGroup,
 )
+from one_dragon_qt.widgets.label import SubtitleLabel
 from one_dragon_qt.widgets.resource_download_dialog import (
     build_resource_source_options,
 )
@@ -49,7 +49,7 @@ class SourceConfigInterface(VerticalScrollInterface):
         content_widget = PageColumn(self, margins=Margins(40, 40, 40, 40))
 
         # 标题
-        title_label = TitleLabel(content_widget)
+        title_label = SubtitleLabel(content_widget)
         title_label.setText(gt('配置源'))
         content_widget.add_widget(title_label, alignment=Qt.AlignmentFlag.AlignCenter)
 
@@ -88,7 +88,7 @@ class SourceConfigInterface(VerticalScrollInterface):
         return content_widget
 
     def get_advanced_group(self, parent: QWidget | None = None) -> QWidget:
-        advanced_group = SettingCardGroup(gt('配置源'), parent=parent)
+        advanced_group = SettingCardGroup(gt('配置源'), parent=parent, top_spacing=0)
         advanced_group.titleLabel.setVisible(False)
 
         # 源

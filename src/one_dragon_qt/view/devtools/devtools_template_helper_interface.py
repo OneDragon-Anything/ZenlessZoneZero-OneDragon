@@ -91,10 +91,9 @@ class DevtoolsTemplateHelperInterface(VerticalScrollInterface, HistoryMixin):
         scroll_area = FastScrollArea()
 
         control_widget = PageColumn()
-        control_layout = control_widget.v_layout
 
         btn_row = Row(spacing=6, margins=Margins(0, 0, 0, 0))
-        control_layout.addWidget(btn_row)
+        control_widget.add_widget(btn_row)
 
         self.existed_yml_btn = EditableComboBox()
         self.existed_yml_btn.setPlaceholderText(gt('选择已有'))
@@ -118,7 +117,7 @@ class DevtoolsTemplateHelperInterface(VerticalScrollInterface, HistoryMixin):
         btn_row.add_widget(self.cancel_btn)
 
         save_row = Row(spacing=6, margins=Margins(0, 0, 0, 0))
-        control_layout.addWidget(save_row)
+        control_widget.add_widget(save_row)
 
         save_row.add_stretch(1)
 
@@ -143,7 +142,7 @@ class DevtoolsTemplateHelperInterface(VerticalScrollInterface, HistoryMixin):
         save_row.add_widget(self.save_mask_btn)
 
         cards = SettingCardColumn(parent=control_widget)
-        control_layout.addWidget(cards)
+        control_widget.add_widget(cards)
 
         self.template_sub_dir_opt = TextSettingCard(icon=FluentIcon.HOME, title='画面')
         self.template_sub_dir_opt.line_edit.setFixedWidth(240)
@@ -213,9 +212,7 @@ class DevtoolsTemplateHelperInterface(VerticalScrollInterface, HistoryMixin):
         ])
         self.point_table.cellChanged.connect(self._on_point_table_cell_changed)
         self.point_table.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
-        control_layout.addWidget(self.point_table)
-
-        control_layout.addStretch(1)
+        control_widget.add_widget(self.point_table)
 
         scroll_area.setWidget(control_widget)
         return scroll_area

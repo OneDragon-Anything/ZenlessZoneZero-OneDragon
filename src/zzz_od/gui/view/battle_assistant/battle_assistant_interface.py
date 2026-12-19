@@ -5,7 +5,6 @@ from PySide6.QtWidgets import QSizePolicy, QStackedWidget, QVBoxLayout, QWidget
 from qfluentwidgets import (
     FluentIcon,
     HyperlinkButton,
-    MessageBox,
     PushButton,
     SegmentedWidget,
     ToolButton,
@@ -19,6 +18,7 @@ from one_dragon_qt.utils.layout_utils import Margins
 from one_dragon_qt.view.app_run_interface import AppRunInterface
 from one_dragon_qt.widgets.base_interface import BaseInterface
 from one_dragon_qt.widgets.column import Column, PageColumn
+from one_dragon_qt.widgets.dwm_dialog import MessageBox
 from one_dragon_qt.widgets.row import Row
 from one_dragon_qt.widgets.setting_card.combo_box_setting_card import (
     ComboBoxSettingCard,

@@ -199,7 +199,7 @@ class LogDisplayCard(PlainTextEdit):
                 if keyword in formatted_log:
                     formatted_log = formatted_log.replace(
                         keyword, 
-                        f'<span style="color: {self._error_color}; font-weight: bold;">{keyword}</span>'
+                        f'<span style="color: {self._error_color};">{keyword}</span>'
                     )
             
             # 2. 再处理绿色方括号内容(注意避免重复处理已经有HTML标签的部分)

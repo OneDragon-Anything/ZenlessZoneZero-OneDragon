@@ -9,8 +9,6 @@ from PySide6.QtWidgets import QWidget
 from qfluentwidgets import (
     CaptionLabel,
     FluentIcon,
-    InfoBar,
-    InfoBarPosition,
     LineEdit,
     PrimaryPushButton,
     ToolButton,
@@ -18,6 +16,7 @@ from qfluentwidgets import (
 
 from one_dragon.utils.i18_utils import gt
 from one_dragon_qt.widgets.column import PageColumn
+from one_dragon_qt.widgets.info_bar import InfoBar, InfoBarPosition
 from one_dragon_qt.widgets.setting_card.multi_push_setting_card import (
     MultiLineSettingCard,
 )
@@ -129,7 +128,7 @@ class RedemptionCodeSettingInterface(VerticalScrollInterface):
 
         self.add_btn = PrimaryPushButton(text=gt('新增'), parent=self.content_widget)
         self.add_btn.clicked.connect(self._on_add_clicked)
-        self.content_widget.add_widget(self.add_btn, stretch=1)
+        self.content_widget.add_widget(self.add_btn)
 
         return self.content_widget
 

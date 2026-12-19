@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 from PySide6.QtWidgets import QWidget
-from qfluentwidgets import BodyLabel, MessageBoxBase, SubtitleLabel
+from qfluentwidgets import BodyLabel
 
 from one_dragon.utils.i18_utils import gt
+from one_dragon_qt.widgets.dwm_dialog import MessageBoxBase
+from one_dragon_qt.widgets.label import SubtitleLabel
 from zzz_od.context.zzz_context import ZContext
 
 

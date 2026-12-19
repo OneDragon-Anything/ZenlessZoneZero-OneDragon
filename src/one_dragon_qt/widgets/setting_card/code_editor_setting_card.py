@@ -15,10 +15,8 @@ from qfluentwidgets import (
     BodyLabel,
     FluentIcon,
     FluentIconBase,
-    MessageBoxBase,
     PlainTextEdit,
     RoundMenu,
-    SubtitleLabel,
     ToolButton,
     ToolTipFilter,
     ToolTipPosition,
@@ -29,6 +27,8 @@ from one_dragon.utils.i18_utils import gt
 from one_dragon.utils.log_utils import log
 from one_dragon_qt.utils.layout_utils import IconSize, Margins
 from one_dragon_qt.widgets.adapter_init_mixin import AdapterInitMixin
+from one_dragon_qt.widgets.dwm_dialog import MessageBoxBase
+from one_dragon_qt.widgets.label import SubtitleLabel
 from one_dragon_qt.widgets.setting_card.setting_card_base import SettingCardBase
 
 _DEFAULT_ICON_SIZE = IconSize(16, 16)

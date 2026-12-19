@@ -138,7 +138,6 @@ class NotifySettingInterface(VerticalScrollInterface):
                 HorizontalSettingCardGroup([*row_cards, placeholder], parent=app_group)
             )
 
-        content_widget.add_stretch(1)
         return content_widget
 
     def on_interface_shown(self) -> None:

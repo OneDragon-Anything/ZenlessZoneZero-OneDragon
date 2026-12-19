@@ -5,7 +5,6 @@ from qfluentwidgets import (
     CaptionLabel,
     FluentIcon,
     LineEdit,
-    MessageBox,
 )
 
 from one_dragon.base.config.config_item import ConfigItem
@@ -14,6 +13,7 @@ from one_dragon_qt.utils.layout_utils import Margins
 from one_dragon_qt.view.app_run_interface import SplitAppRunInterface
 from one_dragon_qt.widgets.column import Column
 from one_dragon_qt.widgets.combo_box import ComboBox
+from one_dragon_qt.widgets.dwm_dialog import MessageBox
 from one_dragon_qt.widgets.editable_combo_box import EditableComboBox
 from one_dragon_qt.widgets.setting_card.push_setting_card import PushSettingCard
 from one_dragon_qt.widgets.setting_card.setting_card_base import SettingCardBase

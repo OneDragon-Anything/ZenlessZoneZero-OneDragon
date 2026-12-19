@@ -28,12 +28,10 @@ from qfluentwidgets import (
     FluentIcon,
     InfoBarIcon,
     LineEdit,
-    MessageBox,
     PrimaryPushButton,
     PushButton,
     SegmentedWidget,
     SimpleCardWidget,
-    SubtitleLabel,
     SwitchButton,
     ToolTipFilter,
     TransparentToolButton,
@@ -52,6 +50,8 @@ from one_dragon.base.screen.template_info import (
 from one_dragon.utils import cv2_utils, os_utils
 from one_dragon.utils.i18_utils import gt
 from one_dragon.utils.log_utils import log
+from one_dragon_qt.widgets.dwm_dialog import MessageBox
+from one_dragon_qt.widgets.label import SubtitleLabel
 from one_dragon_qt.widgets.vertical_scroll_interface import VerticalScrollInterface
 from zzz_od.config.agent_template_generator_config import AgentTemplateGeneratorConfig
 from zzz_od.context.zzz_context import ZContext

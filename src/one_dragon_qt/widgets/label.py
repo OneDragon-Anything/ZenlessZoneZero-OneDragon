@@ -1,6 +1,57 @@
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QFontMetrics
+from PySide6.QtGui import QFont, QFontMetrics
 from PySide6.QtWidgets import QLabel
+from qfluentwidgets import (
+    BodyLabel as _BodyLabel,
+)
+from qfluentwidgets import (
+    CaptionLabel as _CaptionLabel,
+)
+from qfluentwidgets import (
+    DisplayLabel as _DisplayLabel,
+)
+from qfluentwidgets import (
+    LargeTitleLabel as _LargeTitleLabel,
+)
+from qfluentwidgets import (
+    SubtitleLabel as _SubtitleLabel,
+)
+from qfluentwidgets import (
+    TitleLabel as _TitleLabel,
+)
+from qfluentwidgets import (
+    getFont,
+)
+
+
+class CaptionLabel(_CaptionLabel):
+    def getFont(self) -> QFont:
+        return getFont(12, QFont.Weight.Normal)
+
+
+class BodyLabel(_BodyLabel):
+    def getFont(self) -> QFont:
+        return getFont(14, QFont.Weight.Normal)
+
+
+class SubtitleLabel(_SubtitleLabel):
+    def getFont(self) -> QFont:
+        return getFont(20, QFont.Weight.Normal)
+
+
+class TitleLabel(_TitleLabel):
+    def getFont(self) -> QFont:
+        return getFont(28, QFont.Weight.Normal)
+
+
+class LargeTitleLabel(_LargeTitleLabel):
+    def getFont(self) -> QFont:
+        return getFont(40, QFont.Weight.Normal)
+
+
+class DisplayLabel(_DisplayLabel):
+    def getFont(self) -> QFont:
+        return getFont(68, QFont.Weight.Normal)
 
 
 class EllipsisLabel(QLabel):

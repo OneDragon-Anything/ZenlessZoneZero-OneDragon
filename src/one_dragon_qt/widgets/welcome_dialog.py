@@ -1,6 +1,9 @@
 from PySide6.QtCore import QTimer
-from qfluentwidgets import MessageBoxBase, DisplayLabel, LargeTitleLabel, SubtitleLabel
-from one_dragon.utils.i18_utils import gt, get_default_lang
+
+from one_dragon.utils.i18_utils import get_default_lang, gt
+from one_dragon_qt.widgets.dwm_dialog import MessageBoxBase
+from one_dragon_qt.widgets.label import DisplayLabel, LargeTitleLabel, SubtitleLabel
+
 
 class WelcomeDialog(MessageBoxBase):
     """首次运行时显示的欢迎对话框"""

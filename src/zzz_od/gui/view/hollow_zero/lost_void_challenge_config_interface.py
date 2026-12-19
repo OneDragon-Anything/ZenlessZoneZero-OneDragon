@@ -3,10 +3,8 @@ from qfluentwidgets import (
     BodyLabel,
     FluentIcon,
     FluentThemeColor,
-    MessageBox,
     PlainTextEdit,
     PushButton,
-    SubtitleLabel,
     ToolButton,
 )
 
@@ -14,6 +12,7 @@ from one_dragon.base.config.config_item import ConfigItem
 from one_dragon.utils.i18_utils import gt
 from one_dragon_qt.widgets.column import Column, PageColumn
 from one_dragon_qt.widgets.combo_box import ComboBox
+from one_dragon_qt.widgets.dwm_dialog import MessageBox
 from one_dragon_qt.widgets.row import Row
 from one_dragon_qt.widgets.setting_card.combo_box_setting_card import (
     ComboBoxSettingCard,
@@ -153,7 +152,6 @@ class LostVoidChallengeConfigInterface(VerticalScrollInterface):
         cards.add_widget(self.buy_only_priority_2_opt)
 
         widget.add_widget(cards)
-        widget.add_stretch(1)
         return widget
 
     def _init_right_part(self) -> QWidget:
@@ -161,7 +159,8 @@ class LostVoidChallengeConfigInterface(VerticalScrollInterface):
 
         artifact_priority_widget = Column()
         widget.add_widget(artifact_priority_widget)
-        artifact_priority_title = SubtitleLabel(text=gt('藏品第一优先级'))
+        artifact_priority_title = BodyLabel(text=gt('藏品第一优先级'))
+        artifact_priority_title.pixelFontSize = 16
         artifact_priority_widget.v_layout.addWidget(artifact_priority_title)
         self.artifact_priority_input = PlainTextEdit()
         self.artifact_priority_input.textChanged.connect(self._on_artifact_priority_changed)
@@ -169,7 +168,8 @@ class LostVoidChallengeConfigInterface(VerticalScrollInterface):
 
         artifact_priority_widget_2 = Column()
         widget.add_widget(artifact_priority_widget_2)
-        artifact_priority_title_2 = SubtitleLabel(text=gt('藏品第二优先级 (无刷新时考虑)'))
+        artifact_priority_title_2 = BodyLabel(text=gt('藏品第二优先级 (无刷新时考虑)'))
+        artifact_priority_title_2.pixelFontSize = 16
         artifact_priority_widget.v_layout.addWidget(artifact_priority_title_2)
         self.artifact_priority_input_2 = PlainTextEdit()
         self.artifact_priority_input_2.textChanged.connect(self._on_artifact_priority_2_changed)
@@ -177,7 +177,8 @@ class LostVoidChallengeConfigInterface(VerticalScrollInterface):
 
         region_priority_widget = Column()
         widget.add_widget(region_priority_widget)
-        region_priority_title = SubtitleLabel(text=gt('区域类型优先级'))
+        region_priority_title = BodyLabel(text=gt('区域类型优先级'))
+        region_priority_title.pixelFontSize = 16
         region_priority_widget.v_layout.addWidget(region_priority_title)
         self.region_type_priority_input = PlainTextEdit()
         self.region_type_priority_input.textChanged.connect(self._on_region_type_priority_changed)

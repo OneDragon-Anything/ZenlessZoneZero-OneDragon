@@ -18,10 +18,7 @@ from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QVBoxLayout, QWidget
 from qfluentwidgets import (
     CaptionLabel,
     FluentIcon,
-    InfoBar,
-    InfoBarPosition,
     LineEdit,
-    MessageBox,
     PrimaryPushButton,
     PushButton,
 )
@@ -36,6 +33,8 @@ from one_dragon.base.operation.one_dragon_context import OneDragonContext
 from one_dragon.utils.i18_utils import gt
 from one_dragon_qt.services.plugin_cover_service import PluginCoverService
 from one_dragon_qt.view.plugin.plugin_operation_mixin import PluginOperationMixin
+from one_dragon_qt.widgets.dwm_dialog import MessageBox
+from one_dragon_qt.widgets.info_bar import InfoBar, InfoBarPosition
 from one_dragon_qt.widgets.plugin_card import (
     BADGE_FAILED,
     BADGE_INSTALLED,

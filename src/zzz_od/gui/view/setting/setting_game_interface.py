@@ -93,7 +93,6 @@ class SettingGameInterface(VerticalScrollInterface):
 
         content_widget.add_widget(self._get_basic_group(content_widget))
         content_widget.add_widget(self._get_key_settings_group(content_widget))
-        content_widget.add_stretch(1)
 
         return content_widget
 

@@ -16,8 +16,6 @@ from PySide6.QtWidgets import (
 )
 from qfluentwidgets import (
     FluentIcon,
-    InfoBar,
-    InfoBarPosition,
     PillPushButton,
     setCustomStyleSheet,
 )
@@ -31,6 +29,7 @@ from one_dragon_qt.utils.layout_utils import apply_shadow
 from one_dragon_qt.widgets.banner import Banner
 from one_dragon_qt.widgets.base_interface import BaseInterface
 from one_dragon_qt.widgets.icon_button import IconButton
+from one_dragon_qt.widgets.info_bar import InfoBar, InfoBarPosition
 from one_dragon_qt.widgets.notice_card import NoticeCard
 from zzz_od.context.zzz_context import ZContext
 from zzz_od.gui.dialog.pre_flight_check_dialog import (
@@ -404,7 +403,7 @@ class HomeInterface(BaseInterface):
         # 启动游戏按钮布局
         self.start_button = PillPushButton(FluentIcon.PLAY_SOLID, '启动一条龙')
         self.start_button.setObjectName("start_button")
-        self.start_button.setFont(QFont("Microsoft YaHei", 16, QFont.Weight.Bold))
+        self.start_button.setFont(QFont("Microsoft YaHei", 16))
         self.start_button.setFixedHeight(48)
         self.start_button.setMinimumWidth(180)
         self.start_button.clicked.connect(self._on_start_game)

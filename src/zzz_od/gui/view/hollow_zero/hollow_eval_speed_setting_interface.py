@@ -84,7 +84,6 @@ class HollowEvalSpeedSettingInterface(VerticalScrollInterface, GroupIdMixin):
         card_column.add_widget(self.run_record_opt)
 
         widget.add_widget(card_column)
-        widget.add_stretch(1)
         return widget
 
     def on_interface_shown(self) -> None:

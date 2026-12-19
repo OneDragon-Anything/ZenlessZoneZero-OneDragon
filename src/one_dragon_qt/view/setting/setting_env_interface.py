@@ -4,8 +4,6 @@ from PySide6.QtWidgets import QWidget
 from qfluentwidgets import (
     FluentIcon,
     HyperlinkButton,
-    InfoBar,
-    InfoBarPosition,
     PushButton,
 )
 
@@ -13,6 +11,7 @@ from one_dragon.base.operation.one_dragon_context import OneDragonContext
 from one_dragon.envs.env_config import ProxyTypeEnum, ScreenshotMethodEnum
 from one_dragon.utils.i18_utils import gt
 from one_dragon_qt.widgets.column import PageColumn
+from one_dragon_qt.widgets.info_bar import InfoBar, InfoBarPosition
 from one_dragon_qt.widgets.setting_card.combo_box_setting_card import (
     ComboBoxSettingCard,
 )

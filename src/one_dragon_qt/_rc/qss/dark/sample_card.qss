@@ -1,7 +1,6 @@
 #titleLabel {
     color: white;
     font: 14px 'Segoe UI', 'Microsoft YaHei', 'PingFang SC';
-    font-weight: bold;
 }
 
 #contentLabel {
@@ -11,5 +10,5 @@
 
 #viewTitleLabel {
     color: white;
-    font: 20px "Segoe UI SemiBold", "Microsoft YaHei", 'PingFang SC';
+    font: 20px "Segoe UI", "Microsoft YaHei", 'PingFang SC';
 }

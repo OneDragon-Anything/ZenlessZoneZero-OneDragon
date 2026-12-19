@@ -4,9 +4,7 @@ from qfluentwidgets import (
     CaptionLabel,
     FluentIcon,
     LineEdit,
-    MessageBoxBase,
     PrimaryPushButton,
-    SubtitleLabel,
     ToolButton,
 )
 
@@ -17,9 +15,11 @@ from one_dragon_qt.utils.config_utils import get_prop_adapter
 from one_dragon_qt.widgets.column import PageColumn
 from one_dragon_qt.widgets.combo_box import ComboBox
 from one_dragon_qt.widgets.draggable_list import DraggableList, DraggableListItem
+from one_dragon_qt.widgets.dwm_dialog import MessageBoxBase
 from one_dragon_qt.widgets.horizontal_setting_card_group import (
     HorizontalSettingCardGroup,
 )
+from one_dragon_qt.widgets.label import SubtitleLabel
 from one_dragon_qt.widgets.setting_card.combo_box_setting_card import (
     ComboBoxSettingCard,
 )
@@ -255,7 +255,7 @@ class NotoriousHuntSettingInterface(VerticalScrollInterface, GroupIdMixin):
 
         self.plus_btn = PrimaryPushButton(text=gt('新增'))
         self.plus_btn.clicked.connect(self._on_add_clicked)
-        self.content_widget.add_widget(self.plus_btn, stretch=1)
+        self.content_widget.add_widget(self.plus_btn)
 
         return self.content_widget
 

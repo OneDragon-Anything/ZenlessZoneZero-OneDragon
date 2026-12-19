@@ -8,10 +8,8 @@ from qfluentwidgets import (
     Dialog,
     FluentIcon,
     LineEdit,
-    MessageBoxBase,
     PipsPager,
     PushButton,
-    SubtitleLabel,
     TableWidget,
     ToolButton,
 )
@@ -41,7 +39,9 @@ from one_dragon_qt.widgets.download_card.launcher_download_card import (
 from one_dragon_qt.widgets.download_card.onnx_model_download_card import (
     OnnxModelDownloadCard,
 )
+from one_dragon_qt.widgets.dwm_dialog import MessageBoxBase
 from one_dragon_qt.widgets.install_card.code_install_card import CodeInstallCard
+from one_dragon_qt.widgets.label import SubtitleLabel
 from one_dragon_qt.widgets.resource_download_dialog import (
     build_resource_source_options,
 )

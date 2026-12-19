@@ -7,7 +7,7 @@ import numpy as np
 from cv2.typing import MatLike
 from PySide6.QtCore import QThread, Signal
 from PySide6.QtWidgets import QWidget
-from qfluentwidgets import FluentIcon, InfoBar, InfoBarPosition, PushButton, SettingCard
+from qfluentwidgets import FluentIcon, PushButton, SettingCard
 
 from one_dragon.base.config.config_item import ConfigItem
 from one_dragon.base.controller.pc_clipboard import PcClipboard
@@ -22,6 +22,7 @@ from one_dragon.base.push.push_email_services import PushEmailServices
 from one_dragon.utils.i18_utils import gt
 from one_dragon_qt.utils.config_utils import get_prop_adapter
 from one_dragon_qt.widgets.column import PageColumn
+from one_dragon_qt.widgets.info_bar import InfoBar, InfoBarPosition
 from one_dragon_qt.widgets.setting_card.code_editor_setting_card import (
     CodeEditorSettingCard,
 )
@@ -161,7 +162,6 @@ class SettingPushInterface(VerticalScrollInterface):
         content_widget.add_widget(channel_group)
 
         channel_group.setExpand(True)
-        content_widget.add_stretch(1)
 
         return content_widget
 

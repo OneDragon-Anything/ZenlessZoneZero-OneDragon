@@ -83,7 +83,6 @@ class ScrollCreditsWidget(QWidget):
             QLabel {{
                 color: {text_color};
                 font-size: 32px;
-                font-weight: bold;
                 margin-bottom: 30px;
                 font-family: Arial, sans-serif;
             }}
@@ -97,7 +96,6 @@ class ScrollCreditsWidget(QWidget):
             QLabel {{
                 color: {text_color};
                 font-size: 24px;
-                font-weight: bold;
                 margin-bottom: 20px;
                 font-family: Arial, sans-serif;
             }}
@@ -119,7 +117,6 @@ class ScrollCreditsWidget(QWidget):
             QLabel {{
                 color: {text_color};
                 font-size: 20px;
-                font-weight: bold;
                 margin-top: 80px;
                 margin-bottom: 40px;
                 font-family: Arial, sans-serif;
@@ -309,7 +306,6 @@ class ScrollCreditsWidget(QWidget):
                 QLabel {{
                     color: {text_color};  /* 根据主题设置文字颜色 */
                     font-size: 20px;
-                    font-weight: bold;
                     padding: 10px;
                     font-family: Arial, sans-serif;
                     border-bottom: 1px solid {border_color};
@@ -334,7 +330,6 @@ class ScrollCreditsWidget(QWidget):
             QLabel {{
                 color: {main_text_color};  /* 根据主题设置文字颜色 */
                 font-size: 18px;
-                font-weight: bold;
                 padding: 5px;
                 font-family: Arial, sans-serif;
             }}
