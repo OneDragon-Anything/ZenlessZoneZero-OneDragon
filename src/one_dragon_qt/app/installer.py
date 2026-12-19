@@ -35,6 +35,7 @@ class InstallerWindowBase(AppWindowBase):
         self.navigationInterface.setContentsMargins(0, 28, 0, 0)
 
         # 配置样式
+        OdQtStyleSheet.AREA_WIDGET.apply(self.areaWidget)
         OdQtStyleSheet.NAVIGATION_INTERFACE.apply(self.navigationInterface)
         OdQtStyleSheet.STACKED_WIDGET.apply(self.stackedWidget)
         OdQtStyleSheet.TITLE_BAR.apply(self.titleBar)
