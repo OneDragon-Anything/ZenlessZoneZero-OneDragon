@@ -211,7 +211,7 @@ class PluginManageInterface(PluginOperationMixin, VerticalScrollInterface):
             ))
 
         for package_dir, reason in failed_loads:
-            failed_key = f'failed:{package_dir.name}'
+            failed_key = f'failed:{package_dir}'
             items.append((
                 package_dir.name,
                 failed_key,
@@ -285,13 +285,13 @@ class PluginManageInterface(PluginOperationMixin, VerticalScrollInterface):
         card = self.make_card(
             title=package_dir.name,
             meta_text=gt('加载失败，点击查看原因'),
-            seed=f'failed:{package_dir.name}',
+            seed=f'failed:{package_dir}',
             badge_text=gt('加载失败'),
             badge_kind=BADGE_FAILED,
             on_click=partial(self.open_failed_detail, package_dir, reason),
             parent=self.card_grid,
         )
-        self.remember_card(card, f'failed:{package_dir.name}', '')
+        self.remember_card(card, f'failed:{package_dir}', '')
         self.card_grid.add_card(card)
         return card
 
