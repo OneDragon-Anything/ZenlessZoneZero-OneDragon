@@ -112,6 +112,10 @@ class ExpandSettingCardGroup(ExpandSettingCard):
         card.paintEvent = paint_event_override_any
         card.setParent(self.view)
         self.viewLayout.addWidget(card)
+        # 懒加载首次展开时新建卡片处于隐藏态，首帧按隐藏卡量高得到 0，
+        # 下一帧才补上导致展开区域跳变；只补 show 不覆盖调用方显式隐藏的卡片
+        if not card.testAttribute(Qt.WidgetAttribute.WA_WState_ExplicitShowHide):
+            card.show()
         self._card_sep_pairs.append((card, sep))
         card.installEventFilter(self)
 
