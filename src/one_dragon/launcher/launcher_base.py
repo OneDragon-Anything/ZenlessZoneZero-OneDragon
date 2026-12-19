@@ -1,4 +1,7 @@
 import argparse
+import sys
+
+from one_dragon.launcher import console_utils
 
 
 class LauncherBase:
@@ -32,8 +35,24 @@ class LauncherBase:
 
     def run(self) -> None:
         """运行启动器"""
+        self._ensure_console_for_argv()
         self.setup_parser()
         self.main(self.args)
+
+    def _ensure_console_for_argv(self) -> None:
+        """无控制台但带参数启动时按需取一个控制台。
+
+        在 ``consoleAllocationPolicy=detached`` 下，通过快捷方式、计划任务或普通终端
+        UAC 提权带参数启动（如 ``--onedragon`` / ``--console``）时 OS 不会自动分配控制台，
+        这里按需附着或新建；若标准输出已被管道/文件重定向则绝不改绑，避免外部读版本号读空。
+        """
+        if len(sys.argv) <= 1:
+            return
+        if console_utils.get_console_hwnd():
+            return
+        if console_utils.stdout_is_redirected():
+            return
+        console_utils.attach_console()
 
     def main(self, args) -> None:
         """执行主要逻辑，子类实现"""
