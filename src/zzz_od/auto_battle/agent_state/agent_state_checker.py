@@ -152,13 +152,13 @@ def check_length_by_foreground_gray(
         pos: Optional[int] = None
 ) -> int:
     """
-    在指定区域内，按背景的灰度色来反推横条的长度
+    按前景灰度计算横条长度，忽略分隔色所在的列
     :param ctx: 上下文
     :param screen: 游戏画面
     :param state_def: 角色状态定义
     :param total: 总角色数量
     :param pos: 角色位置 从1开始
-    :return: 0~100
+    :return: 0 到 max_length，过滤后没有有效列时返回 -1 跳过本帧
     """
     template = get_template(ctx, state_def, total, pos)
     if template is None:
@@ -168,7 +168,9 @@ def check_length_by_foreground_gray(
     gray = cv2.cvtColor(part, cv2.COLOR_RGB2GRAY).mean(axis=0)
     if state_def.split_color_range is not None:
         split_mask = (gray >= state_def.split_color_range[0]) & (gray <= state_def.split_color_range[1])
-        gray = gray[np.where(split_mask == False)]
+        gray = gray[~split_mask]
+        if gray.size == 0:
+            return -1
 
     mask = (gray >= state_def.lower_color) & (gray <= state_def.upper_color)
     mask_idx = np.where(mask)
