@@ -327,6 +327,8 @@ class PluginManageInterface(PluginOperationMixin, VerticalScrollInterface):
             card = self._cards_by_key.get(key)
             if card is None:
                 card = factory()
+                # 写任务期间翻页/搜索新建的卡片默认启用，需继承当前忙碌状态
+                card.set_enabled_state(not self._import_busy)
             page_cards.append(card)
         self._card_grid.apply_visible(page_cards)
 

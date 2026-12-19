@@ -337,6 +337,8 @@ class PluginStoreInterface(PluginOperationMixin, VerticalScrollInterface):
         self.remember_card(card, entry.plugin_id, entry.cover_url)
         if entry.stale:
             card.set_warning(gt('仓库失联'))
+        # 写任务期间翻页/搜索或刷新新建的卡片需继承当前忙碌状态
+        card.set_enabled_state(not self._import_busy)
         parent.add_card(card)
         return card
 
