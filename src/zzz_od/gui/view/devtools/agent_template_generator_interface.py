@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import ctypes
+import os
 import re
 import shutil
 from dataclasses import dataclass
@@ -27,12 +28,10 @@ from qfluentwidgets import (
     FluentIcon,
     InfoBarIcon,
     LineEdit,
-    MessageBox,
     PrimaryPushButton,
     PushButton,
     SegmentedWidget,
     SimpleCardWidget,
-    SubtitleLabel,
     SwitchButton,
     ToolTipFilter,
     TransparentToolButton,
@@ -51,6 +50,8 @@ from one_dragon.base.screen.template_info import (
 from one_dragon.utils import cv2_utils, os_utils
 from one_dragon.utils.i18_utils import gt
 from one_dragon.utils.log_utils import log
+from one_dragon_qt.widgets.dwm_dialog import MessageBox
+from one_dragon_qt.widgets.label import SubtitleLabel
 from one_dragon_qt.widgets.vertical_scroll_interface import VerticalScrollInterface
 from zzz_od.config.agent_template_generator_config import AgentTemplateGeneratorConfig
 from zzz_od.context.zzz_context import ZContext
@@ -159,6 +160,9 @@ class AgentTemplateGeneratorInterface(VerticalScrollInterface):
         self._page_visible: bool = False
         self._template_ref_cache: dict[str, TemplateInfo] = {}
         self._added_existing_ids: set[str] = set()  # 用户手动加入列表的已提交代理人
+        self._list_data_signature: tuple | None = None
+        self._local_ids_cache: tuple[tuple[tuple[str, int | None], ...], tuple[str, ...]] | None = None
+        self._committed_ids_cache: tuple[str, set[str] | None] | None = None
 
         self.hotkeys: dict[str, str] = {
             action.key: normalize_hotkey(self.config.get_hotkey(action.key, action.default_value))
@@ -355,23 +359,43 @@ class AgentTemplateGeneratorInterface(VerticalScrollInterface):
 
     def _local_agent_ids(self) -> list[str]:
         """从六类模板目录中发现角色，允许某个变体只有其中一类模板。"""
-        agent_ids: set[str] = set()
+        dir_states: list[tuple[str, int | None]] = []
+        template_dirs: list[tuple[Path, TemplateStep]] = []
         for step in TEMPLATE_STEPS:
             template_dir = Path(os_utils.get_path_under_work_dir('assets', 'template', step.sub_dir))
+            try:
+                mtime_ns: int | None = template_dir.stat().st_mtime_ns
+            except OSError:
+                mtime_ns = None
+            dir_states.append((str(template_dir), mtime_ns))
+            template_dirs.append((template_dir, step))
+        state = tuple(dir_states)
+        if self._local_ids_cache is not None and self._local_ids_cache[0] == state:
+            return list(self._local_ids_cache[1])
+
+        agent_ids: set[str] = set()
+        for template_dir, step in template_dirs:
             if not template_dir.is_dir():
                 continue
-            for path in template_dir.iterdir():
-                if not path.is_dir() or path.name == step.template_ref:
-                    continue
-                agent_id = self._agent_id_from_template_name(step.template_id, path.name)
-                if agent_id is not None:
-                    agent_ids.add(agent_id)
-        return sorted(agent_ids)
+            with os.scandir(template_dir) as entries:
+                for entry in entries:
+                    if not entry.is_dir() or entry.name == step.template_ref:
+                        continue
+                    agent_id = self._agent_id_from_template_name(step.template_id, entry.name)
+                    if agent_id is not None:
+                        agent_ids.add(agent_id)
+        result = tuple(sorted(agent_ids))
+        self._local_ids_cache = (state, result)
+        return list(result)
 
     def _committed_agent_ids(self) -> set[str] | None:
         """当前提交中已有的代理人，读取失败时返回 None。"""
         try:
             repo = pygit2.Repository(os_utils.get_work_dir())
+            head_id = str(repo.head.peel(pygit2.Commit).id)
+            if self._committed_ids_cache is not None and self._committed_ids_cache[0] == head_id:
+                cached_ids = self._committed_ids_cache[1]
+                return None if cached_ids is None else set(cached_ids)
             commit_tree = repo.head.peel(pygit2.Commit).tree
             agent_ids: set[str] = set()
             for step in TEMPLATE_STEPS:
@@ -385,6 +409,7 @@ class AgentTemplateGeneratorInterface(VerticalScrollInterface):
                     agent_id = self._agent_id_from_template_name(step.template_id, entry.name)
                     if agent_id is not None:
                         agent_ids.add(agent_id)
+            self._committed_ids_cache = (head_id, agent_ids)
             return agent_ids
         except Exception:
             log.error('读取已提交的代理人模板失败', exc_info=True)
@@ -414,7 +439,7 @@ class AgentTemplateGeneratorInterface(VerticalScrollInterface):
             self._show_git_error()
         local_ids = set(self._local_agent_ids())
         quick_idx = next(i for i, step in enumerate(TEMPLATE_STEPS) if step.key == 'quick')
-        rows: list[tuple[float, str, list[Path], bool]] = []
+        rows: list[tuple[int, str, tuple[tuple[str, int, int], ...], bool, int]] = []
         shown_ids: set[str] = set()
         for agent_id in sorted(local_ids):
             if committed is None:
@@ -422,8 +447,22 @@ class AgentTemplateGeneratorInterface(VerticalScrollInterface):
             is_committed = agent_id in committed
             if is_committed and agent_id not in self._added_existing_ids:
                 continue
-            paths = [p for p in self._saved_raw_paths(agent_id) if p.exists()]
-            rows.append((max((p.stat().st_mtime for p in paths), default=0), agent_id, paths, is_committed))
+            file_signatures: list[tuple[str, int, int]] = []
+            latest_mtime_ns = 0
+            for path in self._saved_raw_paths(agent_id):
+                try:
+                    stat = path.stat()
+                except OSError:
+                    continue
+                file_signatures.append((str(path), stat.st_mtime_ns, stat.st_size))
+                latest_mtime_ns = max(latest_mtime_ns, stat.st_mtime_ns)
+            rows.append((
+                latest_mtime_ns,
+                agent_id,
+                tuple(file_signatures),
+                is_committed,
+                len(file_signatures),
+            ))
             shown_ids.add(agent_id)
         rows.sort(key=lambda row: (-row[0], row[1]))
 
@@ -434,23 +473,32 @@ class AgentTemplateGeneratorInterface(VerticalScrollInterface):
                 agent_name = name_map.get(agent_id)
                 label = f'{gt(agent_name)} ({agent_id})' if agent_name else agent_id
                 existing_options.append(ConfigItem(label=label, value=agent_id))
-        self.agent_list.set_existing_options(existing_options)
+
+        data_signature = (
+            None if committed is None else tuple(sorted(committed)),
+            tuple(sorted(self._added_existing_ids)),
+            tuple((row[1], row[2], row[3], row[4]) for row in rows),
+            tuple((item.label, item.value) for item in existing_options),
+        )
 
         self.editing = False
         self._set_float_visible(False)
         self.hotkey_listener.stop()
         self.editor_top.hide()
         self.editor_card.hide()
-        self.agent_list.set_items([
-            AgentTemplateItem(
-                agent_id=agent_id,
-                avatar=self._read_rgb(self._saved_raw_paths(agent_id)[quick_idx]),
-                done_cnt=len(paths),
-                total_cnt=len(TEMPLATE_STEPS),
-                is_committed=is_committed,
-            )
-            for _, agent_id, paths, is_committed in rows
-        ])
+        if data_signature != self._list_data_signature:
+            self._list_data_signature = data_signature
+            self.agent_list.set_existing_options(existing_options)
+            self.agent_list.set_items([
+                AgentTemplateItem(
+                    agent_id=agent_id,
+                    avatar=self._read_rgb(self._saved_raw_paths(agent_id)[quick_idx]),
+                    done_cnt=done_cnt,
+                    total_cnt=len(TEMPLATE_STEPS),
+                    is_committed=is_committed,
+                )
+                for _, agent_id, _, is_committed, done_cnt in rows
+            ])
         self.agent_list.show()
 
     def _on_add_existing_agent(self, agent_id: str) -> None:

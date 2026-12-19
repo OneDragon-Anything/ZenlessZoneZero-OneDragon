@@ -4,13 +4,14 @@ from collections.abc import Callable
 
 from PySide6.QtCore import QThread, Signal
 from PySide6.QtWidgets import QApplication, QWidget
-from qfluentwidgets import FluentIcon, InfoBar, PushButton
+from qfluentwidgets import FluentIcon, PushButton
 
 from one_dragon.base.push.channel.qq_bot import (
     bind_group_openid,
     bind_user_openid,
 )
 from one_dragon.utils.log_utils import log
+from one_dragon_qt.widgets.info_bar import InfoBar
 from one_dragon_qt.widgets.setting_card.multi_push_setting_card import (
     MultiPushSettingCard,
 )

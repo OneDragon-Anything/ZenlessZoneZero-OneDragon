@@ -21,11 +21,20 @@ class HallowZeroDataService:
         self.resonium_list: List[Resonium] = []
         self.resonium_cate_list: List[str] = []
         self.cate_2_resonium: dict[str, List[Resonium]] = {}
+        self._loaded: bool = False
 
-    def reload(self):
+    def reload(self) -> None:
         self._load_normal_events()
-        self._load_entry_list()
-        self._load_resonium()
+        entry_ok = self._load_entry_list()
+        resonium_ok = self._load_resonium()
+        # 配置页用这两份数据校验输入并写回配置；任何一份缺失/失败都保持未加载，下次重新尝试
+        self._loaded = entry_ok and resonium_ok
+
+    def ensure_loaded(self) -> bool:
+        """确保数据已加载，返回数据是否完整可用。"""
+        if not self._loaded:
+            self.reload()
+        return self._loaded
 
     def _load_normal_events(self):
         dir_path = os_utils.get_path_under_work_dir('assets', 'game_data', 'hollow_zero', 'normal_event')
@@ -54,13 +63,14 @@ class HallowZeroDataService:
             if event.event_name == event_name:
                 return event
 
-    def _load_entry_list(self):
+    def _load_entry_list(self) -> bool:
         self.entry_list = []
         self.name_2_entry = {}
 
         file_path = os_utils.get_path_under_work_dir('assets', 'game_data', 'hollow_zero', 'entry_list.yml')
         if not os.path.exists(file_path):
-            return
+            log.error(f'文件不存在 {file_path}')
+            return False
 
         try:
             with open(file_path, 'r', encoding='utf-8') as file:
@@ -71,18 +81,24 @@ class HallowZeroDataService:
                     self.name_2_entry[entry.entry_name] = entry
         except Exception:
             log.error(f'文件读取失败 {file_path}', exc_info=True)
+            return False
+        if not self.entry_list or '未知' not in self.name_2_entry:
+            log.error(f'文件内容不完整 {file_path}')
+            return False
+        return True
 
     def get_entry_by_name(self, entry_name: str) -> Optional[HollowZeroEntry]:
         return self.name_2_entry.get(entry_name, None)
 
-    def _load_resonium(self) -> None:
+    def _load_resonium(self) -> bool:
         self.resonium_list = []
         self.resonium_cate_list = []
         self.cate_2_resonium = {}
 
         file_path = os_utils.get_path_under_work_dir('assets', 'game_data', 'hollow_zero', 'resonium.yml')
         if not os.path.exists(file_path):
-            return
+            log.error(f'文件不存在 {file_path}')
+            return False
 
         try:
             with open(file_path, 'r', encoding='utf-8') as file:
@@ -97,6 +113,11 @@ class HallowZeroDataService:
                         self.cate_2_resonium[item.category].append(item)
         except Exception:
             log.error(f'文件读取失败 {file_path}', exc_info=True)
+            return False
+        if not self.resonium_list or not self.resonium_cate_list:
+            log.error(f'文件内容不完整 {file_path}')
+            return False
+        return True
 
     def match_resonium_by_ocr(self, cate_ocr: str, name_ocr: str) -> Optional[Resonium]:
         log.info('当前识别 %s %s', cate_ocr, name_ocr)

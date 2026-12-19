@@ -22,9 +22,19 @@ class ComboBox(qtComboBox, AdapterInitMixin):
         更新选项
         且尽量复用原来的选项
         """
+        old_data = self.currentData() if target_value is None else target_value
+        if self.count() == len(items) and all(
+            self.itemText(i) == items[i].ui_text and self.itemData(i) == items[i].value
+            for i in range(len(items))
+        ):
+            if self.currentData() != old_data:
+                self.blockSignals(True)
+                self.setCurrentIndex(self.findData(old_data))
+                self.blockSignals(False)
+            return
+
         self.blockSignals(True)
 
-        old_data = self.currentData() if target_value is None else target_value
         old_len, new_len = len(self.items), len(items)
         new_idx = -1
 

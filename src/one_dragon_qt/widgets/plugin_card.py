@@ -29,7 +29,6 @@ from qfluentwidgets import (
     FlowLayout,
     FluentIcon,
     ImageLabel,
-    StrongBodyLabel,
     Theme,
     TransparentToolButton,
     isDarkTheme,
@@ -37,6 +36,7 @@ from qfluentwidgets import (
 )
 
 from one_dragon.utils.i18_utils import gt
+from one_dragon_qt.widgets.label import StrongBodyLabel
 
 CARD_WIDTH = 300
 CARD_HEIGHT = 188
@@ -227,7 +227,7 @@ class PluginCard(QWidget):
         self.title_label.setText(title)
         self.title_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         title_font = self.title_label.font()
-        title_font.setPointSize(12)
+        title_font.setPointSize(14)
         title_font.setBold(True)
         self.title_label.setFont(title_font)
         setCustomStyleSheet(

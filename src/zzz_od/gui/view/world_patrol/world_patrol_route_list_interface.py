@@ -8,6 +8,7 @@ from one_dragon.utils.log_utils import log
 from one_dragon_qt.widgets.combo_box import ComboBox
 from one_dragon_qt.widgets.editable_combo_box import EditableComboBox
 from one_dragon_qt.widgets.setting_card.multi_push_setting_card import MultiPushSettingCard
+from one_dragon_qt.widgets.setting_card.setting_card_column import SettingCardColumn
 from one_dragon_qt.widgets.vertical_scroll_interface import VerticalScrollInterface
 from zzz_od.application.world_patrol.world_patrol_route_list import (
     WorldPatrolRouteList, RouteListType
@@ -53,10 +54,8 @@ class WorldPatrolRouteListInterface(VerticalScrollInterface):
 
     def _init_control_panel(self) -> QWidget:
         """初始化控制面板"""
-        control_widget = QWidget()
-        control_layout = QVBoxLayout(control_widget)
-        control_layout.setContentsMargins(0, 0, 0, 0)
-        control_layout.setSpacing(12)
+        control_widget = SettingCardColumn()
+        control_layout = control_widget.v_layout
 
         # 路线列表管理
         self.route_list_combo = EditableComboBox()

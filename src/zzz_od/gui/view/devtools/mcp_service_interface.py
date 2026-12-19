@@ -16,7 +16,7 @@ from datetime import datetime
 from pathlib import Path
 
 import psutil
-from PySide6.QtCore import QThread, QTimer, Signal
+from PySide6.QtCore import QCoreApplication, QThread, QTimer, Signal
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import QApplication, QWidget
 from qfluentwidgets import (
@@ -24,15 +24,15 @@ from qfluentwidgets import (
     PlainTextEdit,
     PrimaryPushButton,
     PushButton,
-    SettingCardGroup,
 )
 
 from one_dragon.utils import os_utils
-from one_dragon_qt.widgets.column import Column
+from one_dragon_qt.widgets.column import PageColumn
 from one_dragon_qt.widgets.setting_card.multi_push_setting_card import (
     MultiPushSettingCard,
 )
 from one_dragon_qt.widgets.setting_card.push_setting_card import PushSettingCard
+from one_dragon_qt.widgets.setting_card.setting_card_group import SettingCardGroup
 from one_dragon_qt.widgets.setting_card.text_setting_card import TextSettingCard
 from one_dragon_qt.widgets.vertical_scroll_interface import VerticalScrollInterface
 from zzz_od.context.zzz_context import ZContext
@@ -44,7 +44,8 @@ LOG_TAIL_MAX_LINES = 30
 STATUS_POLL_INTERVAL_MS = 5000
 LOG_POLL_INTERVAL_MS = 5000
 MESSAGE_MAX_BLOCKS = 300
-RUNNER_WAIT_TIMEOUT_MS = 5000
+# 退出时等待后台操作收尾的上限：重启流程含 probe/stop/start 与状态查询，最慢十余秒
+QUIT_WAIT_TIMEOUT_MS = 15000
 NOISY_ACCESS_LOG_PARTS = (
     '"GET /health HTTP/1.1" 200 OK',
     '"GET /game/status HTTP/1.1" 200 OK',
@@ -214,7 +215,8 @@ def _stop_server() -> str:
 class McpServiceRunner(QThread):
     """把启动/停止/重启这类慢操作放到后台线程，避免阻塞 Qt UI。"""
 
-    finished = Signal(str, str)
+    # 不能叫 finished：会遮蔽 QThread.finished，线程真正退出信号和结果信号混在一起
+    result_ready = Signal(str, str)
 
     def __init__(self, action: str, port: int, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -237,7 +239,7 @@ class McpServiceRunner(QThread):
             msg = '状态已刷新'
         else:
             msg = f'未知操作: {self.action}'
-        self.finished.emit(msg, _query_run_status(self.port))
+        self.result_ready.emit(msg, _query_run_status(self.port))
 
 
 class McpServiceInterface(VerticalScrollInterface):
@@ -268,35 +270,55 @@ class McpServiceInterface(VerticalScrollInterface):
         self._log_timer = QTimer(self)
         self._log_timer.setInterval(LOG_POLL_INTERVAL_MS)
         self._log_timer.timeout.connect(self._poll_server_log)
+        app = QCoreApplication.instance()
+        if app is not None:
+            app.aboutToQuit.connect(self._stop_runner_on_quit)
 
     def get_content_widget(self) -> QWidget:
         """构造 MCP 服务页内容。"""
-        content = Column(spacing=8)
-        group = SettingCardGroup('MCP 服务')
+        content = PageColumn(self)
+        group = SettingCardGroup('MCP 服务', parent=content)
         content.add_widget(group)
 
-        self.port_card = TextSettingCard(icon=FluentIcon.GLOBE, title='端口', content='仅监听 127.0.0.1')
+        self.port_card = TextSettingCard(
+            icon=FluentIcon.GLOBE,
+            title='端口',
+            content='仅监听 127.0.0.1',
+            parent=group,
+        )
         self.port_card.setValue(str(DEFAULT_MCP_PORT), emit_signal=False)
         group.addSettingCard(self.port_card)
 
-        self.status_card = PushSettingCard(icon=FluentIcon.INFO, title='服务状态', content='尚未探测', text='刷新')
+        self.status_card = PushSettingCard(
+            icon=FluentIcon.INFO,
+            title='服务状态',
+            content='尚未探测',
+            text='刷新',
+            parent=group,
+        )
         self.status_card.clicked.connect(lambda: self._run_action('probe'))
         group.addSettingCard(self.status_card)
 
-        self.copy_card = PushSettingCard(icon=FluentIcon.COPY, title='MCP 地址', content=_server_url(DEFAULT_MCP_PORT), text='复制')
+        self.copy_card = PushSettingCard(
+            icon=FluentIcon.COPY,
+            title='MCP 地址',
+            content=_server_url(DEFAULT_MCP_PORT),
+            text='复制',
+            parent=group,
+        )
         self.copy_card.clicked.connect(self._copy_url)
         group.addSettingCard(self.copy_card)
 
-        action_group = SettingCardGroup('服务操作')
+        action_group = SettingCardGroup('服务操作', parent=content)
         content.add_widget(action_group)
 
-        self.start_btn = PrimaryPushButton(text='启动 F9', icon=FluentIcon.PLAY)
+        self.start_btn = PrimaryPushButton(text='启动 F9', icon=FluentIcon.PLAY, parent=action_group)
         self.start_btn.setShortcut(QKeySequence('F9'))
         self.start_btn.clicked.connect(lambda: self._run_action('start'))
-        self.stop_btn = PushButton(text='停止 F10', icon=FluentIcon.POWER_BUTTON)
+        self.stop_btn = PushButton(text='停止 F10', icon=FluentIcon.POWER_BUTTON, parent=action_group)
         self.stop_btn.setShortcut(QKeySequence('F10'))
         self.stop_btn.clicked.connect(lambda: self._run_action('stop'))
-        self.restart_btn = PushButton(text='重启 F11', icon=FluentIcon.SYNC)
+        self.restart_btn = PushButton(text='重启 F11', icon=FluentIcon.SYNC, parent=action_group)
         self.restart_btn.setShortcut(QKeySequence('F11'))
         self.restart_btn.clicked.connect(lambda: self._run_action('restart'))
         self.action_card = MultiPushSettingCard(
@@ -304,18 +326,25 @@ class McpServiceInterface(VerticalScrollInterface):
             title='服务控制',
             content='按当前端口管理本机 zzz_od.backend.entry.server 进程',
             btn_list=[self.start_btn, self.stop_btn, self.restart_btn],
+            parent=action_group,
         )
         action_group.addSettingCard(self.action_card)
 
-        status_group = SettingCardGroup('当前运行状态')
+        status_group = SettingCardGroup('当前运行状态', parent=content)
         content.add_widget(status_group)
-        self.run_status_card = PushSettingCard(icon=FluentIcon.SPEED_HIGH, title='当前运行状态', content='尚未读取', text='刷新')
+        self.run_status_card = PushSettingCard(
+            icon=FluentIcon.SPEED_HIGH,
+            title='当前运行状态',
+            content='尚未读取',
+            text='刷新',
+            parent=status_group,
+        )
         self.run_status_card.clicked.connect(lambda: self._run_action('status'))
         status_group.addSettingCard(self.run_status_card)
 
-        log_group = SettingCardGroup('运行消息')
+        log_group = SettingCardGroup('运行消息', parent=content)
         content.add_widget(log_group)
-        self.message_box = PlainTextEdit()
+        self.message_box = PlainTextEdit(log_group)
         self.message_box.setReadOnly(True)
         self.message_box.setMaximumBlockCount(MESSAGE_MAX_BLOCKS)
         self.message_box.setMinimumHeight(180)
@@ -332,18 +361,19 @@ class McpServiceInterface(VerticalScrollInterface):
         self._run_action('probe')
 
     def on_interface_hidden(self) -> None:
-        """页面隐藏时停止轮询，避免后台无意义刷新 UI。"""
+        """页面隐藏时只停止轮询；正在执行的后台操作继续完成，切页不等待线程退出。"""
         super().on_interface_hidden()
         self._status_timer.stop()
         self._log_timer.stop()
-        self._wait_runner_finished()
 
-    def _wait_runner_finished(self) -> None:
-        """等待正在执行的服务操作线程退出，避免页面销毁时线程仍在运行。"""
-        if self._runner is None or not self._runner.isRunning():
+    def _stop_runner_on_quit(self) -> None:
+        """应用退出时等待正在执行的服务操作结束，避免线程运行中被销毁导致进程中止。"""
+        self._status_timer.stop()
+        self._log_timer.stop()
+        runner = self._runner
+        if runner is None or not runner.isRunning():
             return
-        if not self._runner.wait(RUNNER_WAIT_TIMEOUT_MS):
-            self._append_message('MCP 服务操作仍在执行，将在后台继续完成')
+        runner.wait(QUIT_WAIT_TIMEOUT_MS)
 
     def _port(self) -> int:
         """读取端口输入框；非法输入时回退默认端口。"""
@@ -364,11 +394,15 @@ class McpServiceInterface(VerticalScrollInterface):
         self._set_buttons_enabled(False)
         self._append_message(f'开始执行: {self._action_name(action)}')
         self._runner = McpServiceRunner(action, port, self)
-        self._runner.finished.connect(self._on_action_finished)
+        self._runner.result_ready.connect(self._on_action_finished)
+        # 结果信号在线程 run() 结束前发出，此时线程尚未真正退出；
+        # 回收必须挂到 QThread 原生 finished 上，避免运行中的线程被 deleteLater
+        self._runner.finished.connect(self._runner.deleteLater)
         self._runner.start()
 
     def _on_action_finished(self, msg: str, run_status: str) -> None:
         """服务操作结束后刷新卡片状态并写入消息框。"""
+        self._runner = None
         self.status_card.setContent(msg)
         self.run_status_card.setContent(run_status)
         self._last_run_status = run_status

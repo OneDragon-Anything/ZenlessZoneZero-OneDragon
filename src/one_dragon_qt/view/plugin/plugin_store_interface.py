@@ -17,7 +17,6 @@ from qfluentwidgets import (
     FluentIcon,
     LineEdit,
     PushButton,
-    StrongBodyLabel,
 )
 
 from one_dragon.base.operation.application.plugin_info import PluginInfo
@@ -29,6 +28,7 @@ from one_dragon.base.operation.one_dragon_context import OneDragonContext
 from one_dragon.utils.i18_utils import gt
 from one_dragon_qt.services.plugin_cover_service import PluginCoverService
 from one_dragon_qt.view.plugin.plugin_operation_mixin import PluginOperationMixin
+from one_dragon_qt.widgets.label import StrongBodyLabel
 from one_dragon_qt.widgets.plugin_card import (
     BADGE_INSTALLED,
     BADGE_NONE,
@@ -51,6 +51,11 @@ class PluginStoreInterface(PluginOperationMixin, VerticalScrollInterface):
         parent: QWidget | None = None,
     ) -> None:
         self.init_plugin_operation(ctx, cover_service)
+        self._cards_ready: bool = False
+        self._cards_signature: tuple | None = None
+        self._store_entries: list[MarketPlugin] = []
+        self._filtered_entries: list[MarketPlugin] = []
+        self._installed_map: dict[str, PluginInfo] = {}
 
         VerticalScrollInterface.__init__(
             self,
@@ -109,6 +114,7 @@ class PluginStoreInterface(PluginOperationMixin, VerticalScrollInterface):
         layout.addWidget(self.status_label)
 
         self.featured_label = StrongBodyLabel(gt('本期推荐'), content)
+        self.featured_label.pixelFontSize = 16
         self.featured_label.setVisible(False)
         layout.addWidget(self.featured_label)
 
@@ -117,6 +123,7 @@ class PluginStoreInterface(PluginOperationMixin, VerticalScrollInterface):
         layout.addWidget(self.featured_grid)
 
         self.list_label = StrongBodyLabel(gt('全部插件'), content)
+        self.list_label.pixelFontSize = 16
         self.list_label.setVisible(False)
         layout.addWidget(self.list_label)
 
@@ -142,6 +149,7 @@ class PluginStoreInterface(PluginOperationMixin, VerticalScrollInterface):
         if snapshot is None or snapshot.fetched_at == 0:
             self.load_market()
         else:
+            # 订阅状态/忽略版本可能在别的页面或详情弹窗里改过，签名未变时 refresh_cards 直接返回
             self.refresh_cards()
 
     def closeEvent(self, event: QCloseEvent) -> None:
@@ -169,14 +177,51 @@ class PluginStoreInterface(PluginOperationMixin, VerticalScrollInterface):
         # 运营置顶的单独一行展示，这里保持置顶在前便于分组
         return sorted(entries, key=lambda entry: not entry.pinned)
 
+    def _card_signature(self) -> tuple:
+        """卡片展示内容依赖的数据签名，用于判断是否需要重建。"""
+        snapshot = self.market_snapshot
+        entries = self._listed_entries()
+        installed_map = self.installed_market_map()
+        rows: list[tuple] = []
+        for entry in entries:
+            plugin_info = installed_map.get(entry.plugin_id)
+            subscribed = plugin_info is not None and self.is_subscribed(plugin_info)
+            update_version = (
+                self.pending_update_version(plugin_info, entry)
+                if subscribed and plugin_info is not None else ''
+            )
+            rows.append((
+                entry.plugin_id,
+                entry.name,
+                entry.latest_version,
+                entry.author_name,
+                entry.cover_url,
+                entry.pinned,
+                entry.stale,
+                plugin_info.app_id if plugin_info is not None else '',
+                plugin_info.version if plugin_info is not None else '',
+                str(plugin_info.plugin_dir or '') if plugin_info is not None else '',
+                subscribed,
+                update_version,
+            ))
+        return (
+            snapshot.fetched_at if snapshot is not None else 0,
+            snapshot.from_cache if snapshot is not None else False,
+            tuple(rows),
+        )
+
     def refresh_cards(self) -> None:
         """重建商店卡片。置顶插件单独一行，其余按分页显示。"""
+        signature = self._card_signature()
+        if self._cards_signature == signature:
+            return
         self.card_grid.clear()
         self.featured_grid.clear()
         self.reset_card_registry()
 
         entries = self._listed_entries()
         installed_map = self.installed_market_map()
+        self._installed_map = installed_map
 
         featured_cards = [
             self._make_card(entry, self.featured_grid, installed_map)
@@ -187,12 +232,10 @@ class PluginStoreInterface(PluginOperationMixin, VerticalScrollInterface):
         self.featured_label.setVisible(has_featured)
         self.featured_grid.setVisible(has_featured)
 
-        cards = [
-            self._make_card(entry, self.card_grid, installed_map)
-            for entry in entries if not entry.pinned
-        ]
+        self._store_entries = [entry for entry in entries if not entry.pinned]
+        has_regular = bool(self._store_entries)
         # 只有推荐区和普通列表同时存在时才需要分区标注
-        self.list_label.setVisible(has_featured and bool(cards))
+        self.list_label.setVisible(has_featured and has_regular)
 
         if entries:
             snapshot = self.market_snapshot
@@ -200,10 +243,54 @@ class PluginStoreInterface(PluginOperationMixin, VerticalScrollInterface):
             if snapshot is not None and snapshot.from_cache:
                 text += gt('（来自缓存）')
             self._set_status(text)
-        self.set_cards(cards)
+        self.set_card_filter(self._keyword)
         # 推荐区显示或隐藏后必须让父布局重排，否则会保留 0 高度不显示卡片
         self._content_layout.invalidate()
         QTimer.singleShot(0, self._reflow_after_featured)
+        self._cards_ready = True
+        self._cards_signature = signature
+
+    def set_card_filter(self, keyword: str) -> None:
+        """按关键字过滤商店条目并只创建当前页卡片。"""
+        self._keyword = (keyword or '').strip()
+        text = self._keyword.casefold()
+        if not text:
+            self._filtered_entries = list(self._store_entries)
+        else:
+            self._filtered_entries = [
+                entry for entry in self._store_entries
+                if text in entry.name.casefold()
+            ]
+        self._page_index = 0
+        self._apply_fixed_visibility()
+        self.update_paging()
+
+    def update_paging(self) -> None:
+        """按当前页创建/复用卡片，其余页不提前创建。"""
+        if not hasattr(self, '_pager'):
+            return
+        self._page_size = self._calc_page_size()
+        page_count = max(
+            1,
+            (len(self._filtered_entries) + self._page_size - 1) // self._page_size,
+        )
+        self._page_index = max(0, min(self._page_index, page_count - 1))
+        self._pager.set_page_count(page_count)
+        self._pager.set_current_page(self._page_index)
+
+        start = self._page_index * self._page_size
+        page_cards = [
+            self._ensure_store_card(entry)
+            for entry in self._filtered_entries[start:start + self._page_size]
+        ]
+        self._card_grid.apply_visible(page_cards)
+
+    def _ensure_store_card(self, entry: MarketPlugin) -> PluginCard:
+        """首次翻到包含该插件的页时才创建卡片。"""
+        card = self._cards_by_key.get(entry.plugin_id)
+        if card is not None:
+            return card
+        return self._make_card(entry, self._card_grid, self._installed_map)
 
     def _make_card(
         self,
@@ -250,6 +337,8 @@ class PluginStoreInterface(PluginOperationMixin, VerticalScrollInterface):
         self.remember_card(card, entry.plugin_id, entry.cover_url)
         if entry.stale:
             card.set_warning(gt('仓库失联'))
+        # 写任务期间翻页/搜索或刷新新建的卡片需继承当前忙碌状态
+        card.set_enabled_state(not self._import_busy)
         parent.add_card(card)
         return card
 
@@ -260,7 +349,9 @@ class PluginStoreInterface(PluginOperationMixin, VerticalScrollInterface):
 
     def set_controls_enabled(self, enabled: bool) -> None:
         self.refresh_btn.setEnabled(enabled)
-        for card in self._all_cards + self._fixed_cards:
+        for card in self._cards_by_key.values():
+            card.set_enabled_state(enabled)
+        for card in self._fixed_cards:
             card.set_enabled_state(enabled)
 
     def resizeEvent(self, event: QResizeEvent) -> None:

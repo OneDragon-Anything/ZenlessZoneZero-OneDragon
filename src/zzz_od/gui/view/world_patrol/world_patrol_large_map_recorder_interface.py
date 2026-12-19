@@ -18,6 +18,7 @@ from one_dragon_qt.widgets.editable_combo_box import EditableComboBox
 from one_dragon_qt.widgets.image_viewer_widget import ImageViewerWidget
 from one_dragon_qt.widgets.log_display_card import LogDisplayCard
 from one_dragon_qt.widgets.setting_card.multi_push_setting_card import MultiLineSettingCard, MultiPushSettingCard
+from one_dragon_qt.widgets.setting_card.setting_card_column import SettingCardColumn
 from one_dragon_qt.widgets.setting_card.switch_setting_card import SwitchSettingCard
 from one_dragon_qt.widgets.vertical_scroll_interface import VerticalScrollInterface
 from zzz_od.application.devtools.large_map_recorder import large_map_recorder_utils
@@ -41,7 +42,7 @@ class LargeMapRecorderInterface(VerticalScrollInterface):
                  ctx: ZContext,
                  parent=None):
         self.ctx: ZContext = ctx
-        self.world_patrol_service: WorldPatrolService = WorldPatrolService(ctx)
+        self.world_patrol_service: WorldPatrolService = ctx.world_patrol_service
 
         VerticalScrollInterface.__init__(
             self,
@@ -94,10 +95,8 @@ class LargeMapRecorderInterface(VerticalScrollInterface):
 
     def _init_control_panel(self) -> QWidget:
         # 容器B，垂直布局
-        control_widget = QWidget()
-        control_layout = QVBoxLayout(control_widget)
-        control_layout.setContentsMargins(0, 0, 0, 0)
-        control_layout.setSpacing(12)
+        control_widget = SettingCardColumn()
+        control_layout = control_widget.v_layout
 
         self.entry_combo_box = EditableComboBox()
         self.entry_combo_box.currentIndexChanged.connect(self.on_entry_changed)
@@ -301,6 +300,9 @@ class LargeMapRecorderInterface(VerticalScrollInterface):
         self.chosen_area = self.area_combo_box.itemData(idx)
 
     def on_load_btn_clicked(self) -> None:
+        # 录制页显式加载时重读地图文件，发现用户刚复制进来的 road_mask.png
+        if self.chosen_area is not None:
+            self.world_patrol_service.reload_large_map(self.chosen_area)
         self._load_chosen_large_map()
 
         if self.chosen_large_map.road_mask is None:

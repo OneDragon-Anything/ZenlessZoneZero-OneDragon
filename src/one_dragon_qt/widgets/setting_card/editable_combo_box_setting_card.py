@@ -4,7 +4,6 @@ from PySide6.QtCore import Signal
 from PySide6.QtGui import QColor
 from PySide6.QtGui import QIcon
 from PySide6.QtGui import Qt
-from PySide6.QtWidgets import QCompleter
 from enum import Enum
 from qfluentwidgets import FluentIconBase
 from qfluentwidgets import ToolTip
@@ -128,6 +127,15 @@ class EditableComboBoxSettingCard(SettingCardBase, AdapterInitMixin):
 
     def set_options_by_list(self, options: List[ConfigItem]) -> None:
         """通过 ConfigItem 列表设置下拉框选项。"""
+        if self.combo_box.count() == len(options) and len(self._opts_list) == len(options) and all(
+            self._opts_list[i].ui_text == options[i].ui_text
+            and self._opts_list[i].value == options[i].value
+            and self._opts_list[i].desc == options[i].desc
+            and self._opts_list[i].tag == options[i].tag
+            for i in range(len(options))
+        ):
+            return
+
         self.combo_box.blockSignals(True)
         self.combo_box.clear()
         self._opts_list.clear()
@@ -141,11 +149,7 @@ class EditableComboBoxSettingCard(SettingCardBase, AdapterInitMixin):
 
     def set_completer_options(self, options_list: List[ConfigItem]) -> None:
         """初始化自动补全器。"""
-        completion_strings = [item.ui_text for item in options_list]
-        completer = QCompleter(completion_strings)
-        completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)  # 设置大小写不敏感
-        completer.setFilterMode(Qt.MatchFlag.MatchContains)  # 设置匹配模式为包含
-        self.combo_box.setCompleter(completer)
+        self.combo_box.set_completer_options(options_list)
 
     def _on_index_changed(self, index: int) -> None:
         """索引变化时发射信号。"""

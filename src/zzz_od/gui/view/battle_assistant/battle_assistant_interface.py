@@ -1,17 +1,10 @@
 from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (
-    QHBoxLayout,
-    QSizePolicy,
-    QStackedWidget,
-    QVBoxLayout,
-    QWidget,
-)
+from PySide6.QtWidgets import QSizePolicy, QStackedWidget, QVBoxLayout, QWidget
 from qfluentwidgets import (
     FluentIcon,
     HyperlinkButton,
-    MessageBox,
     PushButton,
     SegmentedWidget,
     ToolButton,
@@ -21,15 +14,19 @@ from one_dragon.base.operation.context_event_bus import ContextEventItem
 from one_dragon.utils.i18_utils import gt
 from one_dragon_qt.utils.config_utils import get_prop_adapter
 from one_dragon_qt.utils.gamepad_hint import check_background_mode_available
+from one_dragon_qt.utils.layout_utils import Margins
 from one_dragon_qt.view.app_run_interface import AppRunInterface
 from one_dragon_qt.widgets.base_interface import BaseInterface
-from one_dragon_qt.widgets.column import Column
+from one_dragon_qt.widgets.column import Column, PageColumn
+from one_dragon_qt.widgets.dwm_dialog import MessageBox
+from one_dragon_qt.widgets.row import Row
 from one_dragon_qt.widgets.setting_card.combo_box_setting_card import (
     ComboBoxSettingCard,
 )
 from one_dragon_qt.widgets.setting_card.multi_push_setting_card import (
     MultiPushSettingCard,
 )
+from one_dragon_qt.widgets.setting_card.setting_card_column import SettingCardColumn
 from one_dragon_qt.widgets.setting_card.spin_box_setting_card import (
     DoubleSpinBoxSettingCard,
 )
@@ -70,6 +67,7 @@ class BattleAssistantInterface(AppRunInterface):
         self.ctx: ZContext = ctx
         self.app_id: str = auto_battle_const.APP_ID
         self._init = False  # VerticalScrollInterface 的 guard
+        self.dodge_page: QWidget | None = None
         self.auto_op_loaded_signal.connect(self._on_auto_op_loaded_signal)
 
     # ------------------------------------------------------------------
@@ -81,37 +79,35 @@ class BattleAssistantInterface(AppRunInterface):
             return
         self._init = True
 
-        outer_layout = QVBoxLayout(self)
-        outer_layout.setContentsMargins(11, 11, 11, 11)
+        root_layout = QVBoxLayout(self)
+        root_layout.setContentsMargins(0, 0, 0, 0)
+        outer_layout = Column(margins=Margins(11, 11, 11, 11))
+        root_layout.addWidget(outer_layout)
 
         # 内层左右分栏
-        content_hbox = QHBoxLayout()
-        content_hbox.setContentsMargins(0, 0, 0, 0)
-        content_hbox.setSpacing(12)
-        outer_layout.addLayout(content_hbox, stretch=1)
+        content_hbox = Row()
+        outer_layout.add_widget(content_hbox, stretch=1)
 
         # ---- 左侧 ----
         left_content = self.get_content_widget()
-        content_hbox.addWidget(left_content, stretch=1)
+        content_hbox.add_widget(left_content, stretch=1, alignment=Qt.AlignmentFlag.AlignTop)
 
         # ---- 右侧：状态面板 ----
-        right_widget = QWidget()
+        right_widget = Column()
         right_widget.setMinimumWidth(350)
         right_widget.setMaximumWidth(400)
-        right_layout = QVBoxLayout(right_widget)
-        right_layout.setContentsMargins(0, 0, 0, 0)
         self.task_display = TaskDisplay(self.ctx)
-        right_layout.addWidget(self.task_display)
+        right_widget.add_widget(self.task_display)
         self.battle_state_display = BattleStateDisplay(self.ctx)
-        right_layout.addWidget(self.battle_state_display)
-        content_hbox.addWidget(right_widget, stretch=0)
+        right_widget.add_widget(self.battle_state_display)
+        content_hbox.add_widget(right_widget, stretch=0, alignment=Qt.AlignmentFlag.AlignTop)
 
     # ------------------------------------------------------------------
     # 页面构建
     # ------------------------------------------------------------------
 
     def get_widget_at_top(self) -> QWidget:
-        top = Column()
+        top = PageColumn()
 
         # SegmentedWidget 模式切换
         self.mode_segment = SegmentedWidget()
@@ -128,24 +124,24 @@ class BattleAssistantInterface(AppRunInterface):
         # 整个配置区域 QStackedWidget（高度跟随当前页面）
         self.mode_stacked = QStackedWidget()
         self.auto_battle_page = self._build_auto_battle_page()
-        self.dodge_page = self._build_dodge_page()
         self.mode_stacked.addWidget(self.auto_battle_page)
-        self.mode_stacked.addWidget(self.dodge_page)
         self.mode_stacked.currentChanged.connect(self._on_stacked_page_changed)
         top.add_widget(self.mode_stacked)
+
+        common_column = SettingCardColumn(parent=top)
 
         # 共用设置（两种模式共享）
         self.gpu_opt = SwitchSettingCard(
             icon=FluentIcon.GAME, title='GPU运算', content='游戏画面掉帧的话 可以不启用',
         )
-        top.add_widget(self.gpu_opt)
+        common_column.add_widget(self.gpu_opt)
 
         self.screenshot_opt = DoubleSpinBoxSettingCard(
             icon=FluentIcon.GAME, title='截图间隔 (秒)',
             content='一般默认0.02，除非电脑很卡。优先通过设置游戏30帧和低画质给AI留算力',
             minimum=0.02, maximum=0.1,
         )
-        top.add_widget(self.screenshot_opt)
+        common_column.add_widget(self.screenshot_opt)
 
         self.background_mode_opt = SwitchSettingCard(
             icon=FluentIcon.ROBOT,
@@ -153,14 +149,15 @@ class BattleAssistantInterface(AppRunInterface):
             content='仅控制当前功能是否临时启用后台模式；相关配置请前往「设置 → 游戏设置」调整',
         )
         self.background_mode_opt.value_changed.connect(self._on_background_mode_changed)
-        top.add_widget(self.background_mode_opt)
+        common_column.add_widget(self.background_mode_opt)
+        top.add_widget(common_column)
 
         self.mode_segment.setCurrentItem(self.MODE_AUTO_BATTLE)
 
         return top
 
     def _build_auto_battle_page(self) -> QWidget:
-        page = Column()
+        page = SettingCardColumn()
 
         # 使用说明
         desc_btn = PushButton(gt('如何让AI打得更好？'))
@@ -209,7 +206,7 @@ class BattleAssistantInterface(AppRunInterface):
         return page
 
     def _build_dodge_page(self) -> QWidget:
-        page = Column()
+        page = SettingCardColumn()
 
         # 闪避方式
         self.dodge_opt = ComboBoxSettingCard(icon=FluentIcon.GAME, title='闪避方式')
@@ -235,13 +232,23 @@ class BattleAssistantInterface(AppRunInterface):
                 w.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Ignored)
         self.mode_stacked.adjustSize()
 
+    def _ensure_dodge_page(self) -> QWidget:
+        """首次切换到闪避助手时才创建其配置页。"""
+        if self.dodge_page is not None:
+            return self.dodge_page
+        self.dodge_page = self._build_dodge_page()
+        self.mode_stacked.addWidget(self.dodge_page)
+        self._init_dodge_config_cards()
+        return self.dodge_page
+
     def _apply_mode(self, mode: str) -> None:
         is_auto = mode == self.MODE_AUTO_BATTLE
         self.app_id = auto_battle_const.APP_ID if is_auto else dodge_assistant_const.APP_ID
 
-        self.mode_stacked.setCurrentWidget(
-            self.auto_battle_page if is_auto else self.dodge_page
+        target_page = (
+            self.auto_battle_page if is_auto else self._ensure_dodge_page()
         )
+        self.mode_stacked.setCurrentWidget(target_page)
         self.task_display.setVisible(is_auto)
         self.task_display.set_update_display(is_auto)
 
@@ -250,7 +257,22 @@ class BattleAssistantInterface(AppRunInterface):
     # ------------------------------------------------------------------
 
     def _init_config_cards(self) -> None:
-        # auto battle
+        self._init_auto_battle_config_cards()
+        if self.dodge_page is not None:
+            self._init_dodge_config_cards()
+
+        # shared
+        self.gpu_opt.init_with_adapter(
+            get_prop_adapter(self.ctx.model_config, 'flash_classifier_gpu')
+        )
+        self.screenshot_opt.init_with_adapter(
+            get_prop_adapter(self.ctx.battle_assistant_config, 'screenshot_interval')
+        )
+        self.background_mode_opt.init_with_adapter(
+            get_prop_adapter(self.ctx.battle_assistant_config, 'background_mode')
+        )
+
+    def _init_auto_battle_config_cards(self) -> None:
         self._update_auto_battle_config_opts()
         self.config_opt.init_with_adapter(
             get_prop_adapter(self.ctx.battle_assistant_config, 'auto_battle_config')
@@ -262,21 +284,12 @@ class BattleAssistantInterface(AppRunInterface):
             get_prop_adapter(self.ctx.battle_assistant_config, 'use_merged_file')
         )
 
-        # dodge
+    def _init_dodge_config_cards(self) -> None:
+        if self.dodge_page is None:
+            return
         self._update_dodge_way_opts()
         self.dodge_opt.init_with_adapter(
             get_prop_adapter(self.ctx.battle_assistant_config, 'dodge_assistant_config')
-        )
-
-        # shared
-        self.gpu_opt.init_with_adapter(
-            get_prop_adapter(self.ctx.model_config, 'flash_classifier_gpu')
-        )
-        self.screenshot_opt.init_with_adapter(
-            get_prop_adapter(self.ctx.battle_assistant_config, 'screenshot_interval')
-        )
-        self.background_mode_opt.init_with_adapter(
-            get_prop_adapter(self.ctx.battle_assistant_config, 'background_mode')
         )
 
     # ------------------------------------------------------------------

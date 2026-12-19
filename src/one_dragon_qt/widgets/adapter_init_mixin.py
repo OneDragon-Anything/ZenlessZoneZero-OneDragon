@@ -26,17 +26,19 @@ class AdapterInitMixin:
         current_generation = self._adapter_load_generation
 
         if adapter is None:
-            self._schedule_value_apply(self.default_adapter_value(), current_generation)
+            value = self.default_adapter_value()
+            QTimer.singleShot(0, lambda: self._apply_if_current(value, current_generation))
             return
 
-        def load_value():
+        def load_and_apply():
             try:
                 value = self._get_adapter_value(adapter)
-                self._schedule_value_apply(value, current_generation)
             except Exception:
                 log.error("加载配置项失败", exc_info=True)
+                return
+            self._apply_if_current(value, current_generation)
 
-        QTimer.singleShot(0, load_value)
+        QTimer.singleShot(0, load_and_apply)
 
     def default_adapter_value(self) -> Any:
         """当没有适配器时使用的默认值。"""
@@ -68,10 +70,7 @@ class AdapterInitMixin:
         """值被应用后调用，可用于执行额外逻辑。"""
         pass
 
-    def _schedule_value_apply(self, value: Any, generation: int) -> None:
-        def apply_value():
-            if generation != self._adapter_load_generation:
-                return
-            self._apply_adapter_value(value)
-
-        QTimer.singleShot(0, apply_value)
+    def _apply_if_current(self, value: Any, generation: int) -> None:
+        if generation != self._adapter_load_generation:
+            return
+        self._apply_adapter_value(value)

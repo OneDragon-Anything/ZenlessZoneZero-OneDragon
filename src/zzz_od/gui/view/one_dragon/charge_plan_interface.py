@@ -11,10 +11,10 @@ from qfluentwidgets import (
 )
 
 from one_dragon.base.config.config_item import ConfigItem
-from one_dragon.utils.i18_utils import gt
+from one_dragon.utils.i18_utils import get_default_lang, gt
 from one_dragon_qt.services.app_setting.app_setting_provider import GroupIdMixin
 from one_dragon_qt.utils.config_utils import get_prop_adapter
-from one_dragon_qt.widgets.column import Column
+from one_dragon_qt.widgets.column import PageColumn
 from one_dragon_qt.widgets.combo_box import ComboBox
 from one_dragon_qt.widgets.draggable_list import DraggableList, DraggableListItem
 from one_dragon_qt.widgets.horizontal_setting_card_group import (
@@ -31,6 +31,7 @@ from one_dragon_qt.widgets.setting_card.multi_push_setting_card import (
     MultiLineSettingCard,
     MultiPushSettingCard,
 )
+from one_dragon_qt.widgets.setting_card.setting_card_column import SettingCardColumn
 from one_dragon_qt.widgets.setting_card.switch_setting_card import SwitchSettingCard
 from one_dragon_qt.widgets.vertical_scroll_interface import VerticalScrollInterface
 from zzz_od.application.battle_assistant.auto_battle_config import (
@@ -296,6 +297,7 @@ class MultiRewardEventConfigCard(MultiLineSettingCard):
         ctx: ZContext,
         plan: ChargePlanItem | None = None,
         category_name: str = '实战模拟室',
+        parent=None,
     ) -> None:
         self.ctx: ZContext = ctx
         self.plan: ChargePlanItem = plan if plan is not None else ChargePlanItem()
@@ -328,7 +330,8 @@ class MultiRewardEventConfigCard(MultiLineSettingCard):
                     self.predefined_team_opt,
                     self.auto_battle_combo_box,
                 ]
-            ]
+            ],
+            parent=parent,
         )
 
         self.init_with_plan(self.plan)
@@ -413,33 +416,40 @@ class ChargePlanInterface(VerticalScrollInterface, GroupIdMixin):
         )
 
         self.config: ChargePlanConfig | None = None
+        self._displayed_config: ChargePlanConfig | None = None
+        self._displayed_plan_signature: tuple | None = None
 
     def get_content_widget(self) -> QWidget:
-        self.content_widget = Column()
+        self.content_widget = PageColumn(parent=self)
 
         self.help_opt = HelpCard(
             url='https://one-dragon.com/zzz/zh/feat/feat_one_dragon/charge_plan.html',
             title='体力计划说明',
             content='合理安排每日体力消耗，支持自定义优先级和循环执行',
+            parent=self.content_widget,
         )
         self.content_widget.add_widget(self.help_opt)
 
-        self.loop_opt = SwitchSettingCard(icon=FluentIcon.SYNC, title='循环执行', content='开启后，除本次已跳过的特训目标外，其余计划均已完成时会重置全部计划')
-        self.skip_plan_opt = SwitchSettingCard(icon=FluentIcon.FLAG, title='跳过计划', content='开启后，某项计划因电量不足且无法恢复达标时，会依次尝试后续计划')
-        self.content_widget.add_widget(HorizontalSettingCardGroup([self.loop_opt, self.skip_plan_opt], spacing=6))
+        settings_column = SettingCardColumn(parent=self.content_widget)
 
-        self.daily_reset_plan_times_opt = SwitchSettingCard(icon=FluentIcon.HISTORY, title='每日重置', content='开启后，每天首次运行体力计划前，会将所有体力计划已运行次数清零')
-        self.restore_charge_opt = ComboBoxSettingCard(icon=FluentIcon.ADD_TO, title='恢复电量', content='电量不足时尝试按所选方式有效补足缺口', options_enum=RestoreChargeEnum)
-        self.content_widget.add_widget(HorizontalSettingCardGroup([self.daily_reset_plan_times_opt, self.restore_charge_opt], spacing=6))
+        self.loop_opt = SwitchSettingCard(icon=FluentIcon.SYNC, title='循环执行', content='开启后，除本次已跳过的特训目标外，其余计划均已完成时会重置全部计划', parent=settings_column)
+        self.skip_plan_opt = SwitchSettingCard(icon=FluentIcon.FLAG, title='跳过计划', content='开启后，某项计划因电量不足且无法恢复达标时，会依次尝试后续计划', parent=settings_column)
+        settings_column.add_widget(HorizontalSettingCardGroup([self.loop_opt, self.skip_plan_opt], parent=settings_column))
+
+        self.daily_reset_plan_times_opt = SwitchSettingCard(icon=FluentIcon.HISTORY, title='每日重置', content='开启后，每天首次运行体力计划前，会将所有体力计划已运行次数清零', parent=settings_column)
+        self.restore_charge_opt = ComboBoxSettingCard(icon=FluentIcon.ADD_TO, title='恢复电量', content='电量不足时尝试按所选方式有效补足缺口', options_enum=RestoreChargeEnum, parent=settings_column)
+        settings_column.add_widget(HorizontalSettingCardGroup([self.daily_reset_plan_times_opt, self.restore_charge_opt], parent=settings_column))
 
         self.double_reward_group = ExpandSettingCardGroup(
             icon=FluentIcon.FLAG,
             title='多倍活动',
             content='开启后，自动识别并执行多倍活动；执行数量取活动剩余数量与当前电量可承担数量的较小值',
+            parent=settings_column,
         )
-        self.content_widget.add_widget(self.double_reward_group)
+        settings_column.add_widget(self.double_reward_group)
 
         # 自动识别实战模拟室和区域巡防的多倍活动开关
+        # 卡片本体不进布局，仅将开关按钮交给分组头部；不能设置 parent，否则会作为孤儿控件叠在页面左上角
         self.double_reward_opt = SwitchSettingCard(
             icon=FluentIcon.FLAG, title='启用多倍活动'
         )
@@ -449,38 +459,20 @@ class ChargePlanInterface(VerticalScrollInterface, GroupIdMixin):
         self.double_reward_group.addHeaderWidget(
             self.double_reward_opt.btn
         )
-        self.combat_simulation_double_reward_config_card = MultiRewardEventConfigCard(
-            self.ctx,
-            category_name='实战模拟室',
-        )
-        self.combat_simulation_double_reward_config_card.changed.connect(
-            self.set_combat_simulation_double_reward_config
-        )
-        self.double_reward_group.addSettingCard(
-            self.combat_simulation_double_reward_config_card
-        )
-        self.area_patrol_double_reward_config_card = MultiRewardEventConfigCard(
-            self.ctx,
-            category_name='区域巡防',
-        )
-        self.area_patrol_double_reward_config_card.changed.connect(
-            self.set_area_patrol_double_reward_config
-        )
-        self.double_reward_group.addSettingCard(
-            self.area_patrol_double_reward_config_card
-        )
+        self._double_reward_cards_built = False
+        self.double_reward_group.set_lazy_loader(self._build_double_reward_cards)
 
-        self.cancel_btn = PushButton(icon=FluentIcon.CANCEL, text=gt('撤销'))
+        self.cancel_btn = PushButton(icon=FluentIcon.CANCEL, text=gt('撤销'), parent=self.content_widget)
         self.cancel_btn.setEnabled(False)
         self.cancel_btn.clicked.connect(self._on_cancel_clicked)
 
         self.remove_all_completed_btn = PushButton(
-            icon=FluentIcon.DELETE, text='删除已完成'
+            icon=FluentIcon.DELETE, text='删除已完成', parent=self.content_widget
         )
         self.remove_all_completed_btn.clicked.connect(self._on_remove_all_completed_clicked)
 
         self.remove_all_btn = PushButton(
-            icon=FluentIcon.DELETE, text='删除所有'
+            icon=FluentIcon.DELETE, text='删除所有', parent=self.content_widget
         )
         self.remove_all_btn.clicked.connect(self._on_remove_all_clicked)
 
@@ -488,21 +480,67 @@ class ChargePlanInterface(VerticalScrollInterface, GroupIdMixin):
             self.cancel_btn,
             self.remove_all_completed_btn,
             self.remove_all_btn
-        ], icon=FluentIcon.DELETE, title='删除体力计划')
-        self.content_widget.add_widget(self.remove_setting_card)
+        ], icon=FluentIcon.DELETE, title='删除体力计划', parent=settings_column)
+        settings_column.add_widget(self.remove_setting_card)
+        self.content_widget.add_widget(settings_column)
 
         # 创建可拖动的列表容器
-        self.drag_list = DraggableList()
+        self.drag_list = DraggableList(self.content_widget)
         self.drag_list.order_changed.connect(self._on_order_changed)
         self.content_widget.add_widget(self.drag_list)
 
         self.card_list: list[ChargePlanCard] = []
 
-        self.plus_btn = PrimaryPushButton(text=gt('新增'))
+        self.plus_btn = PrimaryPushButton(text=gt('新增'), parent=self.content_widget)
         self.plus_btn.clicked.connect(self._on_add_clicked)
-        self.content_widget.add_widget(self.plus_btn, stretch=1)
+        self.content_widget.add_widget(self.plus_btn)
 
         return self.content_widget
+
+    def _build_double_reward_cards(self) -> None:
+        """首次展开多倍活动时再构建两个活动配置卡，避免切页时构造隐藏卡片。"""
+        group = self.double_reward_group
+        self.combat_simulation_double_reward_config_card = MultiRewardEventConfigCard(
+            self.ctx,
+            category_name='实战模拟室',
+            parent=group.view,
+        )
+        self.combat_simulation_double_reward_config_card.changed.connect(
+            self.set_combat_simulation_double_reward_config
+        )
+        self.area_patrol_double_reward_config_card = MultiRewardEventConfigCard(
+            self.ctx,
+            category_name='区域巡防',
+            parent=group.view,
+        )
+        self.area_patrol_double_reward_config_card.changed.connect(
+            self.set_area_patrol_double_reward_config
+        )
+        group.addSettingCards([
+            self.combat_simulation_double_reward_config_card,
+            self.area_patrol_double_reward_config_card,
+        ])
+        self._double_reward_cards_built = True
+        self._init_double_reward_cards()
+        self._set_double_reward_cards_enabled(
+            self.config.double_reward if self.config is not None else False
+        )
+
+    def _init_double_reward_cards(self) -> None:
+        if not self._double_reward_cards_built or self.config is None:
+            return
+        self.combat_simulation_double_reward_config_card.init_with_plan(
+            self.config.combat_simulation_double_reward_config
+        )
+        self.area_patrol_double_reward_config_card.init_with_plan(
+            self.config.area_patrol_double_reward_config
+        )
+
+    def _set_double_reward_cards_enabled(self, value: bool) -> None:
+        if not self._double_reward_cards_built:
+            return
+        self.combat_simulation_double_reward_config_card.setEnabled(value)
+        self.area_patrol_double_reward_config_card.setEnabled(value)
 
     def on_interface_shown(self) -> None:
         VerticalScrollInterface.on_interface_shown(self)
@@ -513,14 +551,13 @@ class ChargePlanInterface(VerticalScrollInterface, GroupIdMixin):
             group_id=self.group_id,
         )
 
-        self.update_plan_list_display()
+        if (
+            self._displayed_config is not self.config
+            or self._displayed_plan_signature != self._plan_list_signature()
+        ):
+            self.update_plan_list_display()
 
-        self.combat_simulation_double_reward_config_card.init_with_plan(
-            self.config.combat_simulation_double_reward_config
-        )
-        self.area_patrol_double_reward_config_card.init_with_plan(
-            self.config.area_patrol_double_reward_config
-        )
+        self._init_double_reward_cards()
 
         self.loop_opt.init_with_adapter(get_prop_adapter(self.config, 'loop'))
         self.skip_plan_opt.init_with_adapter(get_prop_adapter(self.config, 'skip_plan'))
@@ -528,12 +565,10 @@ class ChargePlanInterface(VerticalScrollInterface, GroupIdMixin):
         self.double_reward_opt.init_with_adapter(get_prop_adapter(self.config, 'double_reward'))
         self.restore_charge_opt.init_with_adapter(get_prop_adapter(self.config, 'restore_charge'))
 
-        self.combat_simulation_double_reward_config_card.setEnabled(self.config.double_reward)
-        self.area_patrol_double_reward_config_card.setEnabled(self.config.double_reward)
+        self._set_double_reward_cards_enabled(self.config.double_reward)
 
     def on_double_reward_changed(self, value: bool) -> None:
-        self.combat_simulation_double_reward_config_card.setEnabled(value)
-        self.area_patrol_double_reward_config_card.setEnabled(value)
+        self._set_double_reward_cards_enabled(value)
 
     def set_combat_simulation_double_reward_config(self, config: ChargePlanItem) -> None:
         self.config.combat_simulation_double_reward_config = config
@@ -543,6 +578,15 @@ class ChargePlanInterface(VerticalScrollInterface, GroupIdMixin):
 
     def on_interface_hidden(self) -> None:
         VerticalScrollInterface.on_interface_hidden(self)
+
+    def _plan_list_signature(self) -> tuple:
+        # 下拉选项还依赖编队名、自动战斗配置和当前语言，跨页改动后也需要刷新卡片
+        return (
+            tuple(tuple(plan.to_dict().items()) for plan in self.config.plan_list),
+            tuple((team.idx, team.name) for team in self.ctx.team_config.team_list),
+            tuple(item.value for item in get_auto_battle_op_config_list(sub_dir='auto_battle')),
+            get_default_lang(),
+        )
 
     def update_plan_list_display(self):
         plan_list = self.config.plan_list
@@ -567,6 +611,9 @@ class ChargePlanInterface(VerticalScrollInterface, GroupIdMixin):
         for idx, plan in enumerate(plan_list):
             self.card_list[idx].update_item(plan, idx)
 
+        self._displayed_config = self.config
+        self._displayed_plan_signature = self._plan_list_signature()
+
     def _on_add_clicked(self) -> None:
         from zzz_od.gui.view.one_dragon.charge_plan_dialog import ChargePlanDialog
         dialog = ChargePlanDialog(self.ctx, self.config, parent=self.window())
@@ -577,6 +624,7 @@ class ChargePlanInterface(VerticalScrollInterface, GroupIdMixin):
 
     def _on_plan_item_changed(self, idx: int, plan: ChargePlanItem) -> None:
         self.config.update_plan(idx, plan)
+        self._displayed_plan_signature = self._plan_list_signature()
 
     def _on_plan_item_deleted(self, idx: int) -> None:
         self.config.delete_plan(idx)
@@ -641,3 +689,4 @@ class ChargePlanInterface(VerticalScrollInterface, GroupIdMixin):
         # 更新所有卡片的索引
         for idx, card in enumerate(self.card_list):
             card.update_item(card.data, idx)
+        self._displayed_plan_signature = self._plan_list_signature()
