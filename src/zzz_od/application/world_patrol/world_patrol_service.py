@@ -167,24 +167,41 @@ class WorldPatrolService:
     def load_area_map(self):
         self.large_map_list = []
         for area in self.area_list:
-            road_mask = cv2_utils.read_image(road_mask_path(area))
-            if road_mask is None:
-                continue
-            if road_mask.ndim == 3:
-                road_mask = cv2.cvtColor(road_mask, cv2.COLOR_RGB2GRAY)
+            large_map = self._load_large_map(area)
+            if large_map is not None:
+                self.large_map_list.append(large_map)
 
-            icon_data = YamlOperator(icon_yaml_path(area)).data
-            icon_list: list[WorldPatrolLargeMapIcon] = []
-            for i in icon_data:
-                icon_list.append(WorldPatrolLargeMapIcon(
-                    icon_name=i.get('icon_name', ''),
-                    template_id=i.get('template_id', ''),
-                    lm_pos=i.get('lm_pos', None),
-                    tp_pos=i.get('tp_pos', None),
-                ))
+    def _load_large_map(self, area: WorldPatrolArea) -> WorldPatrolLargeMap | None:
+        road_mask = cv2_utils.read_image(road_mask_path(area))
+        if road_mask is None:
+            return None
+        if road_mask.ndim == 3:
+            road_mask = cv2.cvtColor(road_mask, cv2.COLOR_RGB2GRAY)
 
-            lm = WorldPatrolLargeMap(area.full_id, road_mask, icon_list)
-            self.large_map_list.append(lm)
+        icon_data = YamlOperator(icon_yaml_path(area)).data
+        icon_list: list[WorldPatrolLargeMapIcon] = []
+        for i in icon_data:
+            icon_list.append(WorldPatrolLargeMapIcon(
+                icon_name=i.get('icon_name', ''),
+                template_id=i.get('template_id', ''),
+                lm_pos=i.get('lm_pos', None),
+                tp_pos=i.get('tp_pos', None),
+            ))
+
+        return WorldPatrolLargeMap(area.full_id, road_mask, icon_list)
+
+    def reload_large_map(self, area: WorldPatrolArea) -> None:
+        """重新读取单个区域的地图文件，录制页显式加载时用来发现外部新增的地图。"""
+        large_map = self._load_large_map(area)
+        for idx, existing in enumerate(self.large_map_list):
+            if existing.area_full_id == area.full_id:
+                if large_map is None:
+                    self.large_map_list.pop(idx)
+                else:
+                    self.large_map_list[idx] = large_map
+                return
+        if large_map is not None:
+            self.large_map_list.append(large_map)
 
     def get_area_list_by_entry(self, entry: WorldPatrolEntry) -> list[WorldPatrolArea]:
         return [i for i in self.area_list if i.entry.entry_id == entry.entry_id]
@@ -354,8 +371,10 @@ class WorldPatrolService:
             return []
 
         signature = self._route_list_file_signature(list_dir)
-        if self._route_list_cache is None or self._route_list_cache_signature != signature:
-            cache: list[dict] = []
+        # 局部快照读取，避免 GUI 线程并发失效缓存后迭代到 None
+        cache = self._route_list_cache
+        if cache is None or self._route_list_cache_signature != signature:
+            cache = []
             for filename, _, _ in signature:
                 try:
                     file_path = os.path.join(list_dir, filename)
@@ -370,10 +389,10 @@ class WorldPatrolService:
             self._route_list_cache_signature = signature
 
         route_lists: list[WorldPatrolRouteList] = []
-        for data in self._route_list_cache:
+        for data in cache:
             route_lists.append(WorldPatrolRouteList.from_dict({
                 **data,
-                'route_items': list(data.get('route_items', [])),
+                'route_items': list(data.get('route_items') or []),
             }))
         return route_lists
 

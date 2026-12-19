@@ -300,6 +300,9 @@ class LargeMapRecorderInterface(VerticalScrollInterface):
         self.chosen_area = self.area_combo_box.itemData(idx)
 
     def on_load_btn_clicked(self) -> None:
+        # 录制页显式加载时重读地图文件，发现用户刚复制进来的 road_mask.png
+        if self.chosen_area is not None:
+            self.world_patrol_service.reload_large_map(self.chosen_area)
         self._load_chosen_large_map()
 
         if self.chosen_large_map.road_mask is None:
