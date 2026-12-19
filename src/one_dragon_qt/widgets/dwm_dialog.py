@@ -144,3 +144,16 @@ class MessageBox(_DwmMaskDialogMixin, _MessageBox):
         self._prepare_dwm(parent)
         super().__init__(title, content, parent)
         self._setup_dwm_window()
+        # 顶层化后 self.window() 指向自身，基类按 self.window() 判断的缩放回调失效
+        if self._owner_window is not None:
+            self._owner_window.installEventFilter(self)
+
+    def eventFilter(self, obj: QObject, event: QEvent) -> bool:
+        if (
+            self._dwm_ready
+            and self._owner_window is not None
+            and obj is self._owner_window
+            and event.type() == QEvent.Type.Resize
+        ):
+            self._adjustText()
+        return super().eventFilter(obj, event)
