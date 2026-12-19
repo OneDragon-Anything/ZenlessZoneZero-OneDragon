@@ -252,8 +252,9 @@ def check_template_not_found(
     if template is None:
         return False
     to_check = cv2_utils.crop_image_only(screen, template.get_template_rect_by_point())
-    mrl = cv2_utils.match_template(source=to_check, template=template.raw, mask=template.mask,
-                                   threshold=state_def.template_threshold)
+    # 裁剪块就是模板采集时的画面位置，实测命中位置恒为 (0,0)，故固定落位无掩码匹配
+    mrl = ctx.tm.match_template_blackout(to_check, template.sub_dir, template.template_id, (0, 0),
+                                         threshold=state_def.template_threshold)
 
     return 1 if mrl.max is None else 0
 
@@ -278,8 +279,9 @@ def check_template_found(
     if template is None:
         return False
     to_check = cv2_utils.crop_image_only(screen, template.get_template_rect_by_point())
-    mrl = cv2_utils.match_template(source=to_check, template=template.raw, mask=template.mask,
-                                   threshold=state_def.template_threshold)
+    # 裁剪块就是模板采集时的画面位置，实测命中位置恒为 (0,0)，故固定落位无掩码匹配
+    mrl = ctx.tm.match_template_blackout(to_check, template.sub_dir, template.template_id, (0, 0),
+                                         threshold=state_def.template_threshold)
 
     return 1 if mrl.max is not None else 0
 
