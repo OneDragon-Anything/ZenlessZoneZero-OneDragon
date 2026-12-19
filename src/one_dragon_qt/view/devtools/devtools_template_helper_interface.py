@@ -353,6 +353,10 @@ class DevtoolsTemplateHelperInterface(VerticalScrollInterface, HistoryMixin):
         """模板文件发生增删改后丢弃下拉缓存，下次刷新重新扫描磁盘。"""
         self._template_config_list = None
 
+    @staticmethod
+    def _template_key(sub_dir: str, template_id: str) -> str:
+        return f'{sub_dir}:{template_id}'
+
     def _update_existed_yml_options(self) -> None:
         """
         更新已有的yml选项
@@ -360,13 +364,19 @@ class DevtoolsTemplateHelperInterface(VerticalScrollInterface, HistoryMixin):
         """
         if self._template_config_list is None:
             template_info_list: list[TemplateInfo] = self.ctx.template_loader.get_all_template_info_from_disk(need_raw=False, need_config=True)
+            # 只缓存标识与名称，编辑时按标识从磁盘重建实例，避免编辑会话写回选项缓存
             self._template_config_list = [
-                ConfigItem(label=template_info.template_name, value=template_info)
+                ConfigItem(
+                    label=template_info.template_name,
+                    value=self._template_key(template_info.sub_dir, template_info.template_id),
+                )
                 for template_info in template_info_list
             ]
-            self.existed_yml_btn.set_items(self._template_config_list, self.chosen_template)
-        else:
-            self.existed_yml_btn.init_with_value(self.chosen_template)
+        target_value = (
+            None if self.chosen_template is None
+            else self._template_key(self.chosen_template.sub_dir, self.chosen_template.template_id)
+        )
+        self.existed_yml_btn.set_items(self._template_config_list, target_value)
 
     def _invalidate_point_table_signature(self) -> None:
         """原地修改点位后清掉签名，避免撤销撞旧签名跳过表格重建。"""
@@ -540,7 +550,11 @@ class DevtoolsTemplateHelperInterface(VerticalScrollInterface, HistoryMixin):
         """
         if idx < 0 or idx >= len(self.existed_yml_btn.items):
             return
-        self.chosen_template: TemplateInfo = self.existed_yml_btn.items[idx].userData
+        key = self.existed_yml_btn.items[idx].userData
+        if not isinstance(key, str) or ':' not in key:
+            return
+        sub_dir, template_id = key.split(':', 1)
+        self.chosen_template = TemplateInfo(sub_dir, template_id)
         self._update_whole_display()
 
     def _on_create_clicked(self):
