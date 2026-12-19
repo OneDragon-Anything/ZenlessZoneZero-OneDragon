@@ -11,6 +11,7 @@ from cv2.typing import MatLike
 
 from one_dragon.base.conditional_operation.state_recorder import StateRecord
 from one_dragon.base.debug.debug_trace_bus import TimelineTraceItem
+from one_dragon.base.geometry.rectangle import Rect
 from one_dragon.base.matcher.match_result import MatchResult
 from one_dragon.base.screen import screen_utils
 from one_dragon.base.screen.screen_area import ScreenArea
@@ -27,10 +28,10 @@ from zzz_od.auto_battle.auto_battle_state_record_service import (
     AutoBattleStateRecordService,
 )
 from zzz_od.auto_battle.auto_battle_target_context import AutoBattleTargetContext
+from zzz_od.auto_battle.battle_frame import battle_view, is_wide_frame
 from zzz_od.game_data.agent import Agent, AgentEnum
 
 if TYPE_CHECKING:
-    from one_dragon.base.geometry.rectangle import Rect
     from zzz_od.context.zzz_context import ZContext
 
 
@@ -60,6 +61,7 @@ class AutoBattleContext:
 
         # 识别区域
         self._check_distance_area: ScreenArea | None = None
+        self._alternate_normal_rect: Rect | None = None
 
         # 识别锁 保证每种类型只有1实例在进行识别
         self._check_chain_lock = threading.Lock()
@@ -233,10 +235,16 @@ class AutoBattleContext:
         self._check_distance_area = self.ctx.screen_loader.get_area('战斗画面', '距离显示区域')
 
         self.area_btn_normal: ScreenArea = self.ctx.screen_loader.get_area('战斗画面', '按键-普通攻击')
-        # 特殊攻击的禁用图标暂时不检测 要用时取消这行和 ban_check_list 里的注释
-        # self.area_btn_special: ScreenArea = self.ctx.screen_loader.get_area('战斗画面', '按键-特殊攻击')
+        special = self.ctx.screen_loader.get_area('战斗画面', '按键-特殊攻击')
         self.area_btn_ultimate: ScreenArea = self.ctx.screen_loader.get_area('战斗画面', '按键-终结技')
         self.area_btn_switch: ScreenArea = self.ctx.screen_loader.get_area('战斗画面', '按键-切换角色')
+        # 部分活动中普攻与特殊技相邻，按现有技能键间距推算备用框。只在宽屏原位置未命中时使用。
+        self._alternate_normal_rect = None
+        if special and self.area_btn_switch and self.area_btn_normal:
+            normal = self.area_btn_normal.rect
+            dx = 2 * special.rect.center.x - self.area_btn_switch.rect.center.x - normal.center.x
+            if dx > 0 and normal.x2 + dx <= special.rect.x1 + normal.width // 4:
+                self._alternate_normal_rect = Rect(normal.x1 + dx, normal.y1, normal.x2 + dx, normal.y2)
         self.area_btn_switch_backup_mark: ScreenArea = self.ctx.screen_loader.get_area('战斗画面', '按键-切换后援标记')
         self.area_btn_switch_backup_gray: ScreenArea = self.ctx.screen_loader.get_area('战斗画面', '按键-切换后援灰度区域')
 
@@ -567,6 +575,8 @@ class AutoBattleContext:
         识别战斗状态的总入口
         :return: 当前是否在战斗画面
         """
+        right = battle_view(screen, 'right')
+        center = battle_view(screen, 'center')
         normal_attack_available: bool = self.is_normal_attack_btn_available(screen)
 
         # 普通攻击和终结技各自判断 按钮禁用时中心显示灰白 X 只看圆心区域 外圈进度环不参与
@@ -578,7 +588,7 @@ class AutoBattleContext:
             (BattleStateEnum.STATUS_ULTIMATE_BAN.value, self.area_btn_ultimate, 'btn_ban_ultimate'),
         ]
 
-        ban_result: dict[str, bool] = self.check_btn_ban(screen, ban_check_list)
+        ban_result: dict[str, bool] = self.check_btn_ban(right, ban_check_list)
         in_battle: bool = normal_attack_available or ban_result.get(BattleStateEnum.STATUS_NORMAL_ATTACK_BAN.value, False)
 
         self.last_check_in_battle = in_battle
@@ -609,9 +619,9 @@ class AutoBattleContext:
             audio_future = _battle_state_check_executor.submit(self.dodge_context.check_dodge_audio, screenshot_time)
             future_list.append(audio_future)
             if self.ctx.model_config.flash_classifier_gpu:
-                future_list.append(gpu_executor.submit(self.dodge_context.check_dodge_flash, screen, screenshot_time, audio_future))
+                future_list.append(gpu_executor.submit(self.dodge_context.check_dodge_flash, center, screenshot_time, audio_future))
             else:
-                future_list.append(_battle_state_check_executor.submit(self.dodge_context.check_dodge_flash, screen, screenshot_time, audio_future))
+                future_list.append(_battle_state_check_executor.submit(self.dodge_context.check_dodge_flash, center, screenshot_time, audio_future))
 
             # 角色状态
             future_list.append(_battle_state_check_executor.submit(self.agent_context.check_agent_related, screen, screenshot_time))
@@ -620,18 +630,18 @@ class AutoBattleContext:
             future_list.append(_battle_state_check_executor.submit(self.target_context.run_all_checks, screen, screenshot_time))
 
             # 快速支援
-            future_list.append(_battle_state_check_executor.submit(self.check_quick_assist, screen, screenshot_time))
-            future_list.append(_battle_state_check_executor.submit(self.check_switch_backup, screen, screenshot_time))
+            future_list.append(_battle_state_check_executor.submit(self.check_quick_assist, right, screenshot_time))
+            future_list.append(_battle_state_check_executor.submit(self.check_switch_backup, right, screenshot_time))
 
             # 距离
             if check_distance:
                 if self.ctx.model_config.ocr_use_gpu:
-                    future_list.append(gpu_executor.submit(self._check_distance_with_lock, screen, screenshot_time))
+                    future_list.append(gpu_executor.submit(self._check_distance_with_lock, center, screenshot_time))
                 else:
-                    future_list.append(_battle_state_check_executor.submit(self._check_distance_with_lock, screen, screenshot_time))
+                    future_list.append(_battle_state_check_executor.submit(self._check_distance_with_lock, center, screenshot_time))
         else:
             # 连携
-            future_list.append(_battle_state_check_executor.submit(self.check_chain_attack, screen, screenshot_time))
+            future_list.append(_battle_state_check_executor.submit(self.check_chain_attack, center, screenshot_time))
 
             # 战斗结束
             check_battle_end = check_battle_end_normal_result or check_battle_end_hollow_result or check_battle_end_defense_result
@@ -642,7 +652,7 @@ class AutoBattleContext:
                     executor = _battle_state_check_executor
                 future_list.append(executor.submit(
                     self._check_battle_end,
-                    screen, screenshot_time,
+                    center, screenshot_time,
                     check_battle_end_normal_result, check_battle_end_hollow_result, check_battle_end_defense_result
                 ))
 
@@ -1097,10 +1107,15 @@ class AutoBattleContext:
         :param screen:
         :return:
         """
+        right = battle_view(screen, 'right')
         mrl = self.ctx.tm.crop_and_match_template(
-            screen, self.area_btn_normal.rect, 'battle', 'btn_normal_attack',
+            right, self.area_btn_normal.rect, 'battle', 'btn_normal_attack',
             threshold=0.9,
         )
+        if mrl.max is None and is_wide_frame(screen) and self._alternate_normal_rect is not None:
+            mrl = self.ctx.tm.crop_and_match_template(
+                right, self._alternate_normal_rect, 'battle', 'btn_normal_attack', threshold=0.9,
+            )
         return mrl.max is not None
 
     def check_btn_ban(self, screen: MatLike,

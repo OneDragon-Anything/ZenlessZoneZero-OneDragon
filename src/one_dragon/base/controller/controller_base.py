@@ -8,6 +8,8 @@ from cv2.typing import MatLike
 from one_dragon.base.geometry.point import Point
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from one_dragon.base.controller.drag_timing import DragTiming
 
 
@@ -62,13 +64,15 @@ class ControllerBase:
         """
         pass
 
-    def screenshot(self, independent: bool = False) -> tuple[float, MatLike | None]:
+    def screenshot(
+        self, independent: bool = False, *, capture: Callable[[bool], MatLike | None] | None = None,
+    ) -> tuple[float, MatLike | None]:
         """
-        截图并保存在内存中
+        截图并保存在内存中。传入自定义采集函数时仍统一处理时间戳、UID 和历史记录。
         """
         self.before_screenshot()
         screenshot_time = time.time()
-        screen = self.get_screenshot(independent)
+        screen = (self.get_screenshot if capture is None else capture)(independent)
         if screen is None:
             return screenshot_time, None
         fix_screen = self.fill_uid_black(screen)
