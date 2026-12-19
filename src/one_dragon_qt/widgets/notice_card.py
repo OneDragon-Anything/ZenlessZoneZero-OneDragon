@@ -584,7 +584,7 @@ class NoticeCard(SimpleCardWidget):
             self.pivot.addItem(
                 routeKey=post_type,
                 text=name,
-                onClick=lambda pt=post_type: self._show_post_type(pt),
+                onClick=lambda _checked=False, pt=post_type: self._show_post_type(pt),
             )
 
         self.stackedWidget.currentChanged.connect(self.onCurrentIndexChanged)
