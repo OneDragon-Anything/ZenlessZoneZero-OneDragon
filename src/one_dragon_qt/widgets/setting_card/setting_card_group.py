@@ -25,8 +25,8 @@ class SettingCardGroup(FluentSettingCardGroup):
         super().__init__(title, parent=parent)
         # 分组高度只跟随卡片内容，父布局多余空间留在外部，避免卡片与下一组标题之间被拉开
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
-        # qfluentwidgets 默认用 20px，明显大于 Fluent 区块标题；项目规范取 16px 且不用粗体
-        self.titleLabel.setFont(getFont(16, QFont.Weight.Normal))
+        # 分类标题按系统设置保持常规字重，不使用粗体
+        self.titleLabel.setFont(getFont(14, QFont.Weight.Normal))
         self.titleLabel.adjustSize()
         # 标题归本组卡片所有：上方留出区块间距（父布局的 PAGE 再加上这里），下方紧跟卡片
         self.vBoxLayout.setContentsMargins(0, top_spacing, 0, 0)

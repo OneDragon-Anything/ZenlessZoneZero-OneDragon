@@ -14,6 +14,7 @@ from one_dragon_qt.widgets.column import Column, PageColumn
 from one_dragon_qt.widgets.combo_box import ComboBox
 from one_dragon_qt.widgets.dwm_dialog import MessageBox
 from one_dragon_qt.widgets.editable_combo_box import EditableComboBox
+from one_dragon_qt.widgets.label import StrongBodyLabel
 from one_dragon_qt.widgets.row import Row
 from one_dragon_qt.widgets.setting_card.combo_box_setting_card import (
     ComboBoxSettingCard,
@@ -124,7 +125,7 @@ class WitheredDomainChallengeConfigInterface(VerticalScrollInterface):
         cards.add_widget(self.path_finding_opt)
 
         go_in_1_step_widget = Column()
-        go_in_1_step_title = BodyLabel(text=gt('一步可达时前往'))
+        go_in_1_step_title = StrongBodyLabel(text=gt('一步可达时前往'))
         go_in_1_step_title.pixelFontSize = 16
         go_in_1_step_widget.v_layout.addWidget(go_in_1_step_title)
         self.go_in_1_step_input = PlainTextEdit()
@@ -132,7 +133,7 @@ class WitheredDomainChallengeConfigInterface(VerticalScrollInterface):
         go_in_1_step_widget.v_layout.addWidget(self.go_in_1_step_input)
 
         waypoint_widget = Column()
-        waypoint_title = BodyLabel(text=gt('优先途经点'))
+        waypoint_title = StrongBodyLabel(text=gt('优先途经点'))
         waypoint_title.pixelFontSize = 16
         waypoint_widget.v_layout.addWidget(waypoint_title)
         self.waypoint_input = PlainTextEdit()
@@ -140,7 +141,7 @@ class WitheredDomainChallengeConfigInterface(VerticalScrollInterface):
         waypoint_widget.v_layout.addWidget(self.waypoint_input)
 
         avoid_widget = Column()
-        avoid_title = BodyLabel(text=gt('避免途经点'))
+        avoid_title = StrongBodyLabel(text=gt('避免途经点'))
         avoid_title.pixelFontSize = 16
         avoid_widget.v_layout.addWidget(avoid_title)
         self.avoid_input = PlainTextEdit()
@@ -159,14 +160,14 @@ class WitheredDomainChallengeConfigInterface(VerticalScrollInterface):
     def _init_right_part(self) -> QWidget:
         widget = Column()
 
-        resonium_title = BodyLabel(text=gt('奖励优先级'))
+        resonium_title = StrongBodyLabel(text=gt('奖励优先级'))
         resonium_title.pixelFontSize = 16
         widget.add_widget(resonium_title)
         self.resonium_priority_input = PlainTextEdit()
         self.resonium_priority_input.textChanged.connect(self._on_resonium_priority_changed)
         widget.add_widget(self.resonium_priority_input)
 
-        event_priority_title = BodyLabel(text=gt('选项优先级'))
+        event_priority_title = StrongBodyLabel(text=gt('选项优先级'))
         event_priority_title.pixelFontSize = 16
         event_priority_title.setVisible(False)
         widget.add_widget(event_priority_title)

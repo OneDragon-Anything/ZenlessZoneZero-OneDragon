@@ -122,7 +122,7 @@ class ColorChannelDialog(QDialog):
         # 色彩空间标题
         title_label = QLabel(f"{space_name} 色彩空间")
         title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        title_label.setStyleSheet("font-size: 14px; margin: 5px;")
+        title_label.setStyleSheet("font-weight: bold; font-size: 14px; margin: 5px;")
         row_layout.addWidget(title_label)
 
         # 通道图像容器
@@ -147,7 +147,7 @@ class ColorChannelDialog(QDialog):
         # 通道标题
         title_label = QLabel(title)
         title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        title_label.setStyleSheet("font-size: 12px; margin: 5px;")
+        title_label.setStyleSheet("font-size: 12px; font-weight: bold; margin: 5px;")
         layout.addWidget(title_label)
 
         # 通道图像

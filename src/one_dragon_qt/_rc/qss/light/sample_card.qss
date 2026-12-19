@@ -1,14 +1,14 @@
 #titleLabel {
     color: black;
-    font: 14px 'Segoe UI', 'Microsoft YaHei', 'PingFang SC';
+    font: 700 14px 'Microsoft YaHei UI';
 }
 
 #contentLabel {
     color: rgb(118, 118, 118);
-    font: 12px 'Segoe UI', 'Microsoft YaHei', 'PingFang SC';
+    font: 12px 'Microsoft YaHei UI';
 }
 
 #viewTitleLabel {
     color: black;
-    font: 20px "Segoe UI", "Microsoft YaHei", 'PingFang SC';
+    font: 600 20px 'Microsoft YaHei UI';
 }

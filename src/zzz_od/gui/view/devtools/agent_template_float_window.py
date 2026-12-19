@@ -22,7 +22,7 @@ from qfluentwidgets import (
 )
 
 from one_dragon.utils.i18_utils import gt
-from one_dragon_qt.widgets.label import BodyLabel
+from one_dragon_qt.widgets.label import StrongBodyLabel
 from zzz_od.gui.view.devtools.agent_template_widgets import ImageSlot, KeyCapRow
 
 
@@ -129,7 +129,7 @@ class AgentTemplateFloatWindow(QWidget):
         name_row = QHBoxLayout()
         name_row.setContentsMargins(0, 0, 0, 0)
         name_row.setSpacing(8)
-        self.name_label = BodyLabel()
+        self.name_label = StrongBodyLabel()
         self.name_label.pixelFontSize = 16
         name_row.addWidget(self.name_label)
         self.name_caps = KeyCapRow()

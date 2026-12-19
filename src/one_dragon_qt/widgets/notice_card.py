@@ -792,8 +792,8 @@ class NoticePostDelegate(QStyledItemDelegate):
 
     def __init__(self, parent=None):
         QStyledItemDelegate.__init__(self, parent)
-        self.title_font = QFont("Microsoft YaHei", 10)
-        self.date_font = QFont("Microsoft YaHei", 10)
+        self.title_font = QFont("Microsoft YaHei UI", 10)
+        self.date_font = QFont("Microsoft YaHei UI", 10)
         self._hover_row = -1
 
     def setHoverRow(self, row: int):

@@ -6,10 +6,12 @@ from PySide6.QtWidgets import QApplication
 from qfluentwidgets import Theme, setTheme
 
 from one_dragon_qt.app.directory_picker import DirectoryPickerWindow
+from one_dragon_qt.services.styles_manager import configure_ui_font
 from one_dragon_qt.utils.animation_utils import configure_animation_timing
 
 if __name__ == '__main__':
     app = QApplication(sys.argv)
+    configure_ui_font()
     configure_animation_timing()
     setTheme(Theme['AUTO'])
 

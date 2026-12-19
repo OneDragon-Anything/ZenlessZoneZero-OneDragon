@@ -14,6 +14,9 @@ from qfluentwidgets import (
     LargeTitleLabel as _LargeTitleLabel,
 )
 from qfluentwidgets import (
+    StrongBodyLabel as _StrongBodyLabel,
+)
+from qfluentwidgets import (
     SubtitleLabel as _SubtitleLabel,
 )
 from qfluentwidgets import (
@@ -34,24 +37,29 @@ class BodyLabel(_BodyLabel):
         return getFont(14, QFont.Weight.Normal)
 
 
+class StrongBodyLabel(_StrongBodyLabel):
+    def getFont(self) -> QFont:
+        return getFont(14, QFont.Weight.DemiBold)
+
+
 class SubtitleLabel(_SubtitleLabel):
     def getFont(self) -> QFont:
-        return getFont(20, QFont.Weight.Normal)
+        return getFont(20, QFont.Weight.DemiBold)
 
 
 class TitleLabel(_TitleLabel):
     def getFont(self) -> QFont:
-        return getFont(28, QFont.Weight.Normal)
+        return getFont(28, QFont.Weight.DemiBold)
 
 
 class LargeTitleLabel(_LargeTitleLabel):
     def getFont(self) -> QFont:
-        return getFont(40, QFont.Weight.Normal)
+        return getFont(40, QFont.Weight.DemiBold)
 
 
 class DisplayLabel(_DisplayLabel):
     def getFont(self) -> QFont:
-        return getFont(68, QFont.Weight.Normal)
+        return getFont(68, QFont.Weight.DemiBold)
 
 
 class EllipsisLabel(QLabel):

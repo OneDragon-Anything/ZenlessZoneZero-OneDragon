@@ -24,11 +24,12 @@ from qfluentwidgets import (
     setTheme,
 )
 
+from one_dragon_qt.services.styles_manager import configure_ui_font
 from one_dragon_qt.widgets.draggable_list import DraggableList
 from one_dragon_qt.widgets.dwm_dialog import MessageBoxBase
 from one_dragon_qt.widgets.fast_scroll_area import FastScrollArea
 from one_dragon_qt.widgets.info_bar import InfoBar
-from one_dragon_qt.widgets.label import SubtitleLabel
+from one_dragon_qt.widgets.label import StrongBodyLabel, SubtitleLabel
 
 
 class TaskItem:
@@ -64,7 +65,7 @@ class TaskItemWidget(CardWidget):
         layout.addWidget(self.priority_label)
 
         # 标题标签
-        self.title_label = BodyLabel(task.title)
+        self.title_label = StrongBodyLabel(task.title)
         self.title_label.setWordWrap(True)
         layout.addWidget(self.title_label, 1)
 
@@ -90,6 +91,7 @@ class TaskItemWidget(CardWidget):
                 f"color: white; "
                 f"padding: 4px 8px; "
                 f"border-radius: 4px; "
+                f"font-weight: bold; "
                 f" }}"
             )
             self.priority_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -220,7 +222,7 @@ class DraggableListDemo(FluentWindow):
         layout.addWidget(info_label)
 
         # 创建可拖动列表
-        list_title = BodyLabel("任务列表（可拖拽调整顺序，带滚动区域）")
+        list_title = StrongBodyLabel("任务列表（可拖拽调整顺序，带滚动区域）")
         list_title.pixelFontSize = 16
         layout.addWidget(list_title)
 
@@ -373,6 +375,7 @@ class DraggableListDemo(FluentWindow):
 def main() -> None:
     """主函数"""
     app = QApplication(sys.argv)
+    configure_ui_font()
     window = DraggableListDemo()
     window.show()
     sys.exit(app.exec())

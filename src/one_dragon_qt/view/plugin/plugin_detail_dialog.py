@@ -33,6 +33,7 @@ from qfluentwidgets import (
 from one_dragon.utils.i18_utils import gt
 from one_dragon_qt.widgets.dwm_dialog import MaskDialogBase
 from one_dragon_qt.widgets.fast_scroll_area import FastScrollArea
+from one_dragon_qt.widgets.label import StrongBodyLabel
 from one_dragon_qt.widgets.plugin_card import CHANNEL_DEV
 
 ACTION_SUBSCRIBE = 'subscribe'
@@ -133,7 +134,7 @@ class HtmlView(TextBrowser):
             closing, _level, _attrs = match.groups()
             if closing:
                 return '</p>'
-            return '<p style="font-size: 15px;">'
+            return '<p style="font-size: 15px; font-weight: 600;">'
 
         return cls.HEADING_TAG_PATTERN.sub(replace, html)
 
@@ -220,6 +221,7 @@ class PluginDetailDialog(MaskDialogBase):
         icon.setFixedSize(52, 52)
         font = icon.font()
         font.setPointSize(20)
+        font.setBold(True)
         icon.setFont(font)
         setCustomStyleSheet(
             icon,
@@ -240,7 +242,7 @@ class PluginDetailDialog(MaskDialogBase):
         text_box.setContentsMargins(0, 0, 0, 0)
         text_box.setSpacing(4)
 
-        title = BodyLabel(header)
+        title = StrongBodyLabel(header)
         title.setText(self._data.title)
         font = title.font()
         font.setPointSize(16)
@@ -351,7 +353,7 @@ class PluginDetailDialog(MaskDialogBase):
         layout = QVBoxLayout(card)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(6)
-        section_title = BodyLabel(card)
+        section_title = StrongBodyLabel(card)
         section_title.setText(title)
         section_title.pixelFontSize = 16
         layout.addWidget(section_title)

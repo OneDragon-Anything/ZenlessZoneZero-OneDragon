@@ -49,7 +49,8 @@ class PhosPivot(Pivot):
         item = PhosPivotItem(text, self)
         if icon:
             item.setIcon(icon)
-        font = QFont("Microsoft YaHei", 12)
+        font = QFont("Microsoft YaHei UI", 12)
+        font.setWeight(QFont.Weight.Bold)
         font.setHintingPreference(QFont.HintingPreference.PreferFullHinting)
         item.setFont(font)
         self.insertWidget(index, routeKey, item, onClick)

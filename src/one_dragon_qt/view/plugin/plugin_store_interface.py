@@ -28,7 +28,7 @@ from one_dragon.base.operation.one_dragon_context import OneDragonContext
 from one_dragon.utils.i18_utils import gt
 from one_dragon_qt.services.plugin_cover_service import PluginCoverService
 from one_dragon_qt.view.plugin.plugin_operation_mixin import PluginOperationMixin
-from one_dragon_qt.widgets.label import BodyLabel
+from one_dragon_qt.widgets.label import StrongBodyLabel
 from one_dragon_qt.widgets.plugin_card import (
     BADGE_INSTALLED,
     BADGE_NONE,
@@ -112,7 +112,7 @@ class PluginStoreInterface(PluginOperationMixin, VerticalScrollInterface):
         self.status_label.setVisible(False)
         layout.addWidget(self.status_label)
 
-        self.featured_label = BodyLabel(gt('本期推荐'), content)
+        self.featured_label = StrongBodyLabel(gt('本期推荐'), content)
         self.featured_label.pixelFontSize = 16
         self.featured_label.setVisible(False)
         layout.addWidget(self.featured_label)
@@ -121,7 +121,7 @@ class PluginStoreInterface(PluginOperationMixin, VerticalScrollInterface):
         self.featured_grid.setVisible(False)
         layout.addWidget(self.featured_grid)
 
-        self.list_label = BodyLabel(gt('全部插件'), content)
+        self.list_label = StrongBodyLabel(gt('全部插件'), content)
         self.list_label.pixelFontSize = 16
         self.list_label.setVisible(False)
         layout.addWidget(self.list_label)

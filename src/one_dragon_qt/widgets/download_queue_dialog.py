@@ -23,7 +23,7 @@ from one_dragon_qt.services.download_queue_service import (
 )
 from one_dragon_qt.widgets.dwm_dialog import MessageBoxBase
 from one_dragon_qt.widgets.fast_scroll_area import FastScrollArea
-from one_dragon_qt.widgets.label import SubtitleLabel
+from one_dragon_qt.widgets.label import StrongBodyLabel, SubtitleLabel
 
 
 class ElidedCaptionLabel(CaptionLabel):
@@ -89,7 +89,7 @@ class DownloadQueueItemWidget(QWidget):
         name_layout = QVBoxLayout(self.name_widget)
         name_layout.setContentsMargins(0, 0, 0, 0)
         name_layout.setSpacing(3)
-        self.title_label = BodyLabel(task.spec.title)
+        self.title_label = StrongBodyLabel(task.spec.title)
         self.title_label.setToolTip(task.spec.title)
         self.version_label = ElidedCaptionLabel(self._version_text())
         self.version_label.setSizePolicy(

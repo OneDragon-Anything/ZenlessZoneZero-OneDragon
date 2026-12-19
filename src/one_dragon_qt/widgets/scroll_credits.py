@@ -83,8 +83,9 @@ class ScrollCreditsWidget(QWidget):
             QLabel {{
                 color: {text_color};
                 font-size: 32px;
+                font-weight: bold;
                 margin-bottom: 30px;
-                font-family: Arial, sans-serif;
+                font-family: 'Microsoft YaHei UI';
             }}
         """)
         self.content_layout.addWidget(self.title_label)
@@ -96,8 +97,9 @@ class ScrollCreditsWidget(QWidget):
             QLabel {{
                 color: {text_color};
                 font-size: 24px;
+                font-weight: bold;
                 margin-bottom: 20px;
-                font-family: Arial, sans-serif;
+                font-family: 'Microsoft YaHei UI';
             }}
         """)
         self.content_layout.addWidget(self.subtitle_label)
@@ -117,9 +119,10 @@ class ScrollCreditsWidget(QWidget):
             QLabel {{
                 color: {text_color};
                 font-size: 20px;
+                font-weight: bold;
                 margin-top: 80px;
                 margin-bottom: 40px;
-                font-family: Arial, sans-serif;
+                font-family: 'Microsoft YaHei UI';
             }}
         """)
         self.content_layout.addWidget(self.end_label)
@@ -306,8 +309,9 @@ class ScrollCreditsWidget(QWidget):
                 QLabel {{
                     color: {text_color};  /* 根据主题设置文字颜色 */
                     font-size: 20px;
+                    font-weight: bold;
                     padding: 10px;
-                    font-family: Arial, sans-serif;
+                    font-family: 'Microsoft YaHei UI';
                     border-bottom: 1px solid {border_color};
                     margin-bottom: 10px;
                 }}
@@ -330,8 +334,9 @@ class ScrollCreditsWidget(QWidget):
             QLabel {{
                 color: {main_text_color};  /* 根据主题设置文字颜色 */
                 font-size: 18px;
+                font-weight: bold;
                 padding: 5px;
-                font-family: Arial, sans-serif;
+                font-family: 'Microsoft YaHei UI';
             }}
         """)
 
@@ -351,7 +356,7 @@ class ScrollCreditsWidget(QWidget):
                     color: {secondary_text_color};  /* 根据主题设置文字颜色 */
                     font-size: 16px;
                     padding: 10px 20px;  /* 增加内边距以适应多行文本 */
-                    font-family: Arial, sans-serif;
+                    font-family: 'Microsoft YaHei UI';
                 }}
             """)
             layout.addWidget(members_label)
@@ -367,7 +372,7 @@ class ScrollCreditsWidget(QWidget):
                     font-size: 16px;
                     padding: 5px;
                     font-style: italic;
-                    font-family: Arial, sans-serif;
+                    font-family: 'Microsoft YaHei UI';
                 }}
             """)
             layout.addWidget(role_label)
@@ -382,7 +387,7 @@ class ScrollCreditsWidget(QWidget):
                     color: {light_text_color};  /* 根据主题设置文字颜色 */
                     font-size: 14px;
                     padding: 5px;
-                    font-family: Arial, sans-serif;
+                    font-family: 'Microsoft YaHei UI';
                 }}
             """)
             layout.addWidget(contributions_label)

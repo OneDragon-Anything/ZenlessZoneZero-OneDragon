@@ -91,6 +91,7 @@ class StepIndicator(QWidget):
                     border-radius: 15px;
                     background-color: #f0f0f0;
                     color: #666;
+                    font-weight: bold;
                 }
             """)
             circle.setText(str(i + 1))
@@ -130,11 +131,12 @@ class StepIndicator(QWidget):
                         border-radius: 15px;
                         background-color: #00a86b;
                         color: white;
+                        font-weight: bold;
                         font-size: 16px;
                     }
                 """)
                 circle.setText("✓")
-                name_label.setStyleSheet("color: #00a86b;")
+                name_label.setStyleSheet("color: #00a86b; font-weight: bold;")
             elif i == step:
                 circle.setStyleSheet("""
                     QLabel {
@@ -142,11 +144,12 @@ class StepIndicator(QWidget):
                         border-radius: 15px;
                         background-color: #0078d4;
                         color: white;
+                        font-weight: bold;
                         font-size: 14px;
                     }
                 """)
                 circle.setText(str(i + 1))
-                name_label.setStyleSheet("color: #0078d4;")
+                name_label.setStyleSheet("color: #0078d4; font-weight: bold;")
             else:
                 circle.setStyleSheet("""
                     QLabel {
@@ -154,6 +157,7 @@ class StepIndicator(QWidget):
                         border-radius: 15px;
                         background-color: #f0f0f0;
                         color: #666;
+                        font-weight: bold;
                         font-size: 14px;
                     }
                 """)
@@ -169,11 +173,12 @@ class StepIndicator(QWidget):
                     border-radius: 15px;
                     background-color: #ff8c00;
                     color: white;
+                    font-weight: bold;
                     font-size: 16px;
                 }
             """)
             circle.setText("!")
-            name_label.setStyleSheet("color: #ff8c00;")
+            name_label.setStyleSheet("color: #ff8c00; font-weight: bold;")
 
 
 class InstallStepWidget(QWidget):
@@ -264,7 +269,7 @@ class InstallStepWidget(QWidget):
         if all_completed:
             self.is_completed = True
             self.status_label.setText(gt('✓ 已满足所有条件'))
-            self.status_label.setStyleSheet("color: #00a86b;")
+            self.status_label.setStyleSheet("color: #00a86b; font-weight: bold;")
         elif has_pending:
             self.is_completed = False
             if self.is_optional:
@@ -291,7 +296,7 @@ class InstallStepWidget(QWidget):
     def skip_step(self):
         self.is_skipped = True
         self.status_label.setText(gt('⚠ 已跳过此步骤'))
-        self.status_label.setStyleSheet("color: #ff8c00;")
+        self.status_label.setStyleSheet("color: #ff8c00; font-weight: bold;")
         self.step_skipped.emit()
 
     def on_install_finished(self, success: bool):
@@ -299,7 +304,7 @@ class InstallStepWidget(QWidget):
             return
         if not success:  # 失败了 重置进度
             self.status_label.setText(gt('✗ 安装失败'))
-            self.status_label.setStyleSheet("color: #d13438;")
+            self.status_label.setStyleSheet("color: #d13438; font-weight: bold;")
             self.installing_idx = -1
 
             # 安装失败时自动打开帮助文档
@@ -328,7 +333,7 @@ class InstallStepWidget(QWidget):
                 # 所有安装完成
                 self.is_completed = True
                 self.status_label.setText(gt('✓ 安装完成'))
-                self.status_label.setStyleSheet("color: #00a86b;")
+                self.status_label.setStyleSheet("color: #00a86b; font-weight: bold;")
                 self.installing_idx = -1
                 self.step_completed.emit(True)
 

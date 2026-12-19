@@ -1,6 +1,21 @@
 from enum import Enum
-from qfluentwidgets import StyleSheetBase, Theme, qconfig
-from .._rc import resource
+
+from PySide6.QtWidgets import QApplication
+from qfluentwidgets import StyleSheetBase, Theme, qconfig, setFontFamilies
+
+from one_dragon_qt._rc import resource
+
+_UI_FONT_FAMILY: str = 'Microsoft YaHei UI'
+
+
+def configure_ui_font() -> None:
+    """统一 Qt 界面字体为微软雅黑 UI（含粗体），避免中英文混排回退到不同字体。"""
+    setFontFamilies([_UI_FONT_FAMILY], save=False)
+    app = QApplication.instance()
+    if isinstance(app, QApplication):
+        font = app.font()
+        font.setFamilies([_UI_FONT_FAMILY])
+        app.setFont(font)
 
 
 def fake_init() -> bool:

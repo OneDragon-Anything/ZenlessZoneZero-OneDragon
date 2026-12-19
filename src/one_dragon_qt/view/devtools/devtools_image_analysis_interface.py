@@ -36,7 +36,7 @@ from one_dragon_qt.widgets.color_tip import ColorTip
 from one_dragon_qt.widgets.dwm_dialog import MessageBoxBase
 from one_dragon_qt.widgets.fast_scroll_area import FastScrollArea
 from one_dragon_qt.widgets.info_bar import InfoBar, InfoBarPosition
-from one_dragon_qt.widgets.label import SubtitleLabel
+from one_dragon_qt.widgets.label import StrongBodyLabel, SubtitleLabel
 from one_dragon_qt.widgets.vertical_scroll_interface import VerticalScrollInterface
 from one_dragon_qt.widgets.zoomable_image_label import ZoomableClickImageLabel
 
@@ -286,7 +286,7 @@ class DevtoolsImageAnalysisInterface(VerticalScrollInterface):
         self.param_layout.setContentsMargins(12, 8, 12, 8)
         self.param_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
 
-        self.param_title_label = BodyLabel(gt('参数设置'))
+        self.param_title_label = StrongBodyLabel(gt('参数设置'))
         self.param_title_label.pixelFontSize = 16
         self.param_layout.addWidget(self.param_title_label)
 

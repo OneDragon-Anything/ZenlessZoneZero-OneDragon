@@ -25,7 +25,6 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 from qfluentwidgets import (
-    BodyLabel,
     CaptionLabel,
     FlowLayout,
     FluentIcon,
@@ -37,6 +36,7 @@ from qfluentwidgets import (
 )
 
 from one_dragon.utils.i18_utils import gt
+from one_dragon_qt.widgets.label import StrongBodyLabel
 
 CARD_WIDTH = 300
 CARD_HEIGHT = 188
@@ -223,16 +223,17 @@ class PluginCard(QWidget):
         self.badge_label.setVisible(False)
         self.badge_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
 
-        self.title_label: BodyLabel = BodyLabel(self)
+        self.title_label: StrongBodyLabel = StrongBodyLabel(self)
         self.title_label.setText(title)
         self.title_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         title_font = self.title_label.font()
         title_font.setPointSize(14)
+        title_font.setBold(True)
         self.title_label.setFont(title_font)
         setCustomStyleSheet(
             self.title_label,
-            'BodyLabel { color: #ffffff; background: transparent; }',
-            'BodyLabel { color: #ffffff; background: transparent; }',
+            'StrongBodyLabel { color: #ffffff; background: transparent; }',
+            'StrongBodyLabel { color: #ffffff; background: transparent; }',
         )
 
         self.meta_label: CaptionLabel = CaptionLabel(self)
@@ -481,6 +482,7 @@ class PluginCard(QWidget):
 
         initial_font = QFont(self.font())
         initial_font.setPointSize(46)
+        initial_font.setBold(True)
         painter.setFont(initial_font)
         painter.setPen(QColor(255, 255, 255, 26))
         painter.drawText(

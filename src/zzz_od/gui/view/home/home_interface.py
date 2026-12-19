@@ -403,7 +403,7 @@ class HomeInterface(BaseInterface):
         # 启动游戏按钮布局
         self.start_button = PillPushButton(FluentIcon.PLAY_SOLID, '启动一条龙')
         self.start_button.setObjectName("start_button")
-        self.start_button.setFont(QFont("Microsoft YaHei", 16))
+        self.start_button.setFont(QFont("Microsoft YaHei UI", 16, QFont.Weight.Bold))
         self.start_button.setFixedHeight(48)
         self.start_button.setMinimumWidth(180)
         self.start_button.clicked.connect(self._on_start_game)

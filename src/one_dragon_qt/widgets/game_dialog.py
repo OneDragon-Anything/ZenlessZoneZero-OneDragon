@@ -31,7 +31,7 @@ class GameDialog(MaskDialogBase):
 
         for char in self.text:
             label = QLabel(char, self)
-            label.setFont(QFont("Microsoft YaHei", 12))
+            label.setFont(QFont("Microsoft YaHei UI", 12, QFont.Weight.Bold))
             label.setAlignment(Qt.AlignmentFlag.AlignCenter)
             self.viewLayout.addWidget(label)
             self.labels.append(label)

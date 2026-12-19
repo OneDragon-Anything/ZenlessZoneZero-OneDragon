@@ -143,7 +143,7 @@ class KeyCap(QWidget):
         QWidget.__init__(self, parent)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self._text: str = text
-        self._font: QFont = getFont(12, QFont.Weight.Normal)
+        self._font: QFont = getFont(12, QFont.Weight.DemiBold)
 
     def sizeHint(self) -> QSize:
         text_width = QFontMetrics(self._font).horizontalAdvance(self._text)
