@@ -543,6 +543,10 @@ class DevtoolsScreenManageInterface(VerticalScrollInterface, HistoryMixin):
         self._update_image_display()
         self._update_area_table_display()
 
+    def _invalidate_area_table_signature(self) -> None:
+        """原地修改模型后清掉签名，避免撤销撞旧签名跳过表格重建。"""
+        self._area_table_signature = None
+
     def _update_area_table_display(self):
         """更新区域表格的显示。"""
         self.area_table.blockSignals(True)
@@ -858,6 +862,7 @@ class DevtoolsScreenManageInterface(VerticalScrollInterface, HistoryMixin):
 
         old_value = area_item.area_type
         area_item.area_type = new_value
+        self._invalidate_area_table_signature()
         self.area_table_row_selected = row_idx
 
         table_change = {
@@ -996,6 +1001,7 @@ class DevtoolsScreenManageInterface(VerticalScrollInterface, HistoryMixin):
             return
 
         setattr(area_item, attr_name, new_value)
+        self._invalidate_area_table_signature()
         table_change = {
             'type': 'table_edit',
             'row_index': self.area_table_row_selected,
@@ -1014,6 +1020,7 @@ class DevtoolsScreenManageInterface(VerticalScrollInterface, HistoryMixin):
         if button_idx is not None:
             row_idx = self.area_table.indexAt(button_idx.pos()).row()
             self.chosen_screen.remove_area_by_idx(row_idx)
+            self._invalidate_area_table_signature()
             self.area_table.removeRow(row_idx)
             self._image_update.signal.emit()
 
@@ -1049,6 +1056,7 @@ class DevtoolsScreenManageInterface(VerticalScrollInterface, HistoryMixin):
         try:
             new_value = handler(text) if handler is not None else text
             setattr(area_item, attr_name, new_value)
+            self._invalidate_area_table_signature()
             if attr_name == 'pc_rect':
                 self._image_update.signal.emit()
         except Exception as e:
@@ -1109,6 +1117,7 @@ class DevtoolsScreenManageInterface(VerticalScrollInterface, HistoryMixin):
         self.area_table.blockSignals(False)
 
         area_item.pc_rect = Rect(x1, y1, x2, y2)
+        self._invalidate_area_table_signature()
         self._image_update.signal.emit()
 
         # 更新撤回按钮
@@ -1123,6 +1132,7 @@ class DevtoolsScreenManageInterface(VerticalScrollInterface, HistoryMixin):
             if row_idx < 0 or row_idx >= len(self.chosen_screen.area_list):
                 return
             self.chosen_screen.area_list[row_idx].id_mark = btn.isChecked()
+            self._invalidate_area_table_signature()
 
     def on_area_table_cell_clicked(self, row: int, column: int):
         if self.area_table_row_selected == row:
@@ -1161,6 +1171,7 @@ class DevtoolsScreenManageInterface(VerticalScrollInterface, HistoryMixin):
         """
         if self.chosen_screen is None:
             return
+        self._invalidate_area_table_signature()
 
         if change_record.get('type') == 'table_edit':
             # 处理表格编辑的撤回
@@ -1213,6 +1224,7 @@ class DevtoolsScreenManageInterface(VerticalScrollInterface, HistoryMixin):
         """
         if self.chosen_screen is None:
             return
+        self._invalidate_area_table_signature()
 
         if change_record.get('type') == 'table_edit':
             # 处理表格编辑的恢复
