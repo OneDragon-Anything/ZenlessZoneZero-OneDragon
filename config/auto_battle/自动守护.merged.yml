@@ -8943,34 +8943,11 @@
           "seconds_add": -1
           "state": "自定义-失衡时间"
         - "op_name": "设置状态"
-          "seconds": 5
+          "seconds": 3
           "state": "自定义-动作不打断"
         - "op_name": "按键-终结技"
           "post_delay": 0.1
           "repeat": 10
-        - "op_name": "等待秒数"
-          "seconds": 1
-        - "agent_name": "南宫羽"
-          "op_name": "按键-切换角色"
-        - "op_name": "等待秒数"
-          "seconds": 1
-        - "agent_name": "南宫羽"
-          "op_name": "按键-切换角色"
-        - "op_name": "等待秒数"
-          "seconds": 1
-        - "agent_name": "南宫羽"
-          "op_name": "按键-切换角色"
-        - "op_name": "等待秒数"
-          "seconds": 1
-        - "agent_name": "南宫羽"
-          "op_name": "按键-切换角色"
-        - "op_name": "等待秒数"
-          "seconds": 1
-        - "agent_name": "南宫羽"
-          "op_name": "按键-切换角色"
-        - "op_name": "设置状态"
-          "seconds": 2
-          "state": "自定义-南宫羽-可爱地雷飞天撞"
         "states": "[自定义-终结技被强制释放, 0, 1]"
       - "debug_name": "南宫羽-黄光支援"
         "operations":
@@ -8982,9 +8959,6 @@
           "repeat": 15
         - "op_name": "等待秒数"
           "seconds": 0.5
-        - "op_name": "设置状态"
-          "seconds": 0.5
-          "state": "自定义-黄光切人后摇"
         "states": "[自定义-黄光切人, 0, 1]"
       - "operations":
         - "op_name": "设置状态"
@@ -9007,53 +8981,24 @@
           "state": "自定义-动作不打断"
         - "op_name": "等待秒数"
           "seconds": 2
-        - "op_name": "设置状态"
-          "seconds": 2
-          "state": "自定义-南宫羽-可爱地雷飞天撞"
         "states": "[自定义-连携换人, 0, 0.5]"
       - "debug_name": "切人后等待"
         "operations":
         - "op_name": "等待秒数"
           "seconds": 0.3
         "states": "([按键-切换角色-下一个, 0, 0.3]|[按键-切换角色-上一个, 0, 0.3])"
-      - "debug_name": "南宫羽-终结技"
+      - "debug_name": "南宫羽-终结技（重拍>50接长按）"
+        "interrupt_states": "[南宫羽-重拍]{0, 49}"
         "operations":
         - "op_name": "设置状态"
           "seconds_add": -1
           "state": "自定义-失衡时间"
         - "op_name": "设置状态"
-          "seconds": 5
+          "seconds": 3
           "state": "自定义-动作不打断"
         - "op_name": "按键-终结技"
           "post_delay": 0.1
           "repeat": 10
-        - "op_name": "等待秒数"
-          "seconds": 1
-        - "agent_name": "南宫羽"
-          "op_name": "按键-切换角色"
-        - "op_name": "等待秒数"
-          "seconds": 1
-        - "agent_name": "南宫羽"
-          "op_name": "按键-切换角色"
-        - "op_name": "等待秒数"
-          "seconds": 1
-        - "agent_name": "南宫羽"
-          "op_name": "按键-切换角色"
-        - "op_name": "等待秒数"
-          "seconds": 1
-        - "agent_name": "南宫羽"
-          "op_name": "按键-切换角色"
-        - "op_name": "等待秒数"
-          "seconds": 1
-        - "agent_name": "南宫羽"
-          "op_name": "按键-切换角色"
-        - "op_name": "设置状态"
-          "seconds": 2
-          "state": "自定义-南宫羽-可爱地雷飞天撞"
-        "states": "[南宫羽-终结技可用] & ![自定义-失衡时间, 0, 15]"
-      - "debug_name": "可爱地雷飞天撞-长按普攻"
-        "interrupt_states": "[南宫羽-重拍]{0, 39}"
-        "operations":
         - "op_name": "设置状态"
           "seconds": 6
           "state": "自定义-动作不打断"
@@ -9092,22 +9037,69 @@
         - "op_name": "等待秒数"
           "seconds": 0.5
         - "op_name": "按键-普通攻击-松开"
-        "states": "[自定义-南宫羽-可爱地雷飞天撞, -2, 0] & [南宫羽-重拍]{40, 100}"
-      - "debug_name": "可爱地雷飞天撞-合轴"
+        "states": "[南宫羽-终结技可用] & ![自定义-失衡时间, 0, 15] & [南宫羽-重拍]{50, 100}"
+      - "debug_name": "南宫羽-终结技"
         "operations":
+        - "op_name": "设置状态"
+          "seconds_add": -1
+          "state": "自定义-失衡时间"
+        - "op_name": "设置状态"
+          "seconds": 3
+          "state": "自定义-动作不打断"
+        - "op_name": "按键-终结技"
+          "post_delay": 0.1
+          "repeat": 10
+        "states": "[南宫羽-终结技可用] & ![自定义-失衡时间, 0, 15]"
+      - "debug_name": "南宫羽-重拍过50强特接长按"
+        "interrupt_states": "[南宫羽-重拍]{0, 49}"
+        "operations":
+        - "op_name": "设置状态"
+          "seconds": 1.2
+          "state": "自定义-动作不打断"
+        - "op_name": "按键-特殊攻击"
+          "post_delay": 0.1
+          "repeat": 12
         - "op_name": "清除状态"
-          "state": "自定义-南宫羽-可爱地雷飞天撞"
+          "state": "自定义-动作不打断"
         - "op_name": "设置状态"
-          "state": "自定义-合轴时间"
-        - "op_name": "按键-普通攻击"
-          "post_delay": 0.1
-          "repeat": 10
+          "seconds": 6
+          "state": "自定义-动作不打断"
         - "op_name": "设置状态"
-          "state": "自定义-合轴时间"
-        - "op_name": "按键-普通攻击"
-          "post_delay": 0.1
-          "repeat": 10
-        "states": "[自定义-南宫羽-可爱地雷飞天撞, -2, 0] & [南宫羽-重拍]{0, 39}"
+          "seconds": 6
+          "state": "自定义-无视闪光"
+        - "op_name": "按键-普通攻击-松开"
+        - "op_name": "按键-普通攻击-按下"
+        - "op_name": "等待秒数"
+          "seconds": 0.5
+        - "op_name": "按键-普通攻击-按下"
+        - "op_name": "等待秒数"
+          "seconds": 0.5
+        - "op_name": "按键-普通攻击-按下"
+        - "op_name": "等待秒数"
+          "seconds": 0.5
+        - "op_name": "按键-普通攻击-按下"
+        - "op_name": "等待秒数"
+          "seconds": 0.5
+        - "op_name": "按键-普通攻击-按下"
+        - "op_name": "等待秒数"
+          "seconds": 0.5
+        - "op_name": "按键-普通攻击-按下"
+        - "op_name": "等待秒数"
+          "seconds": 0.5
+        - "op_name": "按键-普通攻击-按下"
+        - "op_name": "等待秒数"
+          "seconds": 0.5
+        - "op_name": "按键-普通攻击-按下"
+        - "op_name": "等待秒数"
+          "seconds": 0.5
+        - "op_name": "按键-普通攻击-按下"
+        - "op_name": "等待秒数"
+          "seconds": 0.5
+        - "op_name": "按键-普通攻击-按下"
+        - "op_name": "等待秒数"
+          "seconds": 0.5
+        - "op_name": "按键-普通攻击-松开"
+        "states": "[南宫羽-重拍]{50, 100} & [按键可用-特殊攻击]"
       - "debug_name": "南宫羽-合轴离场"
         "operations":
         - "op_name": "设置状态"
