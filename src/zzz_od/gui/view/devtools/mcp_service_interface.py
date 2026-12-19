@@ -16,7 +16,7 @@ from datetime import datetime
 from pathlib import Path
 
 import psutil
-from PySide6.QtCore import QThread, QTimer, Signal
+from PySide6.QtCore import QCoreApplication, QThread, QTimer, Signal
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import QApplication, QWidget
 from qfluentwidgets import (
@@ -44,6 +44,8 @@ LOG_TAIL_MAX_LINES = 30
 STATUS_POLL_INTERVAL_MS = 5000
 LOG_POLL_INTERVAL_MS = 5000
 MESSAGE_MAX_BLOCKS = 300
+# 退出时等待后台操作收尾的上限：重启流程含 probe/stop/start 与状态查询，最慢十余秒
+QUIT_WAIT_TIMEOUT_MS = 15000
 NOISY_ACCESS_LOG_PARTS = (
     '"GET /health HTTP/1.1" 200 OK',
     '"GET /game/status HTTP/1.1" 200 OK',
@@ -213,7 +215,8 @@ def _stop_server() -> str:
 class McpServiceRunner(QThread):
     """把启动/停止/重启这类慢操作放到后台线程，避免阻塞 Qt UI。"""
 
-    finished = Signal(str, str)
+    # 不能叫 finished：会遮蔽 QThread.finished，线程真正退出信号和结果信号混在一起
+    result_ready = Signal(str, str)
 
     def __init__(self, action: str, port: int, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -236,7 +239,7 @@ class McpServiceRunner(QThread):
             msg = '状态已刷新'
         else:
             msg = f'未知操作: {self.action}'
-        self.finished.emit(msg, _query_run_status(self.port))
+        self.result_ready.emit(msg, _query_run_status(self.port))
 
 
 class McpServiceInterface(VerticalScrollInterface):
@@ -267,6 +270,9 @@ class McpServiceInterface(VerticalScrollInterface):
         self._log_timer = QTimer(self)
         self._log_timer.setInterval(LOG_POLL_INTERVAL_MS)
         self._log_timer.timeout.connect(self._poll_server_log)
+        app = QCoreApplication.instance()
+        if app is not None:
+            app.aboutToQuit.connect(self._stop_runner_on_quit)
 
     def get_content_widget(self) -> QWidget:
         """构造 MCP 服务页内容。"""
@@ -360,6 +366,15 @@ class McpServiceInterface(VerticalScrollInterface):
         self._status_timer.stop()
         self._log_timer.stop()
 
+    def _stop_runner_on_quit(self) -> None:
+        """应用退出时等待正在执行的服务操作结束，避免线程运行中被销毁导致进程中止。"""
+        self._status_timer.stop()
+        self._log_timer.stop()
+        runner = self._runner
+        if runner is None or not runner.isRunning():
+            return
+        runner.wait(QUIT_WAIT_TIMEOUT_MS)
+
     def _port(self) -> int:
         """读取端口输入框；非法输入时回退默认端口。"""
         try:
@@ -379,12 +394,14 @@ class McpServiceInterface(VerticalScrollInterface):
         self._set_buttons_enabled(False)
         self._append_message(f'开始执行: {self._action_name(action)}')
         self._runner = McpServiceRunner(action, port, self)
-        self._runner.finished.connect(self._on_action_finished)
+        self._runner.result_ready.connect(self._on_action_finished)
+        # 结果信号在线程 run() 结束前发出，此时线程尚未真正退出；
+        # 回收必须挂到 QThread 原生 finished 上，避免运行中的线程被 deleteLater
+        self._runner.finished.connect(self._runner.deleteLater)
         self._runner.start()
 
     def _on_action_finished(self, msg: str, run_status: str) -> None:
         """服务操作结束后刷新卡片状态并写入消息框。"""
-        runner = self._runner
         self._runner = None
         self.status_card.setContent(msg)
         self.run_status_card.setContent(run_status)
@@ -393,8 +410,6 @@ class McpServiceInterface(VerticalScrollInterface):
         self._append_message(f'服务消息: {msg}')
         self._append_message(f'当前运行状态: {run_status}')
         self._set_buttons_enabled(True)
-        if runner is not None:
-            runner.deleteLater()
 
     def _copy_url(self) -> None:
         """复制当前端口对应的 MCP 地址。"""
