@@ -276,6 +276,9 @@ def main() -> int:
 
 
 if __name__ == '__main__':
+    # 非 UTF-8 控制台（如 cp1252）无法编码中文诊断内容，转义而不是抛编码异常
+    sys.stdout.reconfigure(errors='backslashreplace')
+    sys.stderr.reconfigure(errors='backslashreplace')
     try:
         raise SystemExit(main())
     except Exception as error:
