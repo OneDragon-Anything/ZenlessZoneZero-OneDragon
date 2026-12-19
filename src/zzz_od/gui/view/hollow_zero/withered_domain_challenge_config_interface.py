@@ -52,6 +52,7 @@ class WitheredDomainChallengeConfigInterface(VerticalScrollInterface):
 
         self.ctx: ZContext = ctx
         self.chosen_config: HollowZeroChallengeConfig | None = None
+        self._data_loaded: bool = False
 
     def get_content_widget(self) -> QWidget:
         content_widget = Row()
@@ -186,7 +187,7 @@ class WitheredDomainChallengeConfigInterface(VerticalScrollInterface):
         :return:
         """
         VerticalScrollInterface.on_interface_shown(self)
-        self.ctx.withered_domain.data_service.ensure_loaded()
+        self._data_loaded = self.ctx.withered_domain.data_service.ensure_loaded()
         self._update_whole_display()
 
     def _update_whole_display(self) -> None:
@@ -203,14 +204,15 @@ class WitheredDomainChallengeConfigInterface(VerticalScrollInterface):
         self.delete_btn.setDisabled(not chosen or is_sample)
         self.cancel_btn.setDisabled(not chosen)
 
+        editable = chosen and not is_sample and self._data_loaded
         self.name_opt.setDisabled(not chosen or is_sample)
         self.auto_battle_opt.setDisabled(not chosen or is_sample)
-        self.path_finding_opt.setDisabled(not chosen or is_sample)
+        self.path_finding_opt.setDisabled(not editable)
         self.agents_opt.setDisabled(not chosen or is_sample)
         for agent_btn in self.agent_btn_list:
             agent_btn.setDisabled(not chosen or is_sample)
         self.buy_only_priority_opt.setDisabled(not chosen or is_sample)
-        self.resonium_priority_input.setDisabled(not chosen or is_sample)
+        self.resonium_priority_input.setDisabled(not editable)
         self.event_priority_input.setDisabled(not chosen or is_sample)
 
         self._update_existed_yml_options()
@@ -238,7 +240,9 @@ class WitheredDomainChallengeConfigInterface(VerticalScrollInterface):
 
             self._update_pathfinding_input_display()
 
-        if is_sample:
+        if not self._data_loaded:
+            self._update_error_message('事件/鸣徽数据加载失败，请检查资源文件后重新打开页面')
+        elif is_sample:
             self._update_error_message('当前为默认配置，点击复制后可修改')
         else:
             self._update_error_message('')
@@ -273,9 +277,9 @@ class WitheredDomainChallengeConfigInterface(VerticalScrollInterface):
         is_sample = self.chosen_config is None or self.chosen_config.is_sample
         custom = self.chosen_config is not None and self.chosen_config.path_finding == HollowZeroChallengePathFinding.CUSTOM.value.value
 
-        self.go_in_1_step_input.setDisabled(not chosen or is_sample or not custom)
-        self.waypoint_input.setDisabled(not chosen or is_sample or not custom)
-        self.avoid_input.setDisabled(not chosen or is_sample or not custom)
+        self.go_in_1_step_input.setDisabled(not chosen or is_sample or not custom or not self._data_loaded)
+        self.waypoint_input.setDisabled(not chosen or is_sample or not custom or not self._data_loaded)
+        self.avoid_input.setDisabled(not chosen or is_sample or not custom or not self._data_loaded)
 
         self.pathfinding_widget.setVisible(custom)
         if custom:
@@ -378,7 +382,7 @@ class WitheredDomainChallengeConfigInterface(VerticalScrollInterface):
         self.chosen_config.auto_battle = value
 
     def _on_path_finding_changed(self, index, value) -> None:
-        if self.chosen_config is None:
+        if self.chosen_config is None or not self._data_loaded:
             return
 
         self.chosen_config.path_finding = value
@@ -401,7 +405,7 @@ class WitheredDomainChallengeConfigInterface(VerticalScrollInterface):
             self.error_message.setVisible(True)
 
     def _on_resonium_priority_changed(self) -> None:
-        if self.chosen_config is None:
+        if self.chosen_config is None or not self._data_loaded:
             return
 
         value = self.resonium_priority_input.toPlainText()
@@ -419,7 +423,7 @@ class WitheredDomainChallengeConfigInterface(VerticalScrollInterface):
         self.chosen_config.event_priority = [i.strip() for i in value.split('\n')]
 
     def _on_go_in_1_step_changed(self) -> None:
-        if self.chosen_config is None:
+        if self.chosen_config is None or not self._data_loaded:
             return
 
         value = self.go_in_1_step_input.toPlainText()
@@ -429,7 +433,7 @@ class WitheredDomainChallengeConfigInterface(VerticalScrollInterface):
         self.chosen_config.go_in_1_step = entry_list
 
     def _on_waypoint_changed(self) -> None:
-        if self.chosen_config is None:
+        if self.chosen_config is None or not self._data_loaded:
             return
 
         value = self.waypoint_input.toPlainText()
@@ -439,7 +443,7 @@ class WitheredDomainChallengeConfigInterface(VerticalScrollInterface):
         self.chosen_config.waypoint = entry_list
 
     def _on_avoid_changed(self) -> None:
-        if self.chosen_config is None:
+        if self.chosen_config is None or not self._data_loaded:
             return
 
         value = self.avoid_input.toPlainText()
