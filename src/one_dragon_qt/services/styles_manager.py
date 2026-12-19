@@ -5,16 +5,16 @@ from qfluentwidgets import StyleSheetBase, Theme, qconfig, setFontFamilies
 
 from one_dragon_qt._rc import resource
 
-_UI_FONT_FAMILY: str = 'Microsoft YaHei UI'
+UI_FONT_FAMILIES: list[str] = ['Microsoft YaHei UI', 'Microsoft YaHei']
 
 
 def configure_ui_font() -> None:
-    """统一 Qt 界面字体为微软雅黑 UI（含粗体），避免中英文混排回退到不同字体。"""
-    setFontFamilies([_UI_FONT_FAMILY], save=False)
+    """统一 Qt 界面字体为微软雅黑 UI，缺少时回退微软雅黑。"""
+    setFontFamilies(UI_FONT_FAMILIES, save=False)
     app = QApplication.instance()
     if isinstance(app, QApplication):
         font = app.font()
-        font.setFamilies([_UI_FONT_FAMILY])
+        font.setFamilies(UI_FONT_FAMILIES)
         app.setFont(font)
 
 

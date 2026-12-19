@@ -7,14 +7,14 @@
 #TitleBar[homeMode="false"] > QLabel#titleLabel {
     color: white;
     background: transparent;
-    font: 13px 'Microsoft YaHei UI';
+    font: 13px 'Microsoft YaHei UI', 'Microsoft YaHei';
     padding: 0 4px;
 }
 
 #TitleBar[homeMode="false"] > QPushButton {
     color: white;
     background: transparent;
-    font: 13px 'Microsoft YaHei UI';
+    font: 13px 'Microsoft YaHei UI', 'Microsoft YaHei';
     padding: 0 4px;
     border: none;
 }
@@ -32,7 +32,7 @@
     background-color: rgba(128, 128, 128, 76);
     border-radius: 8px;
     padding: 4px 8px;
-    font: 11px 'Microsoft YaHei UI';
+    font: 11px 'Microsoft YaHei UI', 'Microsoft YaHei';
 }
 
 #TitleBar[homeMode="false"] > #launcherVersionButton,
@@ -85,14 +85,14 @@
 #TitleBar[homeMode="true"] > QLabel#titleLabel {
     color: rgba(236, 240, 245, 230);
     background: transparent;
-    font: 700 13px 'Microsoft YaHei UI';
+    font: 700 13px 'Microsoft YaHei UI', 'Microsoft YaHei';
     padding: 0 4px;
 }
 
 #TitleBar[homeMode="true"] > QPushButton {
     color: rgba(236, 240, 245, 230);
     background: transparent;
-    font: 700 13px 'Microsoft YaHei UI';
+    font: 700 13px 'Microsoft YaHei UI', 'Microsoft YaHei';
     padding: 0 4px;
     border: none;
 }

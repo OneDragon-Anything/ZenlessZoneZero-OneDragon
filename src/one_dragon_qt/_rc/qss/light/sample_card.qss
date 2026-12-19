@@ -1,14 +1,14 @@
 #titleLabel {
     color: black;
-    font: 700 14px 'Microsoft YaHei UI';
+    font: 700 14px 'Microsoft YaHei UI', 'Microsoft YaHei';
 }
 
 #contentLabel {
     color: rgb(118, 118, 118);
-    font: 12px 'Microsoft YaHei UI';
+    font: 12px 'Microsoft YaHei UI', 'Microsoft YaHei';
 }
 
 #viewTitleLabel {
     color: black;
-    font: 600 20px 'Microsoft YaHei UI';
+    font: 600 20px 'Microsoft YaHei UI', 'Microsoft YaHei';
 }

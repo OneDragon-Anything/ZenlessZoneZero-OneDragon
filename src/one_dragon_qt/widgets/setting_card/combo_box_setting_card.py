@@ -190,7 +190,7 @@ class ComboBoxSettingCard(SettingCardBase, AdapterInitMixin):
         self.tag_label.setStyleSheet(
             f"color: {text_color}; background-color: rgba(128, 128, 128, 76);"
             " border-radius: 10px; padding: 0px 10px;"
-            " font: 13px 'Microsoft YaHei UI';"
+            " font: 13px 'Microsoft YaHei UI', 'Microsoft YaHei';"
         )
 
     def setValue(self, value: object, emit_signal: bool = True) -> None:

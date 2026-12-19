@@ -23,6 +23,7 @@ from qfluentwidgets import (
 from one_dragon.base.config.custom_config import BackgroundTypeEnum
 from one_dragon.utils import os_utils
 from one_dragon.utils.log_utils import log
+from one_dragon_qt.services.styles_manager import UI_FONT_FAMILIES
 from one_dragon_qt.services.theme_manager import ThemeManager
 from one_dragon_qt.utils.color_utils import get_foreground_color
 from one_dragon_qt.utils.layout_utils import apply_shadow
@@ -403,7 +404,7 @@ class HomeInterface(BaseInterface):
         # 启动游戏按钮布局
         self.start_button = PillPushButton(FluentIcon.PLAY_SOLID, '启动一条龙')
         self.start_button.setObjectName("start_button")
-        self.start_button.setFont(QFont("Microsoft YaHei UI", 16, QFont.Weight.Bold))
+        self.start_button.setFont(QFont(UI_FONT_FAMILIES, 16, QFont.Weight.Bold))
         self.start_button.setFixedHeight(48)
         self.start_button.setMinimumWidth(180)
         self.start_button.clicked.connect(self._on_start_game)

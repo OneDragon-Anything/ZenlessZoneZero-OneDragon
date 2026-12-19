@@ -6,7 +6,7 @@ QDialog {
 QLabel {
     color: white;
     background: transparent;
-    font: 12px 'Microsoft YaHei UI';
+    font: 12px 'Microsoft YaHei UI', 'Microsoft YaHei';
 }
 
 CloseButton {
