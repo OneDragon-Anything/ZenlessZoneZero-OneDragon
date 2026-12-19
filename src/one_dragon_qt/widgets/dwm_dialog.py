@@ -31,6 +31,7 @@ class _DwmMaskDialogMixin:
     _owner_window: QWidget | None
     _opacity_anim: QPropertyAnimation | None
     _closing: bool
+    _pending_done_code: int | None
     _dwm_ready: bool
 
     def _prepare_dwm(self, parent: QWidget | None) -> None:
@@ -38,6 +39,7 @@ class _DwmMaskDialogMixin:
         self._owner_window = parent.window() if parent is not None else None
         self._opacity_anim = None
         self._closing = False
+        self._pending_done_code = None
         self._dwm_ready = False
 
     def _setup_dwm_window(self) -> None:
@@ -86,24 +88,40 @@ class _DwmMaskDialogMixin:
 
     def showEvent(self, event: QShowEvent) -> None:
         self._closing = False
+        self._pending_done_code = None
         self._stop_opacity_anim()
         self.setWindowOpacity(0.0)
         QDialog.showEvent(self, event)
         self._animate_opacity(1.0, self._FADE_IN_MS, QEasingCurve.Type.InSine)
 
+    def _finish_close(self) -> None:
+        code = self._pending_done_code
+        if code is None:
+            return
+        # 先复位状态再 done：done 会触发 hideEvent，避免重入时重复提交
+        self._pending_done_code = None
+        self._closing = False
+        QDialog.done(self, code)
+
     def done(self, code: int) -> None:
         if self._closing:
             return
         self._closing = True
+        self._pending_done_code = code
+        if not self.isVisible():
+            self._finish_close()
+            return
         self._animate_opacity(
             0.0,
             self._FADE_OUT_MS,
             QEasingCurve.Type.Linear,
-            lambda: QDialog.done(self, code),
+            self._finish_close,
         )
 
     def hideEvent(self, event: QHideEvent) -> None:
+        # 淡出动画被 stop() 不会发出 finished，错过补交会让 exec() 永久阻塞
         self._stop_opacity_anim()
+        self._finish_close()
         QDialog.hideEvent(self, event)
 
 
