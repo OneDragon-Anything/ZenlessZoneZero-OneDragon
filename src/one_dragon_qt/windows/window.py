@@ -206,6 +206,11 @@ class PhosTitleBar(SplitTitleBar):
     def setIcon(self, icon: QIcon):
         self.iconLabel.setPixmap(icon.pixmap(18, 18))
 
+    def set_left_padding(self, padding: int) -> None:
+        """设置图标左侧与窗口边缘的间距，供隐藏导航栏的窗口使用。"""
+        self.hBoxLayout.takeAt(0)
+        self.hBoxLayout.insertSpacing(0, padding)
+
     def setTitle(self, title: str):
         self.titleLabel.setText(title)
 

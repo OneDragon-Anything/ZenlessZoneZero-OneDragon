@@ -40,6 +40,9 @@ class InstallerWindowBase(AppWindowBase):
         OdQtStyleSheet.STACKED_WIDGET.apply(self.stackedWidget)
         OdQtStyleSheet.TITLE_BAR.apply(self.titleBar)
 
+        # 安装器隐藏导航栏后标题栏左移到 0，补回标准标题栏的左侧间距，避免图标贴边
+        self.titleBar.set_left_padding(12)
+
         # 设置参数
         self.titleBar.setInstallerVersion(__version__)
         self.titleBar.issue_url = f"{self.ctx.project_config.github_homepage}/issues"
