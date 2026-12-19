@@ -1,8 +1,12 @@
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QVBoxLayout, QWidget
-from qfluentwidgets import FluentIcon
+from qfluentwidgets import FluentIcon, IconWidget, ToolTipFilter, ToolTipPosition
 
 from one_dragon.base.operation.application import application_const
+from one_dragon.utils.i18_utils import gt
 from one_dragon_qt.utils.config_utils import get_prop_adapter
+from one_dragon_qt.utils.gamepad_hint import check_background_mode_available
 from one_dragon_qt.view.app_run_interface import AppRunInterface
 from one_dragon_qt.widgets.column import Column
 from one_dragon_qt.widgets.row import Row
@@ -61,6 +65,28 @@ class CommissionAssistantRunInterface(AppRunInterface):
         self.pause_in_background_opt = SwitchSettingCard(
             icon=FluentIcon.GAME, title='游戏在后台时暂停'
         )
+        self.pause_in_background_hint_icon = IconWidget(
+            FluentIcon.INFO.colored(QColor('#d97706'), QColor('#fbbf24')),
+            self.pause_in_background_opt,
+        )
+        self.pause_in_background_hint_icon.setFixedSize(16, 16)
+        self.pause_in_background_hint_icon.setToolTip(gt('已被后台模式禁用'))
+        self.pause_in_background_hint_icon.installEventFilter(
+            ToolTipFilter(
+                self.pause_in_background_hint_icon,
+                showDelay=100,
+                position=ToolTipPosition.TOP,
+            )
+        )
+        self.pause_in_background_hint_icon.setVisible(False)
+        btn_index = self.pause_in_background_opt.hBoxLayout.indexOf(self.pause_in_background_opt.btn)
+        self.pause_in_background_opt.hBoxLayout.insertWidget(
+            btn_index,
+            self.pause_in_background_hint_icon,
+            0,
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+        )
+        self.pause_in_background_opt.hBoxLayout.insertSpacing(btn_index + 1, 8)
         right_layout.addWidget(self.pause_in_background_opt)
 
         self.dialog_option_opt = ComboBoxSettingCard(
@@ -92,6 +118,14 @@ class CommissionAssistantRunInterface(AppRunInterface):
         self.auto_battle_switch_opt = KeySettingCard(icon=FluentIcon.GAME, title='自动战斗开关', content='按键后，进入/退出自动战斗')
         right_layout.addWidget(self.auto_battle_switch_opt)
 
+        self.background_mode_opt = SwitchSettingCard(
+            icon=FluentIcon.ROBOT,
+            title='后台模式（专享版）',
+            content='仅控制当前功能是否临时启用后台模式；相关配置请前往「设置 → 游戏设置」调整',
+        )
+        self.background_mode_opt.value_changed.connect(self._on_background_mode_changed)
+        layout.add_widget(self.background_mode_opt)
+
         return layout
 
     def on_interface_shown(self) -> None:
@@ -116,6 +150,26 @@ class CommissionAssistantRunInterface(AppRunInterface):
         self.auto_battle_opt.init_with_adapter(get_prop_adapter(self.config, 'auto_battle'))
         self.auto_battle_switch_opt.init_with_adapter(get_prop_adapter(self.config, 'auto_battle_switch'))
         self.sleep_after_empty_screen_opt.init_with_adapter(get_prop_adapter(self.config, 'sleep_after_empty_screen'))
+
+        self.background_mode_opt.init_with_adapter(get_prop_adapter(self.config, 'background_mode'))
+        self._on_background_mode_changed(self.config.background_mode)
+
+    def _on_background_mode_changed(self, value: bool) -> None:
+        if value and not check_background_mode_available(self):
+            self.background_mode_opt.setValue(False, emit_signal=False)
+            if self.background_mode_opt.adapter is not None:
+                self.background_mode_opt.adapter.set_value(False)
+            elif self.config is not None:
+                self.config.background_mode = False
+        self._update_pause_in_background_state()
+
+    def _update_pause_in_background_state(self) -> None:
+        local_bg = self.config.background_mode if self.config is not None else False
+        global_bg = self.ctx.game_config.background_mode
+        disabled = local_bg or global_bg
+        self.pause_in_background_opt.btn.setEnabled(not disabled)
+        self.pause_in_background_opt.titleLabel.setEnabled(not disabled)
+        self.pause_in_background_hint_icon.setVisible(disabled)
 
     def on_interface_hidden(self) -> None:
         AppRunInterface.on_interface_hidden(self)
