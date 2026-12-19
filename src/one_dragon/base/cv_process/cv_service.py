@@ -1,4 +1,7 @@
+from __future__ import annotations
+
 import os
+from typing import TYPE_CHECKING
 
 import numpy as np
 import yaml
@@ -33,8 +36,10 @@ from one_dragon.base.debug.debug_trace_bus import (
     TimelineTraceItem,
     VisionTraceItem,
 )
-from one_dragon.base.operation.one_dragon_context import OneDragonContext
-from one_dragon.utils import os_utils, yaml_utils
+from one_dragon.utils import cv2_utils, os_utils, yaml_utils
+
+if TYPE_CHECKING:
+    from one_dragon.base.operation.one_dragon_context import OneDragonContext
 
 
 class CvService:
@@ -44,6 +49,11 @@ class CvService:
     """
     PIPELINE_DIR: str = os_utils.get_path_under_work_dir('assets', 'image_analysis_pipelines')
     TEMPLATE_DIR: str = os_utils.get_path_under_work_dir('assets', 'image_analysis_templates')
+
+    @staticmethod
+    def is_colorful(image: np.ndarray) -> bool:
+        """按本地客户端的饱和度识别控件高亮。"""
+        return cv2_utils.is_colorful(image)
 
     def __init__(self, od_ctx: OneDragonContext):
         """
@@ -94,7 +104,7 @@ class CvService:
         :param timeout: 允许的执行时间（秒），None表示无限制
         :return: 包含所有结果的上下文
         """
-        pipeline = self.load_pipeline(pipeline_name)
+        pipeline = self.load_runtime_pipeline(pipeline_name)
         if pipeline is None:
             ctx = CvPipelineContext(image, service=self, debug_mode=debug_mode, start_time=start_time, timeout=timeout)
             ctx.error_str = f"流水线 {pipeline_name} 加载失败"
@@ -208,6 +218,10 @@ class CvService:
             yaml.dump(data_to_save, f, allow_unicode=True, sort_keys=False)
 
         return True
+
+    def load_runtime_pipeline(self, name: str) -> CvPipeline | None:
+        """加载本次识别使用的步骤。编辑器通过 load_pipeline 读写原始定义。"""
+        return self.load_pipeline(name)
 
     def load_pipeline(self, name: str) -> CvPipeline | None:
         """

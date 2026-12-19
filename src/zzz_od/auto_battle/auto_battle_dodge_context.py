@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 import threading
 import warnings
 from collections.abc import Callable
@@ -73,6 +74,9 @@ class AudioRecorder:
         """
         异步启动音频录制。
         """
+        # 进程捕获和默认扬声器回环都依赖 Windows 的 WASAPI。
+        if sys.platform != 'win32':
+            return
         with self._run_lock:
             if self.running:
                 return

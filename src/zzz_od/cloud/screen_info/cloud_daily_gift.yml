@@ -1,0 +1,26 @@
+screen_id: cloud_daily_gift
+screen_name: 云绝区零-每日登录赠送
+pc_alt: false
+area_list:
+- area_name: 每日登录赠送
+  area_type: text
+  id_mark: true
+  pc_rect:
+  - 825
+  - 429
+  - 1095
+  - 506
+  text: 每日登录赠送
+  lcs_percent: 1.0
+- area_name: 关闭赠送提示
+  area_type: text
+  id_mark: true
+  pc_rect:
+  - 820
+  - 982
+  - 1110
+  - 1062
+  text: 点击空白区域关闭
+  lcs_percent: 1.0
+  goto_list:
+  - 云绝区零-首页

@@ -1,0 +1,26 @@
+screen_id: cloud_monthly
+screen_name: 打开游戏-月卡到账
+pc_alt: false
+area_list:
+- area_name: 今日到账
+  area_type: text
+  id_mark: true
+  pc_rect:
+  - 713
+  - 390
+  - 890
+  - 469
+  text: 今日到账
+  lcs_percent: 1.0
+  goto_list:
+  - 大世界-普通
+- area_name: 月卡剩余
+  area_type: text
+  id_mark: true
+  pc_rect:
+  - 691
+  - 570
+  - 934
+  - 632
+  text: 月卡剩余
+  lcs_percent: 1.0

@@ -1,6 +1,7 @@
 import gc
 import importlib
 import shutil
+import sys
 import time
 from importlib import metadata
 from pathlib import Path
@@ -31,6 +32,11 @@ RUNTIME_DIR_BACKUP = '.runtime.bak'
 
 class UpdateService:
     """统一处理资源更新相关的版本检查、下载参数和文件替换。"""
+
+    # 发布的启动器和恢复备份均为 Windows 可执行文件。
+    supports_launcher_updates = sys.platform == 'win32'
+    # Finder 启动器直接加载安装时的源码分支，切到默认分支会移除启动入口。
+    supports_code_sync = sys.platform != 'darwin'
 
     def __init__(
         self,
@@ -77,6 +83,8 @@ class UpdateService:
 
     def is_launcher_update_available(self) -> bool:
         """检查当前启动器通道是否存在可用更新。"""
+        if not self.supports_launcher_updates:
+            return False
         launcher_type = detect_running_launcher_type() or 'launcher'
         current_version, latest_stable, latest_beta = (
             self.get_launcher_version_info(launcher_type)
@@ -205,6 +213,8 @@ class UpdateService:
 
     def restore_interrupted_launcher_update(self) -> None:
         """启动时回滚中断的更新，或清理上次成功更新保留的备份。"""
+        if not self.supports_launcher_updates:
+            return
         work_dir = Path(os_utils.get_work_dir())
         for launcher_type in ('launcher', 'runtime'):
             exe_path = work_dir / self.get_launcher_exe_name(launcher_type)

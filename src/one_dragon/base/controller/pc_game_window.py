@@ -1,4 +1,5 @@
 import ctypes
+from collections.abc import Callable
 from ctypes.wintypes import RECT
 
 import pyautogui
@@ -20,6 +21,7 @@ class PcGameWindow:
         self.standard_height: int = standard_height
         self.standard_game_rect: Rect = Rect(0, 0, standard_width, standard_height)
 
+        self._window_selector: Callable[[list[Win32Window]], Win32Window | None] | None = None
         self._win: Win32Window | None = None
         self._hWnd = None
 
@@ -36,7 +38,10 @@ class PcGameWindow:
             return
 
         windows = pyautogui.getWindowsWithTitle(self.win_title)
-        if len(windows) > 0:
+        if self._window_selector is not None:
+            self._win = self._window_selector([win for win in windows if win.title == self.win_title])
+            self._hWnd = self._win._hWnd if self._win is not None else None
+        elif len(windows) > 0:
             for win in windows:
                 if win.title == self.win_title:
                     self._win = win
@@ -45,13 +50,17 @@ class PcGameWindow:
             self._win = None
             self._hWnd = None
 
-    def update_win_title(self, new_title: str) -> None:
+    def update_win_title(
+        self, new_title: str,
+        selector: Callable[[list[Win32Window]], Win32Window | None] | None = None,
+    ) -> None:
         """
         更新窗口标题并清除缓存的窗口句柄
         :param new_title: 新的窗口标题
         """
-        if self.win_title != new_title:
+        if self.win_title != new_title or self._window_selector != selector:
             self.win_title = new_title
+            self._window_selector = selector
             self._clear_cached_window()
 
     def refresh_win(self) -> None:

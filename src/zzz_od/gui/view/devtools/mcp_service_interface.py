@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -35,9 +36,12 @@ from one_dragon_qt.widgets.setting_card.multi_push_setting_card import (
 from one_dragon_qt.widgets.setting_card.push_setting_card import PushSettingCard
 from one_dragon_qt.widgets.setting_card.text_setting_card import TextSettingCard
 from one_dragon_qt.widgets.vertical_scroll_interface import VerticalScrollInterface
+from zzz_od.backend.entry import DEFAULT_HOST
+from zzz_od.backend.entry import DEFAULT_PORT as DEFAULT_MCP_PORT
 from zzz_od.context.zzz_context import ZContext
 
-DEFAULT_MCP_PORT = 23001
+# 两个状态接口恒在本机，不能把请求发给系统网络代理。
+_LOOPBACK_HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 # 首次打开页面时只读取日志尾部，避免历史日志过大导致 UI 卡顿。
 LOG_TAIL_BYTES = 4096
 LOG_TAIL_MAX_LINES = 30
@@ -61,22 +65,22 @@ def _project_root() -> Path:
 
 def _server_url(port: int) -> str:
     """拼接 MCP streamable-http 地址。"""
-    return f'http://127.0.0.1:{port}/mcp'
+    return f'http://{DEFAULT_HOST}:{port}/mcp'
 
 
 def _health_url(port: int) -> str:
     """拼接 GUI 探测用健康检查地址。"""
-    return f'http://127.0.0.1:{port}/health'
+    return f'http://{DEFAULT_HOST}:{port}/health'
 
 
 def _status_url(port: int) -> str:
     """拼接运行状态查询地址。"""
-    return f'http://127.0.0.1:{port}/game/status'
+    return f'http://{DEFAULT_HOST}:{port}/game/status'
 
 
 def _server_log_path() -> Path:
     """返回 MCP server 子进程 stdout/stderr 日志路径。"""
-    return _project_root() / '.debug' / 'zzz_od_mcp' / 'main_server.log'
+    return _project_root() / _SERVER_LOG
 
 
 def _find_server_process() -> psutil.Process | None:
@@ -103,7 +107,7 @@ def _server_command(root: Path, port: int) -> list[str]:
 def _probe_server(port: int) -> tuple[bool, str]:
     """探测指定端口是否已经是 zzz_od MCP server。"""
     try:
-        with urllib.request.urlopen(_health_url(port), timeout=2) as resp:
+        with _LOOPBACK_HTTP.open(_health_url(port), timeout=2) as resp:
             body = resp.read().decode('utf-8', errors='ignore')
             if resp.status == 200 and 'zzz_od' in body:
                 return True, f'已启动: {_server_url(port)}'
@@ -120,7 +124,7 @@ def _probe_server(port: int) -> tuple[bool, str]:
 def _query_run_status(port: int) -> str:
     """读取 server 当前运行状态，格式化成适合 SettingCard 展示的一行文本。"""
     try:
-        with urllib.request.urlopen(_status_url(port), timeout=2) as resp:
+        with _LOOPBACK_HTTP.open(_status_url(port), timeout=2) as resp:
             data = json.loads(resp.read().decode('utf-8'))
     except urllib.error.URLError:
         return '服务未连接'
@@ -211,6 +215,25 @@ def _stop_server() -> str:
         return f'停止失败: {e}'
 
 
+if sys.platform == 'darwin':
+    from zzz_od.macos.mcp_service import SERVER_LOG as _SERVER_LOG
+    from zzz_od.macos.mcp_service import control_server as _control_server
+
+    _PORT_EDITABLE = False
+else:
+    _SERVER_LOG = Path('.debug/zzz_od_mcp/main_server.log')
+    _PORT_EDITABLE = True
+
+    def _control_server(action: str, port: int) -> str:
+        if action == 'start':
+            return _start_server(port)
+        if action == 'stop':
+            return _stop_server()
+        stop_msg = _stop_server()
+        start_msg = _start_server(port)
+        return f'{stop_msg}; {start_msg}'
+
+
 class McpServiceRunner(QThread):
     """把启动/停止/重启这类慢操作放到后台线程，避免阻塞 Qt UI。"""
 
@@ -225,14 +248,8 @@ class McpServiceRunner(QThread):
         """执行服务操作，完成后顺带读取一次运行状态。"""
         if self.action == 'probe':
             _, msg = _probe_server(self.port)
-        elif self.action == 'start':
-            msg = _start_server(self.port)
-        elif self.action == 'stop':
-            msg = _stop_server()
-        elif self.action == 'restart':
-            stop_msg = _stop_server()
-            start_msg = _start_server(self.port)
-            msg = f'{stop_msg}; {start_msg}'
+        elif self.action in ('start', 'stop', 'restart'):
+            msg = _control_server(self.action, self.port)
         elif self.action == 'status':
             msg = '状态已刷新'
         else:
@@ -275,8 +292,9 @@ class McpServiceInterface(VerticalScrollInterface):
         group = SettingCardGroup('MCP 服务')
         content.add_widget(group)
 
-        self.port_card = TextSettingCard(icon=FluentIcon.GLOBE, title='端口', content='仅监听 127.0.0.1')
+        self.port_card = TextSettingCard(icon=FluentIcon.GLOBE, title='端口', content=f'仅监听 {DEFAULT_HOST}')
         self.port_card.setValue(str(DEFAULT_MCP_PORT), emit_signal=False)
+        self.port_card.setEnabled(_PORT_EDITABLE)
         group.addSettingCard(self.port_card)
 
         self.status_card = PushSettingCard(icon=FluentIcon.INFO, title='服务状态', content='尚未探测', text='刷新')
