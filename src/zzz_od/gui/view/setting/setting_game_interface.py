@@ -317,6 +317,8 @@ class SettingGameInterface(VerticalScrollInterface):
     def _init_background_action_cards(self) -> None:
         if not self._background_action_cards_built:
             return
+        # 切实例后手柄类型可能已变，先补建当前类型卡片再刷新可见性
+        self._ensure_background_action_cards()
         self.mouse_flash_duration_opt.init_with_adapter(self.ctx.game_config.get_prop_adapter('mouse_flash_duration'))
         if self._xbox_action_cards_built:
             self._init_xbox_action_cards()
