@@ -166,6 +166,8 @@ class CommissionAssistantApp(ZApplication):
         self._hdd_interact_streak: int = 0
         self._hdd_nav_fail_streak: int = 0
         self._hdd_black_screen_rounds: int = 0
+        self._hdd_ever_entered_hdd: bool = False
+        self._hdd_tp_done: bool = False
 
     def _is_hdd_hard_sweep_mode(self) -> bool:
         return bool(self.config.hdd_hard_sweep_mode)
@@ -222,6 +224,8 @@ class CommissionAssistantApp(ZApplication):
         self._hdd_interact_streak = 0
         self._hdd_nav_fail_streak = 0
         self._hdd_black_screen_rounds = 0
+        self._hdd_ever_entered_hdd = False
+        self._hdd_tp_done = False
 
     def _unlisten_btn(self) -> None:
         self.ctx.unlisten_event(ContextKeyboardEventEnum.PRESS.value, self._on_key_press)
@@ -1478,6 +1482,8 @@ class CommissionAssistantApp(ZApplication):
 
         # 1. HDD 剧情委托列表页
         if is_hdd_story_list_screen(self.ctx, self.last_screenshot):
+            self._hdd_ever_entered_hdd = True
+            self._hdd_tp_done = False
             self._hdd_in_mission = False
             self._hdd_interact_streak = 0
             self._hdd_nav_fail_streak = 0
@@ -1485,6 +1491,8 @@ class CommissionAssistantApp(ZApplication):
 
         # 2. HDD 章节主画面
         if is_hdd_chapter_hub(self.ctx, self.last_screenshot):
+            self._hdd_ever_entered_hdd = True
+            self._hdd_tp_done = False
             self._hdd_in_mission = False
             self._hdd_interact_streak = 0
             self._hdd_nav_fail_streak = 0
@@ -1577,18 +1585,29 @@ class CommissionAssistantApp(ZApplication):
     @node_from(from_name='HDD困难扫荡-分派', status='前往HDD')
     @operation_node(name='HDD困难扫荡-前往HDD', node_max_retry_times=20)
     def hdd_sweep_goto_hdd(self) -> OperationRoundResult:
-        """从大世界传送至录像店 HDD 终端并按交互进入 HDD 界面。"""
+        """进入 HDD 界面：若已在 HDD 前（刚打完副本或交互键亮起）直接按 F 交互，否则才从地图传送至录像店 HDD。"""
         if (
             is_hdd_chapter_hub(self.ctx, self.last_screenshot)
             or is_hdd_story_list_screen(self.ctx, self.last_screenshot)
         ):
+            self._hdd_ever_entered_hdd = True
+            self._hdd_tp_done = False
             return self.round_success('已进入HDD')
 
-        if is_hdd_terminal_prompt(self.ctx, self.last_screenshot):
+        # 刚从 HDD 副本退回录像店，或当前已有 HDD/交互按键提示时，优先直接按 F 交互，不重复开地图传送
+        can_direct_interact = (
+            self._hdd_ever_entered_hdd
+            or is_hdd_terminal_prompt(self.ctx, self.last_screenshot)
+            or is_interact_btn_active(self.ctx, self.last_screenshot)
+        )
+        if can_direct_interact and self.node_retry_times < 3:
+            log.info('HDD困难扫荡: 角色位于 HDD 终端前，直接按交互键打开 HDD (%d/3)', self.node_retry_times + 1)
             self.ctx.controller.interact(press=True, press_time=0.2, release=True)
-            return self.round_wait('交互打开HDD', wait=1.5)
+            return self.round_retry('直接交互打开HDD', wait=1.2)
 
-        if self.node_retry_times == 0:
+        # 首次启动且不在 HDD 前（或连续 3 次直接交互未打开），通过地图传送到录像店 HDD
+        if not self._hdd_tp_done:
+            self._hdd_tp_done = True
             tp_op = Transport(self.ctx, '录像店', 'HDD')
             tp_res = tp_op.execute()
             if tp_res.success:
