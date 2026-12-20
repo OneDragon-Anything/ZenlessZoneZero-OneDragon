@@ -117,3 +117,12 @@ class CommissionAssistantConfig(ApplicationConfig):
     @task_hosting_max_stuck_times.setter
     def task_hosting_max_stuck_times(self, new_value: int) -> None:
         self.update('task_hosting_max_stuck_times', new_value)
+
+    @property
+    def hdd_hard_sweep_mode(self) -> bool:
+        """HDD 困难委托扫荡模式：从第一章起依次扫荡所有未通关的剧情委托（困难模式），沿用默认编队。"""
+        return self.get('hdd_hard_sweep_mode', False)
+
+    @hdd_hard_sweep_mode.setter
+    def hdd_hard_sweep_mode(self, new_value: bool) -> None:
+        self.update('hdd_hard_sweep_mode', new_value)
