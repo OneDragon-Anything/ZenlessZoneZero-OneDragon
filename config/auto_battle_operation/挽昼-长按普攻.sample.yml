@@ -1,4 +1,5 @@
 # 挽昼怨火满：长按普攻进入长按状态，把怨火耗掉，之后进入速切（参考星见雅蓄力中）
+# 每 0.5 秒重发一次「按下」，防止并发导致按键被意外弹起
 operations:
   - op_name: "设置状态"
     state: "自定义-动作不打断"
@@ -6,9 +7,21 @@ operations:
   - op_name: "设置状态"
     state: "自定义-挽昼-长按中"
     seconds: 3
+  - op_name: "按键-普通攻击-松开"
+  - op_name: "等待秒数"
+    seconds: 0.1
   - op_name: "按键-普通攻击-按下"
   - op_name: "等待秒数"
-    seconds: 2
+    seconds: 0.5
+  - op_name: "按键-普通攻击-按下"
+  - op_name: "等待秒数"
+    seconds: 0.5
+  - op_name: "按键-普通攻击-按下"
+  - op_name: "等待秒数"
+    seconds: 0.5
+  - op_name: "按键-普通攻击-按下"
+  - op_name: "等待秒数"
+    seconds: 0.5
   - op_name: "按键-普通攻击-松开"
   - op_name: "等待秒数"
     seconds: 0.5
