@@ -1567,7 +1567,7 @@
   - "debug_name": "连携技马上要来了"
     "operations":
     - "op_name": "等待秒数"
-      "seconds": 0.1
+      "seconds": 1
     "states": "[连携技-准备]"
   "interval": 1
   "priority": 97
@@ -12303,7 +12303,7 @@
             "repeat": 12
           - "op_name": "等待秒数"
             "seconds": 1
-          "states": "[按键可用-终结技]"
+          "states": "[按键可用-终结技] & ([自定义-失衡时间, 0, 10] | [挽昼-残痕]{2, 2})"
         - "debug_name": "怨火满长按普攻"
           "interrupt_states": "[挽昼-怨火]{0, 69}"
           "operations":
@@ -12327,7 +12327,7 @@
           - "op_name": "等待秒数"
             "seconds": 0.5
           - "op_name": "按键-普通攻击-松开"
-          "states": "[挽昼-怨火]{70, 100}"
+          "states": "[挽昼-怨火]{70, 100} & [挽昼-残痕]{0, 0}"
         - "debug_name": "有强化特殊技或有残痕就放"
           "operations":
           - "op_name": "设置状态"
@@ -24127,7 +24127,7 @@
           "repeat": 12
         - "op_name": "等待秒数"
           "seconds": 1
-        "states": "[按键可用-终结技]"
+        "states": "[按键可用-终结技] & ([自定义-失衡时间, 0, 10] | [挽昼-残痕]{2, 2})"
       - "debug_name": "怨火满长按普攻"
         "interrupt_states": "[挽昼-怨火]{0, 69}"
         "operations":
@@ -24151,7 +24151,7 @@
         - "op_name": "等待秒数"
           "seconds": 0.5
         - "op_name": "按键-普通攻击-松开"
-        "states": "[挽昼-怨火]{70, 100}"
+        "states": "[挽昼-怨火]{70, 100} & [挽昼-残痕]{0, 0}"
       - "debug_name": "有强化特殊技或有残痕就放"
         "operations":
         - "op_name": "设置状态"
