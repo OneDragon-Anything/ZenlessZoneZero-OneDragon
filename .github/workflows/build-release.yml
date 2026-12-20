@@ -95,6 +95,8 @@ jobs:
 
     - name: Verify RuntimeLauncher
       shell: pwsh
+      env:
+        PYTHONIOENCODING: utf-8
       run: |
         .\.venv\Scripts\Activate.ps1
         uv run --group build python tools/ci/verify_runtime_launcher.py --runtime-dir deploy/dist/OneDragon-RuntimeLauncher
