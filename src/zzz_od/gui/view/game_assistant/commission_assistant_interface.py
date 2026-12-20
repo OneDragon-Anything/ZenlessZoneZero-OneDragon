@@ -76,7 +76,16 @@ class CommissionAssistantRunInterface(AppRunInterface):
             title='任务托管模式',
             content='追踪任务后自动传送、寻路交互、推进对话与自动战斗，直至任务完成',
         )
+        self.task_hosting_mode_opt.value_changed.connect(self._on_task_hosting_mode_changed)
         left_layout.addWidget(self.task_hosting_mode_opt)
+
+        self.hdd_hard_sweep_mode_opt = SwitchSettingCard(
+            icon=FluentIcon.PLAY,
+            title='HDD困难委托扫荡',
+            content='进入HDD从第一章起依次扫荡所有未通关的剧情委托（困难模式），沿用默认编队',
+        )
+        self.hdd_hard_sweep_mode_opt.value_changed.connect(self._on_hdd_hard_sweep_mode_changed)
+        left_layout.addWidget(self.hdd_hard_sweep_mode_opt)
 
         self.dialog_option_opt = ComboBoxSettingCard(
             icon=FluentIcon.CHAT, title='对话选项优先级', options_enum=DialogOptionEnum,
@@ -131,6 +140,7 @@ class CommissionAssistantRunInterface(AppRunInterface):
 
         self.pause_in_background_opt.init_with_adapter(get_prop_adapter(self.config, 'pause_in_background'))
         self.task_hosting_mode_opt.init_with_adapter(get_prop_adapter(self.config, 'task_hosting_mode'))
+        self.hdd_hard_sweep_mode_opt.init_with_adapter(get_prop_adapter(self.config, 'hdd_hard_sweep_mode'))
 
         self.dialog_click_interval_opt.init_with_adapter(get_prop_adapter(self.config, 'dialog_click_interval'))
         self.dialog_option_opt.init_with_adapter(get_prop_adapter(self.config, 'dialog_option'))
@@ -147,6 +157,16 @@ class CommissionAssistantRunInterface(AppRunInterface):
         self.after_done_opt.blockSignals(True)
         self.after_done_opt.setValue(self.config.after_done)
         self.after_done_opt.blockSignals(False)
+
+    def _on_task_hosting_mode_changed(self, enabled: bool) -> None:
+        if enabled and self.config is not None and self.config.hdd_hard_sweep_mode:
+            self.config.hdd_hard_sweep_mode = False
+            self.hdd_hard_sweep_mode_opt.setValue(False, emit_signal=False)
+
+    def _on_hdd_hard_sweep_mode_changed(self, enabled: bool) -> None:
+        if enabled and self.config is not None and self.config.task_hosting_mode:
+            self.config.task_hosting_mode = False
+            self.task_hosting_mode_opt.setValue(False, emit_signal=False)
 
     def _on_after_done_changed(self, idx: int, value: str) -> None:
         if self.config is not None:

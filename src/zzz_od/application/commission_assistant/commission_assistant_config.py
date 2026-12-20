@@ -120,6 +120,15 @@ class CommissionAssistantConfig(ApplicationConfig):
         self.update('task_hosting_max_stuck_times', new_value)
 
     @property
+    def hdd_hard_sweep_mode(self) -> bool:
+        """HDD 困难委托扫荡模式：从第一章起依次扫荡所有未通关的剧情委托（困难模式），沿用默认编队。"""
+        return self.get('hdd_hard_sweep_mode', False)
+
+    @hdd_hard_sweep_mode.setter
+    def hdd_hard_sweep_mode(self, new_value: bool) -> None:
+        self.update('hdd_hard_sweep_mode', new_value)
+
+    @property
     def after_done(self) -> str:
         """委托助手/任务托管运行完成后的动作（无/关闭游戏/关机/休眠/睡眠）。"""
         return self.get('after_done', AfterDoneOpEnum.NONE.value.value)

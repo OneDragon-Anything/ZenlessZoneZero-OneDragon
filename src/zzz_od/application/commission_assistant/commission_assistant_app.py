@@ -10,6 +10,7 @@ from one_dragon.base.matcher.ocr import ocr_utils
 from one_dragon.base.operation.application import application_const
 from one_dragon.base.operation.context_event_bus import ContextEventItem
 from one_dragon.base.operation.one_dragon_context import ContextKeyboardEventEnum
+from one_dragon.base.operation.operation import Operation
 from one_dragon.base.operation.operation_base import OperationResult
 from one_dragon.base.operation.operation_edge import node_from
 from one_dragon.base.operation.operation_node import operation_node
@@ -25,6 +26,25 @@ from zzz_od.application.commission_assistant.commission_assistant_config import 
     CommissionAssistantConfig,
     DialogOptionEnum,
     StoryMode,
+)
+from zzz_od.application.commission_assistant.task_hosting.hdd_hard_sweep import (
+    HDD_SWEEP_MAX_ATTEMPTS,
+    POS_CHAPTER_BAR,
+    POS_CHAPTER_RIGHT_ARROW,
+    POS_HARD_PILL,
+    POS_NEXT_BTN_FALLBACK,
+    POS_TOP_LEFT_BACK,
+    find_hdd_story_entry,
+    is_chapter_right_arrow_active,
+    is_first_chapter_name,
+    is_hdd_chapter_hub,
+    is_hdd_deploy_screen,
+    is_hdd_hard_mode_active,
+    is_hdd_non_story_list_screen,
+    is_hdd_story_list_screen,
+    parse_hdd_chapter_dropdown,
+    parse_hdd_current_chapter,
+    scan_hdd_hard_missions,
 )
 from zzz_od.application.commission_assistant.task_hosting.task_hosting_hdd import (
     is_in_hdd_screen,
@@ -58,6 +78,8 @@ from zzz_od.application.commission_assistant.task_hosting.tracking_utils import 
 from zzz_od.application.zzz_application import ZApplication
 from zzz_od.context.zzz_context import ZContext
 from zzz_od.hollow_zero.event import hollow_event_utils
+from zzz_od.operation.challenge_mission.exit_in_battle import ExitInBattle
+from zzz_od.operation.transport import Transport
 from zzz_od.operation.wait_normal_world import WaitNormalWorld
 
 
@@ -125,6 +147,32 @@ class CommissionAssistantApp(ZApplication):
         self._hosting_same_track_interact_count: int = 0
         self._hosting_stuck_rounds: int = 0
 
+        # HDD 剧情困难委托扫荡状态
+        self._hdd_started_from_ch1: bool = False
+        self._hdd_current_chapter: str = ''
+        self._hdd_current_mission: str = ''
+        self._hdd_finished_chapters: set[str] = set()
+        self._hdd_cleared_missions: set[tuple[str, str]] = set()
+        self._hdd_skipped_missions: set[tuple[str, str]] = set()
+        self._hdd_attempt_counts: dict[tuple[str, str], int] = {}
+        self._hdd_scroll_count: int = 0
+        self._hdd_scroll_no_change: int = 0
+        self._hdd_last_visible_names: tuple[str, ...] = ()
+        self._hdd_chapter_advance_retries: int = 0
+        self._hdd_chapter_dropdown_scrolls: int = 0
+        self._hdd_in_mission: bool = False
+        self._hdd_deploy_clicked: bool = False
+        self._hdd_deploy_no_btn_streak: int = 0
+        self._hdd_interact_streak: int = 0
+        self._hdd_nav_fail_streak: int = 0
+        self._hdd_black_screen_rounds: int = 0
+
+    def _is_hdd_hard_sweep_mode(self) -> bool:
+        return bool(self.config.hdd_hard_sweep_mode)
+
+    def _is_task_hosting_mode(self) -> bool:
+        return bool(self.config.task_hosting_mode) and not self._is_hdd_hard_sweep_mode()
+
     def handle_init(self):
         self._listen_btn()
         self._reset_task_hosting_state()
@@ -155,6 +203,25 @@ class CommissionAssistantApp(ZApplication):
         self._hosting_battle_not_in_frames = 0
         self._hosting_consecutive_interact_count = 0
         self._hosting_same_track_interact_count = 0
+
+        self._hdd_started_from_ch1 = False
+        self._hdd_current_chapter = ''
+        self._hdd_current_mission = ''
+        self._hdd_finished_chapters.clear()
+        self._hdd_cleared_missions.clear()
+        self._hdd_skipped_missions.clear()
+        self._hdd_attempt_counts.clear()
+        self._hdd_scroll_count = 0
+        self._hdd_scroll_no_change = 0
+        self._hdd_last_visible_names = ()
+        self._hdd_chapter_advance_retries = 0
+        self._hdd_chapter_dropdown_scrolls = 0
+        self._hdd_in_mission = False
+        self._hdd_deploy_clicked = False
+        self._hdd_deploy_no_btn_streak = 0
+        self._hdd_interact_streak = 0
+        self._hdd_nav_fail_streak = 0
+        self._hdd_black_screen_rounds = 0
 
     def _unlisten_btn(self) -> None:
         self.ctx.unlisten_event(ContextKeyboardEventEnum.PRESS.value, self._on_key_press)
@@ -195,7 +262,10 @@ class CommissionAssistantApp(ZApplication):
             self._load_auto_op()
             return self.round_success('自动战斗模式')
 
-        if self.config.task_hosting_mode:
+        if self._is_hdd_hard_sweep_mode():
+            return self.round_success('HDD困难扫荡分派', wait=0.0)
+
+        if self._is_task_hosting_mode():
             return self.round_success('任务托管分派', wait=0.0)
 
         result = self.round_by_find_and_click_area(self.screenshot(), '委托助手', '对话框确认', pre_delay=0)
@@ -436,6 +506,7 @@ class CommissionAssistantApp(ZApplication):
 
     @node_from(from_name='委托助手', status='自动战斗模式')
     @node_from(from_name='任务托管分派', status='自动战斗模式')
+    @node_from(from_name='HDD困难扫荡-分派', status='自动战斗模式')
     @operation_node(name='自动战斗模式')
     def auto_mode(self) -> OperationRoundResult:
         if self.run_mode == 0:
@@ -498,6 +569,7 @@ class CommissionAssistantApp(ZApplication):
 
     @node_from(from_name='委托助手', status='检测剧情模式')
     @node_from(from_name='任务托管分派', status='检测剧情模式')
+    @node_from(from_name='HDD困难扫荡-分派', status='检测剧情模式')
     @operation_node(name='剧情模式', node_max_retry_times=5)
     def story_mode(self) -> OperationRoundResult:
         """
@@ -565,8 +637,25 @@ class CommissionAssistantApp(ZApplication):
                 return self.round_wait('等待跳过键和确认框', wait=0.1)
 
         # region 容易和剧情模式穿插的界面, 放在剧情模式之后检测
+        # HDD 困难委托扫荡模式下，剧情对话结束后若回到战斗/交互/结算/HDD/大世界，立即交回 HDD 扫荡分派
+        if self._is_hdd_hard_sweep_mode():
+            if is_interact_btn_active(self.ctx, self.last_screenshot):
+                return self.round_success('返回HDD扫荡', wait=0.1)
+            if (
+                self.ctx.auto_battle_context.is_normal_attack_btn_available(self.last_screenshot)
+                or self.round_by_find_area(self.last_screenshot, '委托助手', '战斗-菜单').is_success
+                or self.round_by_find_area(self.last_screenshot, '战斗画面', '战斗结果-完成').is_success
+                or self.round_by_find_area(self.last_screenshot, '战斗画面', '战斗结果-退出').is_success
+                or self.round_by_find_area(self.last_screenshot, '战斗画面', '战斗结果-撤退').is_success
+                or is_hdd_story_list_screen(self.ctx, self.last_screenshot)
+                or is_hdd_chapter_hub(self.ctx, self.last_screenshot)
+                or is_hdd_deploy_screen(self.ctx, self.last_screenshot)
+                or detect_overworld_screen(self.ctx, self.last_screenshot) is not None
+            ):
+                return self.round_success('返回HDD扫荡', wait=0.1)
+
         # 任务托管模式下，若剧情已结束并回到大世界/交互/战斗画面，立即退出剧情模式回托管调度
-        if self.config.task_hosting_mode:
+        if self._is_task_hosting_mode():
             if is_task_complete_banner(self.ctx, self.last_screenshot):
                 if not self._hosting_saw_complete_banner:
                     log.info('剧情阶段检测到「委托/任务完成」横幅提示')
@@ -596,7 +685,9 @@ class CommissionAssistantApp(ZApplication):
         # 排除二级菜单（任务托管模式下若误进咖啡店/商店等非 HDD 二级界面，自动按返回退出避免卡死）
         result = self.round_by_find_area(self.last_screenshot, '委托助手', '左上角返回')
         if result.is_success:
-            if self.config.task_hosting_mode:
+            if self._is_hdd_hard_sweep_mode():
+                return self.round_success('返回HDD扫荡', wait=0.2)
+            if self._is_task_hosting_mode():
                 self._hosting_secondary_ui_rounds += 1
                 if self._hosting_secondary_ui_rounds >= 2:
                     log.info('任务托管检测到误入非 HDD 二级界面（如店铺菜单），自动点击返回退出')
@@ -618,21 +709,21 @@ class CommissionAssistantApp(ZApplication):
         self._hosting_secondary_ui_rounds = 0
         # 排除勘域中的对话（正常勘域大世界已在上方 detect_overworld_screen 交回托管分派；
         # 若走到此处仍命中勘域-菜单，说明处于暗屏教程/叠加对话态，不再盲目 ping-pong 回分派）
-        if not self.config.task_hosting_mode:
+        if not self._is_task_hosting_mode() and not self._is_hdd_hard_sweep_mode():
             result = self.round_by_find_area(self.last_screenshot, '大世界-勘域', '勘域-菜单')
             if result.is_success:
                 return self.round_wait('在勘域中, 不自动点击鼠标', wait=1)
         # 排除主线空洞中的对话
-        if not self.config.task_hosting_mode:
+        if not self._is_task_hosting_mode() and not self._is_hdd_hard_sweep_mode():
             result = self.round_by_find_area(self.last_screenshot, '委托助手', '战斗-菜单')
             if result.is_success:
                 return self.round_wait('在空洞自由行动场景中, 不自动点击鼠标', wait=1)
-        # 判断玩法引导（任务托管模式下自动翻页/点击右上角红 X 关闭，避免阻塞主线推进）
+        # 判断玩法引导（任务托管 / HDD 扫荡模式下自动翻页/点击右上角红 X 关闭，避免阻塞推进）
         result = self.check_game_tutorial()
         if result.is_success:
-            if self.config.task_hosting_mode:
+            if self._is_task_hosting_mode() or self._is_hdd_hard_sweep_mode():
                 pt, action_label = find_tutorial_action_point(self.last_screenshot)
-                log.info('任务托管检测到「%s」弹窗，自动点击 %s (%s)', result.status, action_label, pt)
+                log.info('检测到「%s」玩法引导弹窗，自动点击 %s (%s)', result.status, action_label, pt)
                 self.ctx.controller.click(pt)
                 return self.round_wait(action_label, wait=0.6)
             return self.round_wait(result.status, wait=1)
@@ -649,7 +740,15 @@ class CommissionAssistantApp(ZApplication):
         # 跳过剧情模式：文本-剧情右上角，很多情况下是没有内容可点击的
         # 自动点击模式
         result = self._do_dialog_click(check_center_words=(self.config.story_mode != StoryMode.SKIP.value.value))
-        if self.config.task_hosting_mode:
+        if self._is_hdd_hard_sweep_mode():
+            if result.status == '黑屏点击':
+                self._hdd_black_screen_rounds += 1
+                if self._hdd_black_screen_rounds >= 10:
+                    self._hdd_black_screen_rounds = 0
+                    return self.round_success('返回HDD扫荡', wait=0.3)
+            else:
+                self._hdd_black_screen_rounds = 0
+        elif self._is_task_hosting_mode():
             if result.status == '黑屏点击':
                 self._hosting_black_screen_rounds += 1
                 if self._hosting_black_screen_rounds >= 20:
@@ -1337,6 +1436,505 @@ class CommissionAssistantApp(ZApplication):
         self.ctx.auto_battle_context.stop_auto_battle()
         self._hosting_in_battle = False
         self._hosting_battle_not_in_frames = 0
+
+    # endregion
+
+    # region HDD 剧情困难委托扫荡模式
+
+    def _mark_current_hdd_mission_cleared(self) -> None:
+        if self._hdd_current_chapter and self._hdd_current_mission:
+            key = (self._hdd_current_chapter, self._hdd_current_mission)
+            if key not in self._hdd_cleared_missions:
+                self._hdd_cleared_missions.add(key)
+                log.info(
+                    'HDD困难扫荡: 已记录通关 [%s / %s]（累计通关 %d 个）',
+                    self._hdd_current_chapter,
+                    self._hdd_current_mission,
+                    len(self._hdd_cleared_missions),
+                )
+
+    @node_from(from_name='委托助手', status='HDD困难扫荡分派')
+    @node_from(from_name='剧情模式', status='返回HDD扫荡')
+    @node_from(from_name='HDD困难扫荡-前往HDD')
+    @node_from(from_name='HDD困难扫荡-前往HDD', success=False)
+    @node_from(from_name='HDD困难扫荡-出战')
+    @node_from(from_name='HDD困难扫荡-出战', success=False)
+    @node_from(from_name='HDD困难扫荡-空洞寻路')
+    @node_from(from_name='HDD困难扫荡-空洞寻路', success=False)
+    @node_from(from_name='HDD困难扫荡-自动战斗')
+    @node_from(from_name='HDD困难扫荡-自动战斗', success=False)
+    @node_from(from_name='HDD困难扫荡-超时退出')
+    @node_from(from_name='HDD困难扫荡-扫描委托', success=False)
+    @node_from(from_name='HDD困难扫荡-切换章节', success=False)
+    @operation_node(name='HDD困难扫荡-分派')
+    def hdd_sweep_dispatch(self) -> OperationRoundResult:
+        """HDD 剧情困难委托扫荡总控节点：根据当前界面分发至选章、选困难委托、出战、寻路、战斗或剧情推进。"""
+        if self._need_pause_in_background():
+            return self.round_wait('等待游戏切换至前台', wait=1.0)
+
+        if self.run_mode in [1, 2]:
+            self._load_auto_op()
+            return self.round_success('自动战斗模式', wait=0.0)
+
+        # 1. HDD 剧情委托列表页
+        if is_hdd_story_list_screen(self.ctx, self.last_screenshot):
+            self._hdd_in_mission = False
+            self._hdd_interact_streak = 0
+            self._hdd_nav_fail_streak = 0
+            return self.round_success('扫描困难委托', wait=0.0)
+
+        # 2. HDD 章节主画面
+        if is_hdd_chapter_hub(self.ctx, self.last_screenshot):
+            self._hdd_in_mission = False
+            self._hdd_interact_streak = 0
+            self._hdd_nav_fail_streak = 0
+            return self.round_success('切换章节', wait=0.0)
+
+        # 3. 误入 HDD 其他委托分类列表（如探索委托/战斗委托）→ 点返回回到章节主画面
+        if is_hdd_non_story_list_screen(self.ctx, self.last_screenshot):
+            log.info('HDD困难扫荡: 当前处于非剧情委托列表，返回章节主画面')
+            self.ctx.controller.click(POS_TOP_LEFT_BACK)
+            return self.round_wait('返回HDD章节主画面', wait=1.0)
+
+        # 4. HDD 出战编队页或出战确认弹窗
+        if (
+            is_hdd_deploy_screen(self.ctx, self.last_screenshot)
+            or self.round_by_find_area(self.last_screenshot, 'HDD', '确定并出战').is_success
+            or self.round_by_find_area(self.last_screenshot, '通用-出战', '按钮-等级低-确定并出战').is_success
+            or self.round_by_find_area(self.last_screenshot, '通用-出战', '按钮-队员数量少-确认').is_success
+        ):
+            self._hdd_deploy_clicked = False
+            self._hdd_deploy_no_btn_streak = 0
+            return self.round_success('执行出战', wait=0.0)
+
+        # 5. 战斗胜利 / 失败结算与确认弹窗
+        for screen_name, area_name, is_victory_btn in (
+            ('战斗画面', '战斗结果-完成', True),
+            ('战斗画面', '战斗结果-退出', False),
+            ('零号空洞-事件', '通关-完成', True),
+            ('迷失之地-挑战结果', '按钮-完成', True),
+            ('战斗画面', '战斗结果-撤退', False),
+            ('迷失之地-战斗失败', '按钮-撤退', False),
+            ('委托助手', '对话框确认', False),
+            ('大世界', '对话框确认', False),
+            ('画面-通用', '完成', True),
+        ):
+            res = self.round_by_find_and_click_area(
+                self.last_screenshot,
+                screen_name,
+                area_name,
+                pre_delay=0.0,
+                success_wait=1.0,
+                retry_wait=0.0,
+            )
+            if res.is_success:
+                if is_victory_btn:
+                    self._mark_current_hdd_mission_cleared()
+                return self.round_wait(status=f'HDD扫荡点击 {area_name}', wait=1.0)
+
+        # 6. 大世界（未进 HDD，或完成委托后触发过夜退回录像店）→ 传送/交互进入 HDD
+        world_screen = detect_overworld_screen(self.ctx, self.last_screenshot)
+        if world_screen is not None:
+            self._hdd_in_mission = False
+            return self.round_success('前往HDD', wait=0.0)
+
+        # 7. 空洞走格子/空洞事件（兼容极少数含走格子事件弹窗的章节委托）
+        hollow_res = hollow_event_utils.check_in_hollow(self.ctx, self.last_screenshot)
+        if hollow_res is not None:
+            result = self._handle_hollow(self.last_screenshot_time)
+            return self.round_wait(result.status, wait=0.5)
+
+        # 8. 局内交互按钮（门、裂隙、开关、NPC）
+        if is_interact_btn_active(self.ctx, self.last_screenshot):
+            if self._hdd_interact_streak < 2:
+                self._hdd_interact_streak += 1
+                self.ctx.controller.interact(press=True, press_time=0.2)
+                return self.round_wait(status='HDD局内触发交互', wait=0.8)
+        else:
+            self._hdd_interact_streak = 0
+
+        # 9. 局内 3D 战斗 / 空洞走廊探索
+        in_battle_hud = (
+            self.ctx.auto_battle_context.is_normal_attack_btn_available(self.last_screenshot)
+            or self.round_by_find_area(self.last_screenshot, '委托助手', '战斗-菜单').is_success
+        )
+        if in_battle_hud:
+            self._hdd_in_mission = True
+            dist_target = detect_tracking_target(self.ctx, self.last_screenshot)
+            if (
+                dist_target is not None
+                and dist_target.distance is not None
+                and dist_target.distance >= 8.0
+                and self._hdd_nav_fail_streak < 2
+            ):
+                return self.round_success('空洞寻路', wait=0.0)
+            self._hdd_nav_fail_streak = 0
+            return self.round_success('自动战斗', wait=0.0)
+
+        # 10. 局内剧情对话 / 过场 / 奖励黑屏 → 复用剧情模式推进
+        return self.round_success('检测剧情模式', wait=0.0)
+
+    @node_from(from_name='HDD困难扫荡-分派', status='前往HDD')
+    @operation_node(name='HDD困难扫荡-前往HDD', node_max_retry_times=20)
+    def hdd_sweep_goto_hdd(self) -> OperationRoundResult:
+        """从大世界传送至录像店 HDD 终端并按交互进入 HDD 界面。"""
+        if (
+            is_hdd_chapter_hub(self.ctx, self.last_screenshot)
+            or is_hdd_story_list_screen(self.ctx, self.last_screenshot)
+        ):
+            return self.round_success('已进入HDD')
+
+        if is_hdd_terminal_prompt(self.ctx, self.last_screenshot):
+            self.ctx.controller.interact(press=True, press_time=0.2, release=True)
+            return self.round_wait('交互打开HDD', wait=1.5)
+
+        if self.node_retry_times == 0:
+            tp_op = Transport(self.ctx, '录像店', 'HDD')
+            tp_res = tp_op.execute()
+            if tp_res.success:
+                WaitNormalWorld(self.ctx).execute()
+                self.ctx.controller.interact(press=True, press_time=0.2, release=True)
+                return self.round_wait('传送至HDD并交互', wait=1.5)
+
+        self.ctx.controller.interact(press=True, press_time=0.2, release=True)
+        return self.round_retry('等待打开HDD界面', wait=1.2)
+
+    @node_from(from_name='HDD困难扫荡-分派', status='切换章节')
+    @node_from(from_name='HDD困难扫荡-扫描委托', status='返回章节')
+    @operation_node(name='HDD困难扫荡-切换章节', node_max_retry_times=30)
+    def hdd_sweep_select_chapter(self) -> OperationRoundResult:
+        """在 HDD 主画面从「序章·第一章」起按顺序进入各章「剧情委托」，全部章节完成后结束扫荡。"""
+        if is_hdd_story_list_screen(self.ctx, self.last_screenshot):
+            return self.round_success('进入剧情委托')
+
+        if not is_hdd_chapter_hub(self.ctx, self.last_screenshot):
+            return self.round_retry('等待HDD章节主画面', wait=0.8)
+
+        cur_chapter = parse_hdd_current_chapter(self.ctx, self.last_screenshot)
+        if cur_chapter is None:
+            return self.round_retry('未识别到当前章节名', wait=0.8)
+
+        dropdown_items = parse_hdd_chapter_dropdown(self.ctx, self.last_screenshot)
+
+        # 1. 首次启动必须从「序章·第一章」开始扫荡
+        if not self._hdd_started_from_ch1:
+            if is_first_chapter_name(cur_chapter):
+                self._hdd_started_from_ch1 = True
+                self._hdd_current_chapter = cur_chapter
+                if dropdown_items:
+                    self.ctx.controller.click(POS_CHAPTER_BAR)
+                    return self.round_wait('收起章节下拉列表', wait=0.6)
+            else:
+                if dropdown_items:
+                    for ch_name, ch_pos in dropdown_items:
+                        if is_first_chapter_name(ch_name):
+                            log.info('HDD困难扫荡: 切换起始章节 -> [%s]', ch_name)
+                            self.ctx.controller.click(ch_pos)
+                            return self.round_wait(f'选择{ch_name}', wait=1.0)
+                    self.ctx.controller.drag_to(start=Point(1670, 150), end=Point(1670, 420), duration=0.4)
+                    return self.round_wait('上滑章节列表查找第一章', wait=0.6)
+                log.info('HDD困难扫荡: 当前处于 [%s]，展开章节列表以切回第一章', cur_chapter)
+                self.ctx.controller.click(POS_CHAPTER_BAR)
+                return self.round_wait('展开章节下拉列表', wait=0.8)
+
+        self._hdd_current_chapter = cur_chapter
+
+        # 2. 若当前章节尚未完成扫荡，关闭下拉菜单并点击「剧情委托」球形入口
+        if cur_chapter not in self._hdd_finished_chapters:
+            self._hdd_chapter_advance_retries = 0
+            self._hdd_chapter_dropdown_scrolls = 0
+            if dropdown_items:
+                self.ctx.controller.click(POS_CHAPTER_BAR)
+                return self.round_wait('收起章节下拉列表', wait=0.6)
+
+            story_pos = find_hdd_story_entry(self.ctx, self.last_screenshot)
+            if story_pos is not None:
+                log.info('HDD困难扫荡: 进入 [%s] 的「剧情委托」', cur_chapter)
+                self._hdd_scroll_count = 0
+                self._hdd_scroll_no_change = 0
+                self._hdd_last_visible_names = ()
+                self.ctx.controller.click(story_pos)
+                return self.round_wait(f'进入{cur_chapter}-剧情委托', wait=1.2)
+            return self.round_retry(f'在 {cur_chapter} 未识别到剧情委托入口', wait=0.8)
+
+        # 3. 当前章节已扫荡完毕，切换至下一未扫荡章节
+        if dropdown_items:
+            for ch_name, ch_pos in dropdown_items:
+                if ch_name not in self._hdd_finished_chapters:
+                    log.info('HDD困难扫荡: 切换至下一未扫荡章节 -> [%s]', ch_name)
+                    self._hdd_chapter_dropdown_scrolls = 0
+                    self.ctx.controller.click(ch_pos)
+                    return self.round_wait(f'切换章节-{ch_name}', wait=1.0)
+
+            if self._hdd_chapter_dropdown_scrolls < 2:
+                self._hdd_chapter_dropdown_scrolls += 1
+                self.ctx.controller.drag_to(start=Point(1670, 400), end=Point(1670, 140), duration=0.4)
+                return self.round_wait('下滑章节列表检查后续章节', wait=0.6)
+
+            self.ctx.controller.click(POS_CHAPTER_BAR)
+            log.info(
+                'HDD困难委托扫荡全部完成！已扫荡章节: %s，本次累计通关 %d 个困难委托，跳过 %d 个',
+                sorted(self._hdd_finished_chapters),
+                len(self._hdd_cleared_missions),
+                len(self._hdd_skipped_missions),
+            )
+            return self.round_success('HDD困难扫荡全部完成')
+
+        if is_chapter_right_arrow_active(self.last_screenshot) and self._hdd_chapter_advance_retries < 2:
+            self._hdd_chapter_advance_retries += 1
+            log.info('HDD困难扫荡: [%s] 已完成，点击右侧箭头切换下一章', cur_chapter)
+            self.ctx.controller.click(POS_CHAPTER_RIGHT_ARROW)
+            return self.round_wait('点击下一章箭头', wait=1.0)
+
+        log.info('HDD困难扫荡: 展开章节下拉列表核验是否还有后续章节')
+        self.ctx.controller.click(POS_CHAPTER_BAR)
+        return self.round_wait('展开章节下拉列表', wait=0.8)
+
+    @node_from(from_name='HDD困难扫荡-分派', status='扫描困难委托')
+    @node_from(from_name='HDD困难扫荡-切换章节', status='进入剧情委托')
+    @operation_node(name='HDD困难扫荡-扫描委托', node_max_retry_times=30)
+    def hdd_sweep_scan_missions(self) -> OperationRoundResult:
+        """在剧情委托列表页确保切换至「困难」模式，扫描 00:00:00 未通关委托并点击下一步进入出战。"""
+        if is_hdd_deploy_screen(self.ctx, self.last_screenshot):
+            self._hdd_deploy_clicked = False
+            self._hdd_deploy_no_btn_streak = 0
+            return self.round_success('前往出战')
+
+        if is_hdd_chapter_hub(self.ctx, self.last_screenshot):
+            return self.round_success('返回章节')
+
+        if not is_hdd_story_list_screen(self.ctx, self.last_screenshot):
+            if is_hdd_non_story_list_screen(self.ctx, self.last_screenshot):
+                self.ctx.controller.click(POS_TOP_LEFT_BACK)
+                return self.round_wait('退出非剧情委托列表', wait=1.0)
+            return self.round_retry('等待剧情委托列表加载', wait=0.8)
+
+        # 1. 确保右上角处于「困难」模式
+        if not is_hdd_hard_mode_active(self.last_screenshot):
+            log.info('HDD困难扫荡: 切换至「困难」模式')
+            self._hdd_scroll_count = 0
+            self._hdd_scroll_no_change = 0
+            self._hdd_last_visible_names = ()
+            self.ctx.controller.click(POS_HARD_PILL)
+            return self.round_wait('切换困难模式', wait=0.8)
+
+        # 2. 扫描当前视口所有困难委托行
+        chapter = self._hdd_current_chapter or '_unknown_chapter'
+        rows = scan_hdd_hard_missions(self.ctx, self.last_screenshot)
+        visible_names = tuple(r.name for r in rows)
+        if visible_names and visible_names != self._hdd_last_visible_names:
+            summary = ', '.join(
+                f'{r.name}({"未通" if r.is_uncompleted else r.timer_text})' for r in rows
+            )
+            log.info('HDD困难扫荡 [%s] 可见委托: %s', chapter, summary)
+
+        for row in rows:
+            key = (chapter, row.name)
+            if key in self._hdd_cleared_missions or key in self._hdd_skipped_missions:
+                continue
+            if not row.is_uncompleted:
+                continue
+
+            attempts = self._hdd_attempt_counts.get(key, 0)
+            if attempts >= HDD_SWEEP_MAX_ATTEMPTS:
+                log.warning(
+                    'HDD困难扫荡 [%s / %s] 已尝试 %d 次仍未通关，跳过',
+                    chapter,
+                    row.name,
+                    attempts,
+                )
+                self._hdd_skipped_missions.add(key)
+                continue
+
+            if not row.is_selected:
+                log.info('HDD困难扫荡 [%s] 选中未通关困难委托: [%s]', chapter, row.name)
+                self.ctx.controller.click(row.click_pos)
+                return self.round_wait(f'选中委托-{row.name}', wait=0.6)
+
+            self._hdd_current_mission = row.name
+            self._hdd_scroll_no_change = 0
+            self._hdd_last_visible_names = ()
+            log.info(
+                'HDD困难扫荡 [%s / %s] 已高亮选中，点击下一步 (第 %d 次尝试)',
+                chapter,
+                row.name,
+                attempts + 1,
+            )
+            next_res = self.round_by_find_and_click_area(
+                self.last_screenshot,
+                'HDD',
+                '下一步',
+                pre_delay=0.0,
+                success_wait=1.2,
+                retry_wait=0.0,
+            )
+            if not next_res.is_success:
+                self.ctx.controller.click(POS_NEXT_BTN_FALLBACK)
+            return self.round_wait(f'点击下一步-{row.name}', wait=1.2)
+
+        # 3. 当前视口无未通关困难委托，向下滚动列表查找更多委托
+        if visible_names == self._hdd_last_visible_names:
+            self._hdd_scroll_no_change += 1
+        else:
+            self._hdd_scroll_no_change = 0
+            self._hdd_last_visible_names = visible_names
+
+        if (
+            self._hdd_scroll_no_change >= 2
+            or self._hdd_scroll_count >= 10
+            or len(visible_names) == 0
+        ):
+            log.info('HDD困难扫荡: 章节 [%s] 所有可见困难委托已处理完毕，返回章节页', chapter)
+            if self._hdd_current_chapter:
+                self._hdd_finished_chapters.add(self._hdd_current_chapter)
+            self._hdd_scroll_count = 0
+            self._hdd_scroll_no_change = 0
+            self._hdd_last_visible_names = ()
+            self.ctx.controller.click(POS_TOP_LEFT_BACK)
+            return self.round_wait('返回HDD章节页', wait=1.0)
+
+        self.ctx.controller.drag_to(start=Point(1380, 760), end=Point(1380, 260), duration=0.5)
+        self._hdd_scroll_count += 1
+        return self.round_wait(f'向下滚动委托列表 ({self._hdd_scroll_count})', wait=0.8)
+
+    @node_from(from_name='HDD困难扫荡-分派', status='执行出战')
+    @node_from(from_name='HDD困难扫荡-扫描委托', status='前往出战')
+    @operation_node(name='HDD困难扫荡-出战', node_max_retry_times=20)
+    def hdd_sweep_deploy(self) -> OperationRoundResult:
+        """沿用游戏内当前默认编队直接出战，并处理低等级/人数不足二次确认弹窗。"""
+        for screen_name, area_name in (
+            ('HDD', '确定并出战'),
+            ('通用-出战', '按钮-等级低-确定并出战'),
+            ('通用-出战', '按钮-队员数量少-确认'),
+        ):
+            res = self.round_by_find_and_click_area(
+                self.last_screenshot,
+                screen_name,
+                area_name,
+                pre_delay=0.0,
+                success_wait=1.2,
+                retry_wait=0.0,
+            )
+            if res.is_success:
+                return self.round_wait(f'确认出战-{area_name}', wait=1.2)
+
+        if self.round_by_find_area(self.last_screenshot, '战斗画面', '按键-普通攻击').is_success:
+            return self.round_success('已进入副本')
+
+        if is_hdd_deploy_screen(self.ctx, self.last_screenshot):
+            self._hdd_deploy_no_btn_streak = 0
+            if not self._hdd_deploy_clicked and self._hdd_current_chapter and self._hdd_current_mission:
+                key = (self._hdd_current_chapter, self._hdd_current_mission)
+                self._hdd_attempt_counts[key] = self._hdd_attempt_counts.get(key, 0) + 1
+                log.info(
+                    'HDD困难扫荡出战: [%s / %s] 第 %d 次尝试（沿用默认编队）',
+                    key[0],
+                    key[1],
+                    self._hdd_attempt_counts[key],
+                )
+            self._hdd_deploy_clicked = True
+            for screen_name, area_name in (('HDD', '出战'), ('通用-出战', '按钮-出战')):
+                res = self.round_by_find_and_click_area(
+                    self.last_screenshot,
+                    screen_name,
+                    area_name,
+                    pre_delay=0.0,
+                    success_wait=1.0,
+                    retry_wait=0.0,
+                )
+                if res.is_success:
+                    return self.round_wait('点击出战', wait=1.0)
+            return self.round_retry('点击出战失败', wait=0.8)
+
+        if self._hdd_deploy_clicked:
+            self._hdd_deploy_no_btn_streak += 1
+            if self._hdd_deploy_no_btn_streak >= 2:
+                return self.round_success('出战完成')
+            return self.round_wait('等待出战跳转', wait=0.8)
+
+        return self.round_retry('等待出战界面', wait=0.8)
+
+    @node_from(from_name='HDD困难扫荡-分派', status='空洞寻路')
+    @operation_node(name='HDD困难扫荡-空洞寻路', screenshot_before_round=False)
+    def hdd_sweep_navigate(self) -> OperationRoundResult:
+        """在困难委托 3D 空洞走廊内沿追踪距离标奔跑移动并触发裂隙/机关交互。"""
+        op = TaskHostingNavigator(
+            self.ctx,
+            allow_battle_zone_move=True,
+            max_stuck_times=4,
+            timeout_seconds=60.0,
+        )
+        result = op.execute()
+        if result.status in (
+            TaskHostingNavigator.STATUS_STUCK_LIMIT,
+            TaskHostingNavigator.STATUS_TARGET_NOT_FOUND,
+        ) or not result.success:
+            self._hdd_nav_fail_streak += 1
+        else:
+            self._hdd_nav_fail_streak = 0
+        return self.round_success('寻路结束', wait=0.2)
+
+    @node_from(from_name='HDD困难扫荡-分派', status='自动战斗')
+    @operation_node(name='HDD困难扫荡-自动战斗', mute=True, timeout_seconds=600)
+    def hdd_sweep_battle(self) -> OperationRoundResult:
+        """困难委托局内自动战斗：清怪、检测胜利/失败结算、交互点、远距下波追踪标或过场对话。"""
+        if self._need_pause_in_background():
+            if self._hosting_in_battle:
+                self._stop_hosting_battle()
+            return self.round_wait('等待游戏切换至前台', wait=1.0)
+
+        if not self._hosting_in_battle:
+            self._start_hosting_battle()
+
+        ctx = self.ctx.auto_battle_context
+
+        if ctx.last_check_end_result is not None:
+            end_status = ctx.last_check_end_result
+            self._stop_hosting_battle()
+            if '完成' in end_status:
+                self._mark_current_hdd_mission_cleared()
+            return self.round_success(status=end_status, wait=0.3)
+
+        for area_name in ('战斗结果-完成', '战斗结果-退出', '战斗结果-撤退'):
+            if self.round_by_find_area(self.last_screenshot, '战斗画面', area_name).is_success:
+                self._stop_hosting_battle()
+                if area_name == '战斗结果-完成':
+                    self._mark_current_hdd_mission_cleared()
+                return self.round_success(status=area_name, wait=0.2)
+
+        if is_interact_btn_active(self.ctx, self.last_screenshot):
+            self._stop_hosting_battle()
+            return self.round_success(status='发现交互目标', wait=0.1)
+
+        in_battle = ctx.check_battle_state(
+            self.last_screenshot,
+            self.last_screenshot_time,
+            check_battle_end_normal_result=True,
+            check_distance=True,
+        )
+
+        if in_battle:
+            self._hosting_battle_not_in_frames = 0
+            if ctx.with_distance_times >= 3 and ctx.last_check_distance >= 12.0:
+                self._stop_hosting_battle()
+                return self.round_success(status='前往下一区域', wait=0.2)
+        else:
+            self._hosting_battle_not_in_frames += 1
+            if self._hosting_battle_not_in_frames >= 5:
+                self._stop_hosting_battle()
+                return self.round_success(status='离开战斗画面', wait=0.2)
+
+        return self.round_wait(wait_round_time=self.ctx.battle_assistant_config.screenshot_interval)
+
+    @node_from(from_name='HDD困难扫荡-自动战斗', success=False, status=Operation.STATUS_TIMEOUT)
+    @operation_node(name='HDD困难扫荡-超时退出')
+    def hdd_sweep_battle_timeout(self) -> OperationRoundResult:
+        """单场战斗超过 10 分钟时安全撤退，交回分派跳过或重试。"""
+        if self._hosting_in_battle:
+            self._stop_hosting_battle()
+        op = ExitInBattle(self.ctx, '战斗-挑战结果-失败', '按钮-退出')
+        op.execute()
+        return self.round_success('超时已退出', wait=1.0)
 
     # endregion
 
