@@ -31,13 +31,6 @@ handlers:
         operations:
           - operation_template: "挽昼-终结技"
 
-      # 长按中：交给速切（参考星见雅蓄力中）
-      - states: "[自定义-挽昼-长按中, -5, 0]"
-        debug_name: "长按中合轴"
-        operations:
-          - op_name: "设置状态"
-            state: "自定义-合轴时间"
-
       # 怨火满时长按普攻
       - states: "[挽昼-怨火]{70, 100}"
         interrupt_states: "[挽昼-怨火]{0, 69}"
