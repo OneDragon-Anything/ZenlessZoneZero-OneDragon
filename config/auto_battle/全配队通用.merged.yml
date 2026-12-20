@@ -13644,7 +13644,6 @@
     - "debug_name": "切知更鸟放大招"
       "operations":
       - "op_name": "设置状态"
-        "seconds": 180
         "state": "自定义-知更鸟-大招冷却"
       - "op_name": "设置状态"
         "seconds": 2
@@ -13674,7 +13673,7 @@
       - "op_name": "按键-终结技"
         "post_delay": 0.1
         "repeat": 3
-      "states": "[知更鸟-终结技可用] & ![自定义-知更鸟-大招冷却, 0, 180]"
+      "states": "[知更鸟-终结技可用] & ![自定义-知更鸟-大招冷却, 0, 9999]"
     - "debug_name": "星耀满切知更鸟"
       "operations":
       - "op_name": "设置状态"
