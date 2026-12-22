@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from one_dragon.base.operation.application_base import Application
     from one_dragon.base.operation.application_run_record import AppRunRecord
     from one_dragon.base.operation.one_dragon_context import OneDragonContext
+    from one_dragon.base.operation.one_dragon_run_report import OneDragonRunReport
 
 
 class RunFinishReason(StrEnum):
@@ -40,8 +41,10 @@ class ApplicationRunResult:
 
     finish_reason: RunFinishReason
     app_id: str
+    # 持久账号实例编号，按发起运行时指定的实例取值。
     instance_idx: int | None
     group_id: str | None
+    message: str | None = None
 
 
 class ApplicationRunContextStateEnum(StrEnum):
@@ -85,7 +88,7 @@ class ApplicationRunContext:
     def __init__(
         self,
         ctx: OneDragonContext
-    ):
+    ) -> None:
         """
         初始化应用运行上下文。
 
@@ -111,6 +114,7 @@ class ApplicationRunContext:
         self.last_run_result: ApplicationRunResult | None = None
         # 同步运行应用的最近一次结果，供 backend 运行槽固化终态使用。
         self.last_application_result: OperationResult | None = None
+        self.run_report: OneDragonRunReport | None = None
 
         # 通知池，应用开始时清空重用
         self.notify_pool: NotifyPool = NotifyPool()
@@ -357,6 +361,7 @@ class ApplicationRunContext:
         app_id: str | None = None,
         instance_idx: int | None = None,
         group_id: str | None = None,
+        message: str | None = None,
     ) -> ApplicationRunResult:
         """创建运行结果对象。"""
         return ApplicationRunResult(
@@ -364,6 +369,7 @@ class ApplicationRunContext:
             app_id=(self.current_app_id if app_id is None else app_id) or "",
             instance_idx=self.current_instance_idx if instance_idx is None else instance_idx,
             group_id=self.current_group_id if group_id is None else group_id,
+            message=message,
         )
 
     def _finish_running(
@@ -423,7 +429,7 @@ class ApplicationRunContext:
         将上下文状态设置为停止，如果正在运行则先暂停，然后发送停止事件。
         已经停止时返回首次收口结果，不重复发送停止事件或覆盖结束原因。
         """
-        result = self._create_run_result(RunFinishReason.STOPPED)
+        result = self._create_run_result(RunFinishReason.STOPPED, message='运行已停止')
         return self._finish_running(result)
 
     def switch_context_pause_and_run(self):
@@ -481,36 +487,40 @@ class ApplicationRunContext:
         while not self.ctx.ready_for_application:
             now = time.time()
             if now - start_time >= init_timeout:
-                log.error("等待应用 %s 初始化超时", app_id)
+                message = f'等待应用 {app_id} 初始化超时'
+                log.error(message)
                 return self._create_run_result(
-                    RunFinishReason.NOT_STARTED, app_id, instance_idx, group_id
+                    RunFinishReason.NOT_STARTED, app_id, instance_idx, group_id, message=message,
                 )
 
             time.sleep(1)
 
         if not self.is_app_registered(app_id):
-            log.error("应用 %s 未注册", app_id)
+            message = f'应用 {app_id} 未注册'
+            log.error(message)
             return self._create_run_result(
-                RunFinishReason.NOT_STARTED, app_id, instance_idx, group_id
+                RunFinishReason.NOT_STARTED, app_id, instance_idx, group_id, message=message,
             )
 
         if not self.start_running():
             return self._create_run_result(
-                RunFinishReason.NOT_STARTED, app_id, instance_idx, group_id
+                RunFinishReason.NOT_STARTED, app_id, instance_idx, group_id, message='未能启动运行',
             )
 
         self.last_application_result = None
         try:
             app = self.get_application(app_id, instance_idx, group_id)
-        except Exception:
+        except Exception as exc:
             log.error("创建应用 %s 失败", app_id, exc_info=True)
             return self._finish_running(
                 self._create_run_result(
-                    RunFinishReason.FAILED, app_id, instance_idx, group_id
+                    RunFinishReason.FAILED, app_id, instance_idx, group_id,
+                    message=f'创建应用 {app_id} 失败：{exc}',
                 )
             )
 
         finish_reason: RunFinishReason
+        message: str | None = None
         try:
             self.current_app_id = app_id
             self.current_instance_idx = instance_idx
@@ -523,17 +533,20 @@ class ApplicationRunContext:
                 if self.last_application_result.success
                 else RunFinishReason.FAILED
             )
+            if not self.last_application_result.success:
+                message = self.last_application_result.status
         except Exception as e:
             finish_reason = RunFinishReason.FAILED
             log.error("运行应用 %s 失败", app_id, exc_info=True)
             # 异常时固化失败终态，避免 last_application_result 留 None 被误判为成功。
+            message = f'执行异常: {e}'
             self.last_application_result = OperationResult(
-                success=False, status=f'执行异常: {e}'
+                success=False, status=message
             )
         finally:
             if self.last_run_result is None:
                 run_result = self._finish_running(
-                    self._create_run_result(finish_reason)
+                    self._create_run_result(finish_reason, message=message)
                 )
             else:
                 run_result = self.last_run_result

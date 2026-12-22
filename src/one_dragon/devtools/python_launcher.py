@@ -396,6 +396,7 @@ def run_python(
         no_windows: bool = True,
         args: list[str] | None = None,
         piped: bool = False,
+        fail_on_launch_error: bool = False,
 ) -> None:
     # 主函数
     window_detected = False
@@ -414,6 +415,8 @@ def run_python(
         raise
     except Exception as e:
         print_message(f"出现未处理的异常：{e}", "ERROR")
+        if fail_on_launch_error:
+            sys.exit(1)
     finally:
         if not window_detected:
             time.sleep(5)

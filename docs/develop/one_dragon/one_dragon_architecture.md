@@ -102,6 +102,12 @@ TEAM_DRAG_TIMING: DragTiming = DragTiming(press_wait=0.6, move_duration=0.3, rel
 GUI 使用 `after_done` 配置表达是否执行运行后操作及具体动作；CLI 则使用命令行参数描述动作（`--close-game`、`--shutdown`、`--hibernate`、`--sleep`）。CLI 在 `ApplicationRunContext.run_application()` 返回后调用 finalizer；GUI 在 `AppRunner.finished` 回调中读取当时的 `after_done` 后调用同一 finalizer，根据 `ApplicationRunResult.finish_reason` 判定。
 `COMPLETED`（正常完成）和 `FAILED`（运行失败）都会执行结束后动作，避免无人值守时失败后电脑和游戏一直开着；`STOPPED`（手动停止）与 `NOT_STARTED`（未启动）不执行。
 
+一条龙命令行支持 `--result <文件>`。直接运行应用模块时可传此参数，使用 EXE 启动器时须同时指定 `--onedragon`。相对路径以调用时的工作目录为准。应用启动器在初始化上下文前创建报告，随进度原子替换，采用无 BOM 的 UTF-8 编码。文件被占用时会短暂重试替换，最终写入失败时记录警告，运行照常进行。
+
+- 报告包含 `schema`（当前为 `1`）、`status`、`message`、`started_at`、`ended_at` 与 `instances`。运行状态从 `running` 变为 `completed`、`failed`、`stopped` 或 `not_started`，取决于首次确定的结束原因。`message` 记录该原因的可用说明。
+- `instances` 按账号运行顺序排列，每项包含 `index`、`name` 和 `apps`。`apps` 按应用组顺序列出已启用的应用，每项包含 `id`、`name`、`status`、`message`、`started_at` 和 `ended_at`。应用状态为 `pending`（未到达）、`running`、`success`、`failed`、`stopped` 或 `already_done`（运行记录已完成）。单个应用失败时，应用组仍按原流程继续。应用未成功时，`message` 使用可用的操作状态。时间使用带本地时区偏移的 ISO 8601 格式，尚无记录的时间和消息为 `null`。
+- 指定 `--result` 时，运行状态为 `completed` 且所有应用为 `success` 或 `already_done` 才返回 `0`，其余运行结果返回 `1`。省略此参数时沿用原退出行为。要读取 EXE 启动器的运行退出码，调用方须以管理员身份运行。自动提权会让首个进程立即返回 `0`，提权后的进程仍会正常写报告。
+
 ## 核心流程
 
 ### 初始化
