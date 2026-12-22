@@ -108,6 +108,7 @@ OneDragon-Launcher.exe -o -c -i 1    # 自动运行账号1后关闭游戏
 在「设置 → 通知设置」中可配置运行结果通知，支持：
 - 企业微信机器人
 - Server酱
+- Server酱 Max
 - PushPlus
 - Webhook（自定义 HTTP 请求）
 - SMTP 邮件

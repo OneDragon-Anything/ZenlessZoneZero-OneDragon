@@ -26,6 +26,7 @@ from one_dragon.base.push.channel.push_plus import PushPlus
 from one_dragon.base.push.channel.q_msg import QMsg
 from one_dragon.base.push.channel.qq_bot import QQBot
 from one_dragon.base.push.channel.server_chan import ServerChan
+from one_dragon.base.push.channel.server_chan_max import ServerChanMax
 from one_dragon.base.push.channel.smtp import Smtp
 from one_dragon.base.push.channel.synology_chat import SynologyChat
 from one_dragon.base.push.channel.telegram import Telegram
@@ -80,6 +81,7 @@ class PushService:
             self._add_channel(OneBot())
             self._add_channel(Bark())
             self._add_channel(ServerChan())
+            self._add_channel(ServerChanMax())
             self._add_channel(PushPlus())
             self._add_channel(Discord())
             self._add_channel(Telegram())
