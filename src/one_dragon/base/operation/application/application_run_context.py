@@ -543,6 +543,10 @@ class ApplicationRunContext:
             self.last_application_result = OperationResult(
                 success=False, status=message
             )
+        except BaseException:
+            finish_reason = RunFinishReason.STOPPED
+            message = '运行已停止'
+            raise
         finally:
             if self.last_run_result is None:
                 run_result = self._finish_running(

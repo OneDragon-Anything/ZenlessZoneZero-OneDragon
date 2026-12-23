@@ -74,7 +74,7 @@ class ApplicationLauncher(LauncherBase):
 
     def process_arguments(self, args: Namespace) -> None:
         """处理命令行参数"""
-        if args.instance or (args.result is not None and args.instance is not None):
+        if args.instance or (getattr(args, 'result', None) is not None and args.instance is not None):
             instance_indices = self.parse_comma_separated_values(args.instance, int)
             if not self.set_temp_instance_config(instance_indices):
                 message = '未找到有效的实例'
@@ -96,6 +96,10 @@ class ApplicationLauncher(LauncherBase):
                     instance_idx=self.ctx.current_instance_idx,
                     group_id=application_const.DEFAULT_GROUP_ID,
                 )
+            except KeyboardInterrupt:
+                if report is not None:
+                    report.finish(RunFinishReason.STOPPED, '运行已停止')
+                raise
             except Exception as exc:
                 if report is not None:
                     report.finish(RunFinishReason.FAILED, str(exc))
@@ -118,10 +122,16 @@ class ApplicationLauncher(LauncherBase):
 
     def main(self, args: Namespace) -> None:
         """执行主要逻辑"""
-        report = OneDragonRunReport(args.result.absolute()) if args.result is not None else None
+        # 旧集成启动器内置的参数解析器没有 result 字段。
+        result_path = getattr(args, 'result', None)
+        report = OneDragonRunReport(result_path.absolute()) if result_path is not None else None
         try:
             self.init_context(report)
             self.process_arguments(args)
+        except KeyboardInterrupt:
+            if report is not None:
+                report.finish(RunFinishReason.STOPPED, '运行已停止')
+            raise
         except Exception as exc:
             if report is not None:
                 report.finish(RunFinishReason.NOT_STARTED, str(exc))

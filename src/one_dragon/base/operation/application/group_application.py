@@ -103,12 +103,16 @@ class GroupApplication(Application):
         if report is not None:
             report.set_app_status(config_item.app_id, 'running')
         app_result = None
+        interrupted = False
         try:
             app_result = app.execute()
+        except KeyboardInterrupt:
+            interrupted = True
+            raise
         finally:
             if report is not None:
                 status = 'success' if app_result is not None and app_result.success else 'failed'
-                if self.ctx.run_context.is_context_stop:
+                if interrupted or self.ctx.run_context.is_context_stop:
                     status = 'stopped'
                 message = app_result.status if app_result is not None and not app_result.success else None
                 report.set_app_status(config_item.app_id, status, message)
