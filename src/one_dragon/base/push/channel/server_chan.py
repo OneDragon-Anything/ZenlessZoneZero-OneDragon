@@ -3,6 +3,10 @@ import re
 import requests
 from cv2.typing import MatLike
 
+from one_dragon.base.push.channel.server_chan_max import (
+    send_serverchan_max,
+    validate_serverchan_max_key,
+)
 from one_dragon.base.push.push_channel import PushChannel
 from one_dragon.base.push.push_channel_config import (
     FieldTypeEnum,
@@ -19,7 +23,7 @@ class ServerChan(PushChannel):
                 title="PUSH_KEY",
                 icon="MESSAGE",
                 field_type=FieldTypeEnum.TEXT,
-                placeholder="请输入 Server酱 的 PUSH_KEY",
+                placeholder="请输入 Server酱 SendKey（支持 Max / ³ / Turbo）",
                 required=True
             )
         ]
@@ -53,11 +57,20 @@ class ServerChan(PushChannel):
             tuple[bool, str]: 是否成功、错误信息
         """
         try:
-            sendkey = config.get('PUSH_KEY', '')
+            sendkey = config.get('PUSH_KEY', '').strip()
 
             ok, msg = self.validate_config(config)
             if not ok:
                 return False, msg
+
+            # Server酱 Max 使用新版接口，避免 scx- 回落为 Turbo 请求失败
+            if sendkey.startswith('scx-'):
+                return send_serverchan_max(
+                    config,
+                    title,
+                    content,
+                    self.get_proxy(proxy_url),
+                )
 
             # 判断 sendkey 是否以 'sctp' 开头，并提取数字构造 URL
             if sendkey.startswith('sctp'):
@@ -102,9 +115,14 @@ class ServerChan(PushChannel):
         Returns:
             tuple[bool, str]: 验证是否通过、错误信息
         """
-        push_key = config.get('PUSH_KEY', '')
+        push_key = config.get('PUSH_KEY', '').strip()
 
         if len(push_key) == 0:
             return False, "PUSH_KEY 不能为空"
+
+        if push_key.startswith('scx-'):
+            ok, msg = validate_serverchan_max_key(push_key)
+            if not ok:
+                return False, msg
 
         return True, "配置验证通过"
