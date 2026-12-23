@@ -1567,7 +1567,7 @@
   - "debug_name": "连携技马上要来了"
     "operations":
     - "op_name": "等待秒数"
-      "seconds": 0.1
+      "seconds": 1
     "states": "[连携技-准备]"
   "interval": 1
   "priority": 97
@@ -12303,28 +12303,31 @@
             "repeat": 12
           - "op_name": "等待秒数"
             "seconds": 1
-          "states": "[按键可用-终结技]"
-        - "debug_name": "长按中合轴"
-          "operations":
-          - "op_name": "设置状态"
-            "state": "自定义-合轴时间"
-          "states": "[自定义-挽昼-长按中, -5, 0]"
+          "states": "[按键可用-终结技] & ([自定义-失衡时间, 0, 10] | [挽昼-残痕]{2, 2})"
         - "debug_name": "怨火满长按普攻"
           "interrupt_states": "[挽昼-怨火]{0, 69}"
           "operations":
           - "op_name": "设置状态"
-            "seconds": 3
+            "seconds": 2
             "state": "自定义-动作不打断"
           - "op_name": "设置状态"
-            "seconds": 3
+            "seconds": 2
             "state": "自定义-挽昼-长按中"
+          - "op_name": "按键-普通攻击-松开"
           - "op_name": "按键-普通攻击-按下"
           - "op_name": "等待秒数"
-            "seconds": 2
-          - "op_name": "按键-普通攻击-松开"
+            "seconds": 0.5
+          - "op_name": "按键-普通攻击-按下"
           - "op_name": "等待秒数"
             "seconds": 0.5
-          "states": "[挽昼-怨火]{70, 100}"
+          - "op_name": "按键-普通攻击-按下"
+          - "op_name": "等待秒数"
+            "seconds": 0.5
+          - "op_name": "按键-普通攻击-按下"
+          - "op_name": "等待秒数"
+            "seconds": 0.5
+          - "op_name": "按键-普通攻击-松开"
+          "states": "[挽昼-怨火]{70, 100} & [挽昼-残痕]{0, 0}"
         - "debug_name": "有强化特殊技或有残痕就放"
           "operations":
           - "op_name": "设置状态"
@@ -13641,7 +13644,6 @@
     - "debug_name": "切知更鸟放大招"
       "operations":
       - "op_name": "设置状态"
-        "seconds": 180
         "state": "自定义-知更鸟-大招冷却"
       - "op_name": "设置状态"
         "seconds": 2
@@ -13671,7 +13673,7 @@
       - "op_name": "按键-终结技"
         "post_delay": 0.1
         "repeat": 3
-      "states": "[知更鸟-终结技可用] & ![自定义-知更鸟-大招冷却, 0, 180]"
+      "states": "[知更鸟-终结技可用] & ![自定义-知更鸟-大招冷却, 0, 9999]"
     - "debug_name": "星耀满切知更鸟"
       "operations":
       - "op_name": "设置状态"
@@ -13698,7 +13700,7 @@
         "state": "自定义-合轴时间"
       - "op_name": "等待秒数"
         "seconds": 0.4
-      "states": "[知更鸟-星耀值]{120, 160}"
+      "states": "[知更鸟-星耀值]{130, 160}"
     - "debug_name": "失衡被琉音延长了"
       "operations":
       - "op_name": "设置状态"
@@ -14689,6 +14691,23 @@
               "op_name": "按键-切换角色"
             "states": "[青衣-能量]{0, 120} & ![自定义-失衡时间, -10, 12] & ![自定义-黄光切人, 0, 2.5]\
               \ & ![前台-青衣] & ![前台-仪玄]"
+          - "debug_name": "珂蕾妲强化特殊技合轴"
+            "operations":
+            - "agent_name": "珂蕾妲"
+              "op_name": "按键-切换角色"
+            - "op_name": "设置状态"
+              "seconds": 1
+              "state": "自定义-动作不打断"
+            - "op_name": "按键-特殊攻击"
+              "post_delay": 0.1
+              "repeat": 3
+            - "op_name": "设置状态"
+              "state": "自定义-珂蕾妲-升温"
+            - "op_name": "设置状态"
+              "state": "自定义-合轴时间"
+            - "op_name": "等待秒数"
+              "seconds": 1.2
+            "states": "[珂蕾妲-特殊技可用] & ![自定义-失衡时间, -10, 10] & ![前台-珂蕾妲]"
           - "debug_name": "橘福福紧急切入"
             "states": "![前台-橘福福]"
             "sub_handlers":
@@ -24108,28 +24127,31 @@
           "repeat": 12
         - "op_name": "等待秒数"
           "seconds": 1
-        "states": "[按键可用-终结技]"
-      - "debug_name": "长按中合轴"
-        "operations":
-        - "op_name": "设置状态"
-          "state": "自定义-合轴时间"
-        "states": "[自定义-挽昼-长按中, -5, 0]"
+        "states": "[按键可用-终结技] & ([自定义-失衡时间, 0, 10] | [挽昼-残痕]{2, 2})"
       - "debug_name": "怨火满长按普攻"
         "interrupt_states": "[挽昼-怨火]{0, 69}"
         "operations":
         - "op_name": "设置状态"
-          "seconds": 3
+          "seconds": 2
           "state": "自定义-动作不打断"
         - "op_name": "设置状态"
-          "seconds": 3
+          "seconds": 2
           "state": "自定义-挽昼-长按中"
+        - "op_name": "按键-普通攻击-松开"
         - "op_name": "按键-普通攻击-按下"
         - "op_name": "等待秒数"
-          "seconds": 2
-        - "op_name": "按键-普通攻击-松开"
+          "seconds": 0.5
+        - "op_name": "按键-普通攻击-按下"
         - "op_name": "等待秒数"
           "seconds": 0.5
-        "states": "[挽昼-怨火]{70, 100}"
+        - "op_name": "按键-普通攻击-按下"
+        - "op_name": "等待秒数"
+          "seconds": 0.5
+        - "op_name": "按键-普通攻击-按下"
+        - "op_name": "等待秒数"
+          "seconds": 0.5
+        - "op_name": "按键-普通攻击-松开"
+        "states": "[挽昼-怨火]{70, 100} & [挽昼-残痕]{0, 0}"
       - "debug_name": "有强化特殊技或有残痕就放"
         "operations":
         - "op_name": "设置状态"
