@@ -624,7 +624,8 @@ class ChargePlanInterface(VerticalScrollInterface, GroupIdMixin):
 
     def _on_plan_item_changed(self, idx: int, plan: ChargePlanItem) -> None:
         self.config.update_plan(idx, plan)
-        self._displayed_plan_signature = self._plan_list_signature()
+        # 不在这里记录显示签名：其他计划可能在页面可见时被后台改写，
+        # 记完整签名会让下次显示跳过重建，继续展示旧次数
 
     def _on_plan_item_deleted(self, idx: int) -> None:
         self.config.delete_plan(idx)

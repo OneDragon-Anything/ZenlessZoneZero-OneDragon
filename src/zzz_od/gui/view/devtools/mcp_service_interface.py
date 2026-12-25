@@ -171,18 +171,21 @@ def _start_server(port: int) -> str:
 
     root = _project_root()
     log_path = _server_log_path()
-    log_path.parent.mkdir(parents=True, exist_ok=True)
     cmd = _server_command(root, port)
     flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
-    # GUI 不直接持有 server 对象，只保留子进程日志供页面尾读展示。
-    with open(log_path, 'w', encoding='utf-8') as log_file:
-        process = subprocess.Popen(
-            cmd,
-            cwd=str(root),
-            stdout=log_file,
-            stderr=subprocess.STDOUT,
-            creationflags=flags,
-        )
+    try:
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        # GUI 不直接持有 server 对象，只保留子进程日志供页面尾读展示。
+        with open(log_path, 'w', encoding='utf-8') as log_file:
+            process = subprocess.Popen(
+                cmd,
+                cwd=str(root),
+                stdout=log_file,
+                stderr=subprocess.STDOUT,
+                creationflags=flags,
+            )
+    except Exception as e:  # noqa: BLE001 GUI 操作兜底，失败要回传页面而不是让后台线程异常退出
+        return f'启动失败: {e}'
     time.sleep(2)
     if process.poll() is None:
         ok, status = _probe_server(port)
