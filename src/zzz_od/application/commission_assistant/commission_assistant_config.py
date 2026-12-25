@@ -1,6 +1,7 @@
 from enum import Enum
 
 from one_dragon.base.config.config_item import ConfigItem
+from one_dragon.base.config.one_dragon_config import AfterDoneOpEnum
 from one_dragon.base.operation.application.application_config import ApplicationConfig
 from zzz_od.application.devtools.screenshot_helper import screenshot_helper_const
 
@@ -99,3 +100,12 @@ class CommissionAssistantConfig(ApplicationConfig):
     @sleep_after_empty_screen.setter
     def sleep_after_empty_screen(self, new_value: float) -> None:
         self.update('sleep_after_empty_screen', new_value)
+
+    @property
+    def after_done(self) -> str:
+        """委托助手运行完成后的动作（无/关闭游戏/关机/休眠/睡眠）。"""
+        return self.get('after_done', AfterDoneOpEnum.NONE.value.value)
+
+    @after_done.setter
+    def after_done(self, new_value: str) -> None:
+        self.update('after_done', new_value)
