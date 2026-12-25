@@ -232,7 +232,9 @@ class WitheredDomainApp(ZApplication):
             self._hosting_last_cleared_counts[zp.zone_name] = zp.cleared_count
 
         if any_new_clear and self._hosting_locked_missions:
-            log.info('托管模式检测到新初通进度，重置未解锁跳过列表以重新检查')
+            log.info('托管模式检测到新初通进度，重置未解锁跳过列表并恢复其尝试预算以重新检查')
+            for locked_name in self._hosting_locked_missions:
+                self._hosting_attempt_counts.pop(locked_name, None)
             self._hosting_locked_missions.clear()
             scan = scan_entry_screen_progress(
                 self.ctx,
@@ -288,12 +290,24 @@ class WitheredDomainApp(ZApplication):
     def choose_mission(self) -> OperationRoundResult:
         self._next_click_times = 0
         area = self.ctx.screen_loader.get_area('零号空洞-入口', '副本列表')
-        result = self.round_by_ocr_and_click(self.last_screenshot, self.mission_name, area=area,
-                                             success_wait=1, retry_wait=1)
-        if result.is_success:
-            return result
-
         if self._is_hosting_mode():
+            # 托管模式必须精确核对难度后缀（如「核心」），避免模糊匹配把「旧都列车-核心」误点成「旧都列车-腹地」
+            target_diff = self.mission_name.split('-')[-1].strip()
+            ocr_list = self.ctx.ocr_service.get_ocr_result_list(
+                image=self.last_screenshot,
+                rect=area.rect,
+                crop_first=True,
+            )
+            matched = None
+            for mr in ocr_list:
+                txt = (mr.data or '').replace(' ', '')
+                if txt == self.mission_name.replace(' ', '') or (target_diff and txt.endswith(target_diff)):
+                    matched = mr
+                    break
+            if matched is not None:
+                self.ctx.controller.click(matched.center)
+                return self.round_success(self.mission_name, wait=1)
+
             if self.node_retry_times == 2:
                 # 兜底：若副本列表较长，尝试在列表区域内向下滚动一次
                 self.ctx.controller.drag_to(start=Point(1360, 750), end=Point(1360, 350), duration=0.5)
@@ -301,10 +315,15 @@ class WitheredDomainApp(ZApplication):
             if self.node_retry_times >= 4:
                 log.warning('托管模式: 未在副本列表中找到 [%s]，跳过并退回总览页', self.mission_name)
                 self._hosting_locked_missions.add(self.mission_name)
+                self._hosting_attempt_counts[self.mission_name] = max(
+                    0, self._hosting_attempt_counts.get(self.mission_name, 1) - 1
+                )
                 self.round_by_click_area('菜单', '返回')
                 return self.round_success(WitheredDomainApp.STATUS_MISSION_UNAVAILABLE, wait=1)
+            return self.round_retry(f'未精确匹配到难度 {self.mission_name}', wait=1)
 
-        return result
+        return self.round_by_ocr_and_click(self.last_screenshot, self.mission_name, area=area,
+                                           success_wait=1, retry_wait=1)
 
     @node_from(from_name='选择副本类型', status='下一步')
     @node_from(from_name='选择副本')
@@ -335,6 +354,9 @@ class WitheredDomainApp(ZApplication):
                 )
                 self._next_click_times = 0
                 self._hosting_locked_missions.add(self.mission_name)
+                self._hosting_attempt_counts[self.mission_name] = max(
+                    0, self._hosting_attempt_counts.get(self.mission_name, 1) - 1
+                )
                 self.round_by_click_area('菜单', '返回')
                 return self.round_success(WitheredDomainApp.STATUS_MISSION_UNAVAILABLE, wait=1)
 
