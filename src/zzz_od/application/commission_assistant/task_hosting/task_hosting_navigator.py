@@ -25,6 +25,7 @@ from zzz_od.application.commission_assistant.task_hosting.tracking_utils import 
     is_hdd_terminal_prompt,
     is_interact_btn_active,
     is_photo_target_detected,
+    is_task_complete_banner,
     read_task_track_info,
 )
 from zzz_od.context.zzz_context import ZContext
@@ -50,6 +51,7 @@ class TaskHostingNavigator(ZOperation):
     STATUS_ENTER_DIALOG: ClassVar[str] = '进入对话或非探索画面'
     STATUS_TARGET_NOT_FOUND: ClassVar[str] = '未找到追踪点'
     STATUS_TASK_COMPLETED: ClassVar[str] = '无任务追踪'
+    STATUS_COMPLETE_BANNER: ClassVar[str] = '检测到任务完成横幅'
     STATUS_STUCK_LIMIT: ClassVar[str] = '连续脱困超限'
 
     # 转向与控制参数（与 LostVoidMoveByDet 对齐）
@@ -90,6 +92,7 @@ class TaskHostingNavigator(ZOperation):
         self.max_stuck_times: int = max_stuck_times
         self.suppress_initial_interact: bool = suppress_initial_interact
         self._pause_in_background: bool = pause_in_background
+        self._bg_paused_at: float | None = None
 
         self._screen_center_x: float = ctx.controller.standard_width / 2
         self._is_moving: bool = False
@@ -290,7 +293,19 @@ class TaskHostingNavigator(ZOperation):
 
         if self._pause_in_background and not self.ctx.controller.game_win.is_win_active:
             self._stop_all_movement()
+            if self._bg_paused_at is None:
+                self._bg_paused_at = time.time()
             return self.round_wait(status='等待游戏切换至前台', wait=1.0)
+
+        if self._bg_paused_at is not None:
+            # 扣除后台等待时长并重建位移基线，避免超时误触发或长周期卡死误报
+            self.pause_total_time += max(0.0, time.time() - self._bg_paused_at)
+            self._bg_paused_at = None
+            self._reset_minimap_stuck()
+            self._mm_macro_road_anchor = None
+            self._mm_macro_anchor_time = 0.0
+            self._mm_macro_star_dist = None
+            self._reset_stuck_anchor()
 
         # 0. 寻路途中一旦左下角出现黄色「发现目标」拍照提示，立刻停步交由上层按 L 拍照
         if is_photo_target_detected(self.ctx, self.last_screenshot):
@@ -308,6 +323,13 @@ class TaskHostingNavigator(ZOperation):
             if mm_guidance is not None:
                 self._minimap_locked_color = mm_guidance.color_name
                 self._last_minimap_star_dist = mm_guidance.star_distance_px
+                # 切换到小地图导航源时清除旧 3D 距离，避免过期 3D 远距阻止近距交互
+                self._last_distance = None
+            else:
+                # 小地图指引消失时清除旧小地图距离，避免过期星标远距阻止 3D 近距交互
+                self._last_minimap_star_dist = None
+        else:
+            self._last_minimap_star_dist = None
 
         # 0.5 录像店二楼楼梯口「紧闭的房门」专项脱困：走到最右侧窗边外墙再直行下楼，彻底避开中间栏杆死角
         if world_screen is not None and self._frame_count % 4 == 1 and is_closed_door_prompt(self.ctx, self.last_screenshot):
@@ -315,9 +337,7 @@ class TaskHostingNavigator(ZOperation):
             self._stop_all_movement()
             self._mm_last_turn_px = 0
             self._reset_minimap_stuck()
-            self.ctx.controller.move_s(press=True, press_time=0.65, release=True)
-            self.ctx.controller.move_d(press=True, press_time=1.35, release=True)
-            self.ctx.controller.move_w(press=True, press_time=1.6, release=True)
+            self._interruptible_move_seq([('s', 0.65), ('d', 1.35), ('w', 1.6)])
             return self.round_wait(status='楼梯口靠边下楼', wait=0.25)
 
         # 1. 仅在任务目标已在近处（非路过商店/跨楼层/HDD电脑桌）且交互按键点亮时触发交互
@@ -358,8 +378,12 @@ class TaskHostingNavigator(ZOperation):
             ):
                 self._stop_all_movement()
                 return self.round_success(status=self.STATUS_ENTER_BATTLE, wait=0.1)
-            # 高频移动中每 8 帧检查一次左上角任务追踪栏，避免每帧额外 OCR 拖慢 10Hz 转向闭环
+            # 高频移动中每 8 帧检查一次左上角任务追踪栏与完成横幅，避免每帧额外 OCR 拖慢 10Hz 转向闭环
             if self._frame_count == 1 or self._frame_count % 8 == 0:
+                if is_task_complete_banner(self.ctx, self.last_screenshot):
+                    log.info('寻路期间检测到「委托/任务完成」横幅提示，立即停步交由上层暂停')
+                    self._stop_all_movement()
+                    return self.round_success(status=self.STATUS_COMPLETE_BANNER, wait=0.2)
                 track_info = read_task_track_info(self.ctx, self.last_screenshot)
                 if track_info.is_empty:
                     self._stop_all_movement()
@@ -637,20 +661,30 @@ class TaskHostingNavigator(ZOperation):
 
         if pattern == 'random_play_stairs_top':
             # 二楼楼梯平台：先靠最外侧窗边绕过扶手柱，再笔直下楼
+            if not self._can_send_input():
+                return self.round_wait(status='楼梯移动被暂停或失焦中断', wait=0.5)
             self._turn_to_compass_angle(-145.0)
-            self.ctx.controller.move_w(press=True, press_time=0.85, release=True)
+            if not self._interruptible_move_seq([('w', 0.85)]):
+                return self.round_wait(status='楼梯移动被暂停或失焦中断', wait=0.5)
             self._turn_to_compass_angle(-79.0)
-            self.ctx.controller.move_w(press=True, press_time=2.6, release=True)
+            if not self._interruptible_move_seq([('w', 2.6)]):
+                return self.round_wait(status='楼梯移动被暂停或失焦中断', wait=0.5)
         else:
             # 已在楼梯台阶中下段：直接沿 -79° 笔直走到底部平台（不看上下层重叠红点）
+            if not self._can_send_input():
+                return self.round_wait(status='楼梯移动被暂停或失焦中断', wait=0.5)
             self._turn_to_compass_angle(-79.0)
-            self.ctx.controller.move_w(press=True, press_time=2.2, release=True)
+            if not self._interruptible_move_seq([('w', 2.2)]):
+                return self.round_wait(status='楼梯移动被暂停或失焦中断', wait=0.5)
 
         # 抵达一楼楼梯底部平台：左转 90° (+11°) 穿过拐角 → 再左转 90° (+103°) 进入一楼走廊
+        if not self._can_send_input():
+            return self.round_wait(status='楼梯移动被暂停或失焦中断', wait=0.5)
         self._turn_to_compass_angle(11.0)
-        self.ctx.controller.move_w(press=True, press_time=1.1, release=True)
+        if not self._interruptible_move_seq([('w', 1.1)]):
+            return self.round_wait(status='楼梯移动被暂停或失焦中断', wait=0.5)
         self._turn_to_compass_angle(103.0)
-        self.ctx.controller.move_w(press=True, press_time=1.35, release=True)
+        self._interruptible_move_seq([('w', 1.35)])
 
         self._staircase_cooldown_until = time.monotonic() + 8.0
         self._mm_last_view_angle = None
@@ -874,6 +908,32 @@ class TaskHostingNavigator(ZOperation):
         self._static_move_frames += 1
         return self._static_move_frames >= self._STUCK_STATIC_FRAMES
 
+    def _can_send_input(self) -> bool:
+        if not self.ctx.run_context.is_context_running:
+            return False
+        return not (self._pause_in_background and not self.ctx.controller.game_win.is_win_active)
+
+    def _interruptible_move_seq(self, steps: list[tuple[str, float]]) -> bool:
+        """可中断的多段移动：按短切片执行，每片检查暂停与前台焦点，中断时立即释放方向键。"""
+        move_fn_map = {
+            'w': self.ctx.controller.move_w,
+            's': self.ctx.controller.move_s,
+            'a': self.ctx.controller.move_a,
+            'd': self.ctx.controller.move_d,
+        }
+        for direction, duration in steps:
+            fn = move_fn_map[direction]
+            remaining = duration
+            while remaining > 0:
+                if not self._can_send_input():
+                    fn(release=True)
+                    self._stop_all_movement()
+                    return False
+                chunk = min(0.15, remaining)
+                fn(press=True, press_time=chunk, release=True)
+                remaining -= chunk
+        return True
+
     def _escape_from_stuck(self) -> None:
         """渐进式绕障脱困：充分后退脱离家具/拐角碰撞体 + 交替大步侧移绕出门口/集装箱 + 持续前进通过障碍。"""
         escape_phase = (self._stuck_times - 1) % 6
@@ -881,13 +941,9 @@ class TaskHostingNavigator(ZOperation):
         side_time = min(0.85 + escape_phase * 0.30, 1.9)
         forward_time = min(0.65 + escape_phase * 0.25, 1.4)
 
-        self.ctx.controller.move_s(press=True, press_time=backward_time, release=True)
-        if self._prefer_left_escape:
-            self.ctx.controller.move_a(press=True, press_time=side_time, release=True)
-        else:
-            self.ctx.controller.move_d(press=True, press_time=side_time, release=True)
+        side_dir = 'a' if self._prefer_left_escape else 'd'
         self._prefer_left_escape = not self._prefer_left_escape
-        self.ctx.controller.move_w(press=True, press_time=forward_time, release=True)
+        self._interruptible_move_seq([('s', backward_time), (side_dir, side_time), ('w', forward_time)])
 
     def _set_sprinting(self, active: bool) -> None:
         """按条件启停疾跑（Shift / 闪避键）：必须在按住 W 至少 80ms 后触发，确保进入向前疾跑而非原地后撤闪避。"""

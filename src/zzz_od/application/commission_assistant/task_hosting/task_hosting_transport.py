@@ -105,6 +105,8 @@ class TaskHostingTransport(ZOperation):
     @node_from(from_name='分析传送策略', status=STATUS_DIRECT_MAP)
     @operation_node(name='地图直传', screenshot_before_round=False)
     def direct_transport(self) -> OperationRoundResult:
+        if self._pause_in_background and not self.ctx.controller.game_win.is_win_active:
+            return self.round_wait(status='等待游戏切换至前台', wait=1.0)
         if self.area_name is None or self.tp_name is None:
             return self.round_fail(status='缺少传送目标', wait=0.0)
         op = Transport(self.ctx, self.area_name, self.tp_name, wait_at_last=True)
@@ -198,14 +200,20 @@ class TaskHostingTransport(ZOperation):
     @node_from(from_name='绳网点击前往', status=STATUS_NO_TRACKING)
     @operation_node(name='退出绳网返回大世界', screenshot_before_round=False)
     def exit_when_no_tracking(self) -> OperationRoundResult:
+        if self._pause_in_background and not self.ctx.controller.game_win.is_win_active:
+            return self.round_wait(status='等待游戏切换至前台', wait=1.0)
         op = BackToNormalWorld(self.ctx)
-        op.execute()
+        result = op.execute()
+        if not result.success:
+            return self.round_fail(status=result.status or '退出绳网返回大世界失败', wait=0.5)
         return self.round_success(status=self.STATUS_NO_TRACKING, wait=0.2)
 
     @node_from(from_name='按键V呼出地图', status='已呼出地图')
     @node_from(from_name='绳网点击前往', status='已点击绳网GO')
     @operation_node(name='处理前往跳转', node_max_retry_times=12)
     def handle_go_result(self) -> OperationRoundResult:
+        if self._pause_in_background and not self.ctx.controller.game_win.is_win_active:
+            return self.round_wait(status='等待游戏切换至前台', wait=1.0)
         # 1. 处理各种传送确认弹窗
         for screen_name, area_name in (
             ('地图', '确认'),
@@ -300,6 +308,8 @@ class TaskHostingTransport(ZOperation):
     @node_from(from_name='处理前往跳转', status=STATUS_CONFIRMED_TP)
     @operation_node(name='等待传送落地', node_max_retry_times=30)
     def wait_transport_landing(self) -> OperationRoundResult:
+        if self._pause_in_background and not self.ctx.controller.game_win.is_win_active:
+            return self.round_wait(status='等待游戏切换至前台', wait=1.0)
         world_screen = detect_overworld_screen(self.ctx, self.last_screenshot)
         if world_screen is not None:
             return self.round_success(status=self.STATUS_TRANSPORTED, wait=0.5)

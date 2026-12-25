@@ -1233,6 +1233,14 @@ class CommissionAssistantApp(ZApplication):
         )
         result = op.execute()
 
+        if result.status == TaskHostingNavigator.STATUS_COMPLETE_BANNER:
+            self._hosting_saw_complete_banner = True
+            return self._pause_hosting(
+                status='任务已完成（寻路期间检测到完成横幅），已自动暂停',
+                reason='寻路期间检测到委托/任务完成横幅，判定当前任务已完成',
+                reset_stage=True,
+            )
+
         if result.status == TaskHostingNavigator.STATUS_TASK_COMPLETED:
             self._hosting_empty_track_rounds += 1
             return self.round_success('继续托管', wait=0.3)

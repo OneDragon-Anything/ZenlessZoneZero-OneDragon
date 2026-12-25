@@ -83,6 +83,10 @@ class TaskHostingPhoto(ZOperation):
         self._stepping_back: bool = False
         self._full_sweep_steps: int = 0
         self._non_camera_frames: int = 0
+        self._open_attempts: int = 0
+        self._reopen_attempts: int = 0
+        self._step_back_exit_attempts: int = 0
+        self._shoot_press_attempts: int = 0
 
     def handle_init(self) -> None:
         self._zoomed_out = False
@@ -92,6 +96,10 @@ class TaskHostingPhoto(ZOperation):
         self._stepping_back = False
         self._full_sweep_steps = 0
         self._non_camera_frames = 0
+        self._open_attempts = 0
+        self._reopen_attempts = 0
+        self._step_back_exit_attempts = 0
+        self._shoot_press_attempts = 0
 
     @operation_node(name='呼出相机', is_start_node=True, node_max_retry_times=8)
     def open_camera(self) -> OperationRoundResult:
@@ -115,6 +123,10 @@ class TaskHostingPhoto(ZOperation):
         if world_screen is None:
             return self.round_success(status='已呼出相机', wait=0.4)
 
+        self._open_attempts += 1
+        if self._open_attempts > 5:
+            log.warning('连续多次按 L 未能打开相机，结束本次拍照尝试')
+            return self.round_fail(status='呼出相机失败', wait=0.3)
         log.info('任务托管检测到「发现目标」，点按 L 呼出相机')
         self.ctx.controller.btn_press('l', press_time=0.12)
         return self.round_wait(status='按L呼出相机', wait=0.9)
@@ -134,6 +146,10 @@ class TaskHostingPhoto(ZOperation):
         # 2. 退后一步重开相机的衔接阶段
         if self._stepping_back:
             if world_screen is None:
+                self._step_back_exit_attempts += 1
+                if self._step_back_exit_attempts > 6:
+                    log.warning('退后阶段连续多次未能退出相机，结束本次拍照尝试')
+                    return self.round_fail(status='退出相机准备退后失败', wait=0.3)
                 if self._is_photo_preview(self.last_screenshot):
                     self.ctx.controller.click(_PREVIEW_BACK_POINT)
                     return self.round_wait(status='关闭预览准备退后', wait=0.5)
@@ -152,6 +168,10 @@ class TaskHostingPhoto(ZOperation):
         if world_screen is not None:
             if self._shot_locked:
                 return self.round_success(status='已返回大世界', wait=0.2)
+            self._reopen_attempts += 1
+            if self._reopen_attempts > 4:
+                log.warning('拍照期间掉回大世界且多次重开相机失败，结束本次尝试')
+                return self.round_fail(status='重开相机失败', wait=0.3)
             # 意外掉回大世界，重新按 L 进相机
             self.ctx.controller.btn_press('l', press_time=0.12)
             return self.round_wait(status='重新按L呼出相机', wait=0.9)
@@ -172,6 +192,10 @@ class TaskHostingPhoto(ZOperation):
 
         # 5. 检查快门旁是否亮起黄色「发现目标」标识：命中即立刻按 F 拍照！
         if self._is_viewfinder_target_locked(self.last_screenshot):
+            self._shoot_press_attempts += 1
+            if self._shoot_press_attempts > 4:
+                log.warning('多次按 F 拍照未进入预览或剧情，结束本次尝试')
+                return self.round_success(status='完成拍照尝试', wait=0.5)
             self._shot_locked = True
             log.info('相机取景器已锁定「发现目标」，按 F 执行拍照')
             self.ctx.controller.btn_press('f', press_time=0.15)
@@ -210,6 +234,9 @@ class TaskHostingPhoto(ZOperation):
     @node_from(from_name='对准并拍照')
     @operation_node(name='退出相机', node_max_retry_times=10)
     def exit_camera(self) -> OperationRoundResult:
+        if self._pause_in_background and not self.ctx.controller.game_win.is_win_active:
+            return self.round_wait(status='等待游戏切换至前台', wait=1.0)
+
         # 1. 已切入剧情对话或回到大世界 → 拍照任务完成
         if self._is_in_story(self.last_screenshot):
             return self.round_success(status=self.STATUS_PHOTO_DONE, wait=0.2)
