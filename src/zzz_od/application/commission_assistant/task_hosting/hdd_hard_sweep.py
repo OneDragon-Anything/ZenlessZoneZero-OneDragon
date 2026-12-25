@@ -251,31 +251,42 @@ def is_zero_clear_time(timer_text: str) -> bool | None:
     判断困难模式委托右侧 LED 通关计时是否为 `00:00:00`（未通关）。
     返回值：
     - True: 未通关（00:00:00，含冒号偶发误识为 1 的形式）
-    - False: 已通关（识别到明确的非零计时）
-    - None: 计时文本为空或无法识别，调用方不得当作已通关跳过
+    - False: 已通关（识别到明确且格式完整的非零计时）
+    - None: 计时文本为空、残缺或无法识别，调用方不得当作已通关跳过
     """
     cleaned = ''.join(timer_text.split()).replace('：', ':').replace('O', '0').replace('o', '0')
     digits = re.sub(r'[^0-9]', '', cleaned)
-    if not cleaned or len(digits) < 4:
+    if not cleaned or len(digits) < 6:
         return None
     if cleaned == '00:00:00':
         return True
 
-    # 按冒号切分：后两段分别对应分、秒（绝区零关卡用时不会精确为 01:00:00）
+    # 按冒号切分：后两段分别对应 2 位分、2 位秒（绝区零关卡用时不会精确为 01:00:00）
     if ':' in cleaned:
         parts = [p for p in cleaned.split(':') if p]
         if len(parts) >= 3:
-            mm, ss = parts[-2], parts[-1]
-            return mm == '00' and ss == '00' and all(ch in '01' for ch in parts[-3])
+            hh, mm, ss = parts[-3], parts[-2], parts[-1]
+            if not (hh.isdigit() and mm.isdigit() and ss.isdigit() and len(hh) in (2, 3) and len(mm) == 2 and len(ss) == 2):
+                return None
+            return mm == '00' and ss == '00' and all(ch in '01' for ch in hh)
         if len(parts) == 2:
-            # 处理 00:00100（第二个冒号被误识为 1）
-            tail = parts[1]
-            return (tail == '00100' and parts[0] in ('00', '001')) or (
-                tail == '00' and parts[0] in ('00', '00100')
-            )
+            p0, p1 = parts[0], parts[1]
+            if not (p0.isdigit() and p1.isdigit()):
+                return None
+            # 处理单冒号被误识为 1 的情况（如 00:00100 或 00100:00）
+            if (p1 == '00100' and p0 in ('00', '001')) or (p1 == '00' and p0 in ('00', '00100')):
+                return True
+            if (len(p0) == 2 and len(p1) == 5 and p1[2] == '1') or (len(p0) == 5 and p0[2] == '1' and len(p1) == 2):
+                return False
+            return None
+        return None
 
-    # 无冒号时，仅允许纯零或 00100100 等典型冒号误识形式
-    return digits in ('000000', '0010000', '0000100', '00100100')
+    # 无冒号时，仅接受已知零计时形式或完整 6 位 / 8 位(含双冒号误识为1)非零计时
+    if digits in ('000000', '0010000', '0000100', '00100100'):
+        return True
+    if len(digits) == 6 or (len(digits) == 8 and digits[2] == '1' and digits[5] == '1'):
+        return False
+    return None
 
 
 def _read_row_timer_text(ctx: ZContext, screen: MatLike, row_y: int) -> str:

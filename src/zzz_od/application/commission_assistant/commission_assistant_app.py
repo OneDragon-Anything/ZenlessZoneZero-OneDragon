@@ -225,6 +225,9 @@ class CommissionAssistantApp(ZApplication):
         self._hdd_black_screen_rounds = 0
         self._hdd_ever_entered_hdd = False
         self._hdd_tp_done = False
+        self._hdd_timer_unrecognized_streak = 0
+        self._hdd_empty_list_streak = 0
+        self._hdd_battle_bg_paused_at: float | None = None
 
     def _unlisten_btn(self) -> None:
         self.ctx.unlisten_event(ContextKeyboardEventEnum.PRESS.value, self._on_key_press)
@@ -1392,7 +1395,17 @@ class CommissionAssistantApp(ZApplication):
         if self._need_pause_in_background():
             if self._hosting_in_battle:
                 self._stop_hosting_battle()
+            if self._hdd_battle_bg_paused_at is None:
+                self._hdd_battle_bg_paused_at = time.time()
             return self.round_wait('等待游戏切换至前台', wait=1.0)
+
+        if self._hdd_battle_bg_paused_at is not None:
+            # 扣除后台等待时长，防止后台挂机触发 600s 战斗超时撤退
+            bg_elapsed = max(0.0, time.time() - self._hdd_battle_bg_paused_at)
+            self._hdd_battle_bg_paused_at = None
+            self.pause_total_time += bg_elapsed
+            if hasattr(self, 'node_start_time') and self.node_start_time is not None:
+                self.node_start_time += bg_elapsed
 
         if not self._hosting_in_battle:
             self._start_hosting_battle()
@@ -1635,13 +1648,15 @@ class CommissionAssistantApp(ZApplication):
 
         # 首次启动且不在 HDD 前（或连续 3 次直接交互未打开），通过地图传送到录像店 HDD
         if not self._hdd_tp_done:
-            self._hdd_tp_done = True
             tp_op = Transport(self.ctx, '录像店', 'HDD')
             tp_res = tp_op.execute()
             if tp_res.success:
+                self._hdd_tp_done = True
                 WaitNormalWorld(self.ctx).execute()
                 self.ctx.controller.interact(press=True, press_time=0.2, release=True)
                 return self.round_wait('传送至HDD并交互', wait=1.5)
+            log.warning('HDD困难扫荡: 传送至录像店 HDD 失败 (%s)，保留重试机会', tp_res.status)
+            return self.round_retry('传送至录像店HDD失败', wait=1.5)
 
         self.ctx.controller.interact(press=True, press_time=0.2, release=True)
         return self.round_retry('等待打开HDD界面', wait=1.2)
@@ -1829,10 +1844,36 @@ class CommissionAssistantApp(ZApplication):
             return self.round_wait(f'点击下一步-{row.name}', wait=1.2)
 
         if has_unrecognized_timer:
-            log.warning('HDD困难扫荡 [%s] 存在未识别通关计时的委托行，重试识别避免漏扫', chapter)
+            self._hdd_timer_unrecognized_streak += 1
+            if self._hdd_timer_unrecognized_streak >= 6:
+                self._hdd_timer_unrecognized_streak = 0
+                return self._pause_hosting(
+                    status='HDD困难委托计时持续无法识别，已自动暂停',
+                    reason=f'章节 [{chapter}] 连续多次无法识别委托通关计时，暂停交由玩家确认',
+                    reset_stage=False,
+                )
+            log.warning(
+                'HDD困难扫荡 [%s] 存在未识别通关计时的委托行，重试识别避免漏扫 (%d/6)',
+                chapter,
+                self._hdd_timer_unrecognized_streak,
+            )
             return self.round_retry('存在未识别通关计时的委托行', wait=0.6)
 
+        self._hdd_timer_unrecognized_streak = 0
+
         # 3. 当前视口无未通关困难委托，向下滚动列表查找更多委托
+        if len(visible_names) == 0:
+            self._hdd_empty_list_streak += 1
+            if self._hdd_empty_list_streak < 3:
+                log.warning(
+                    'HDD困难扫荡 [%s] 当前帧未识别到委托标题，重试确认 (%d/3)',
+                    chapter,
+                    self._hdd_empty_list_streak,
+                )
+                return self.round_retry('未识别到委托标题', wait=0.8)
+        else:
+            self._hdd_empty_list_streak = 0
+
         if visible_names == self._hdd_last_visible_names:
             self._hdd_scroll_no_change += 1
         else:
@@ -1842,13 +1883,14 @@ class CommissionAssistantApp(ZApplication):
         if (
             self._hdd_scroll_no_change >= 2
             or self._hdd_scroll_count >= 10
-            or len(visible_names) == 0
+            or self._hdd_empty_list_streak >= 3
         ):
             log.info('HDD困难扫荡: 章节 [%s] 所有可见困难委托已处理完毕，返回章节页', chapter)
             if self._hdd_current_chapter:
                 self._hdd_finished_chapters.add(self._hdd_current_chapter)
             self._hdd_scroll_count = 0
             self._hdd_scroll_no_change = 0
+            self._hdd_empty_list_streak = 0
             self._hdd_last_visible_names = ()
             self.ctx.controller.click(POS_TOP_LEFT_BACK)
             return self.round_wait('返回HDD章节页', wait=1.0)
@@ -1942,7 +1984,17 @@ class CommissionAssistantApp(ZApplication):
         if self._need_pause_in_background():
             if self._hosting_in_battle:
                 self._stop_hosting_battle()
+            if self._hdd_battle_bg_paused_at is None:
+                self._hdd_battle_bg_paused_at = time.time()
             return self.round_wait('等待游戏切换至前台', wait=1.0)
+
+        if self._hdd_battle_bg_paused_at is not None:
+            # 扣除后台等待时长，防止后台挂机触发 600s 战斗超时撤退
+            bg_elapsed = max(0.0, time.time() - self._hdd_battle_bg_paused_at)
+            self._hdd_battle_bg_paused_at = None
+            self.pause_total_time += bg_elapsed
+            if hasattr(self, 'node_start_time') and self.node_start_time is not None:
+                self.node_start_time += bg_elapsed
 
         if not self._hosting_in_battle:
             self._start_hosting_battle()
@@ -1996,6 +2048,10 @@ class CommissionAssistantApp(ZApplication):
     @operation_node(name='HDD困难扫荡-超时退出')
     def hdd_sweep_battle_timeout(self) -> OperationRoundResult:
         """单场战斗超过 10 分钟时安全撤退，交回分派跳过或重试。"""
+        if self._need_pause_in_background():
+            if self._hosting_in_battle:
+                self._stop_hosting_battle()
+            return self.round_wait('等待游戏切换至前台', wait=1.0)
         if self._hosting_in_battle:
             self._stop_hosting_battle()
         op = ExitInBattle(self.ctx, '战斗-挑战结果-失败', '按钮-退出')
