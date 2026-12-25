@@ -68,13 +68,14 @@ class TaskHostingPhoto(ZOperation):
 
     STATUS_PHOTO_DONE: ClassVar[str] = '拍照完成'
 
-    def __init__(self, ctx: ZContext) -> None:
+    def __init__(self, ctx: ZContext, pause_in_background: bool = False) -> None:
         ZOperation.__init__(
             self,
             ctx,
             op_name=gt('任务托管-拍照'),
             need_check_game_win=False,
         )
+        self._pause_in_background: bool = pause_in_background
         self._zoomed_out: bool = False
         self._shot_locked: bool = False
         self._local_idx: int = 0
@@ -94,6 +95,10 @@ class TaskHostingPhoto(ZOperation):
 
     @operation_node(name='呼出相机', is_start_node=True, node_max_retry_times=8)
     def open_camera(self) -> OperationRoundResult:
+        if self._pause_in_background and not self.ctx.controller.game_win.is_win_active:
+            self.ctx.controller.stop_moving_forward()
+            return self.round_wait(status='等待游戏切换至前台', wait=1.0)
+
         self.ctx.controller.stop_moving_forward()
 
         if self._is_in_story(self.last_screenshot):
@@ -117,6 +122,9 @@ class TaskHostingPhoto(ZOperation):
     @node_from(from_name='呼出相机', status='已呼出相机')
     @operation_node(name='对准并拍照', node_max_retry_times=40)
     def aim_and_shoot(self) -> OperationRoundResult:
+        if self._pause_in_background and not self.ctx.controller.game_win.is_win_active:
+            return self.round_wait(status='等待游戏切换至前台', wait=1.0)
+
         # 1. 若拍照后直接触发剧情对话，立刻进入收尾
         if self._is_in_story(self.last_screenshot):
             return self.round_success(status='已触发后续剧情', wait=0.2)
@@ -318,8 +326,16 @@ class TaskHostingPhoto(ZOperation):
         return False
 
     def _is_in_story(self, screen: MatLike) -> bool:
-        """判断是否已进入拍照后的剧情或对话界面。"""
-        for area_name in ('剧情-菜单', '剧情-跳过', '剧情-自动', '剧情-自动播放中', '剧情-跳过确认'):
-            if self.round_by_find_area(screen, '委托助手', area_name).is_success:
-                return True
-        return False
+        """判断是否已进入拍照后的剧情或对话界面（使用已配置的「文本-剧情右上角」区域）。"""
+        area = self.ctx.screen_loader.get_area('委托助手', '文本-剧情右上角')
+        if area is None:
+            return False
+        ocr_list = self.ctx.ocr_service.get_ocr_result_list(
+            image=screen,
+            rect=area.rect,
+            crop_first=True,
+        )
+        return any(
+            any(kw in (item.data or '') for kw in ('菜单', '跳过', '自动'))
+            for item in ocr_list
+        )

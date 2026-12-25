@@ -219,17 +219,7 @@ class CallForSupport(ZOperation):
     @operation_node(name='选择位置')
     def choose_pos(self) -> OperationRoundResult:
         area = hollow_event_utils.get_event_text_area(self.ctx)
-        if self.should_call_pos in (1, 2, 3):
-            if self.replace:
-                cn = f'接替{self.should_call_pos}号队员的位置'
-            else:
-                cn = f'{self.should_call_pos}号位'
-            result = self.round_by_ocr_and_click(self.last_screenshot, cn, area=area, lcs_percent=0.8,
-                                                 success_wait=2, retry_wait=1)
-            if result.is_success:
-                return result
-
-        # 兜底扫描画面中所有可选的槽位选项（解决兜底接应或估算槽位与实际空位不一致的问题）
+        # 先解析画面中所有可选的槽位选项，对槽位编号做精确数字匹配（避免模糊阈值把 2号位 误点成 3号位）
         ocr_result_map = self._run_event_ocr(self.last_screenshot, area.rect)
         pattern = re.compile(r'接替\s*([123])\s*号') if self.replace else re.compile(r'([123])\s*号位')
         candidates: list[tuple[int, Rect]] = []
@@ -243,13 +233,16 @@ class CallForSupport(ZOperation):
 
         if candidates:
             chosen: tuple[int, Rect] | None = None
-            if self.should_call_pos is not None:
+            if self.should_call_pos in (1, 2, 3):
                 for item in candidates:
                     if item[0] == self.should_call_pos:
                         chosen = item
                         break
             if chosen is None:
-                # 默认优先放入编号最大的槽位（如 3号位 > 2号位 > 1号位），避免顶掉 1 号位主力
+                if self.replace and self.should_call_pos in (1, 2, 3):
+                    # 满员替换时严禁改选其他槽位顶掉目标外队员，重试识别直到命中目标槽位
+                    return self.round_retry(f'未识别到接替{self.should_call_pos}号位选项', wait=1)
+                # 仅非替换接应流程允许默认放入编号最大的空位（如 3号位 > 2号位 > 1号位）
                 chosen = max(candidates, key=lambda x: x[0])
             self.should_call_pos = chosen[0]
             self.ctx.controller.click(chosen[1].center + area.left_top)

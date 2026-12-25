@@ -69,6 +69,7 @@ class TaskHostingNavigator(ZOperation):
         max_stuck_times: int = 6,
         suppress_initial_interact: bool = False,
         timeout_seconds: float = 120.0,
+        pause_in_background: bool = False,
     ) -> None:
         """
         Args:
@@ -88,6 +89,7 @@ class TaskHostingNavigator(ZOperation):
         self.allow_battle_zone_move: bool = allow_battle_zone_move
         self.max_stuck_times: int = max_stuck_times
         self.suppress_initial_interact: bool = suppress_initial_interact
+        self._pause_in_background: bool = pause_in_background
 
         self._screen_center_x: float = ctx.controller.standard_width / 2
         self._is_moving: bool = False
@@ -285,6 +287,10 @@ class TaskHostingNavigator(ZOperation):
     @operation_node(name='追踪寻路', is_start_node=True)
     def navigate_step(self) -> OperationRoundResult:
         self._frame_count += 1
+
+        if self._pause_in_background and not self.ctx.controller.game_win.is_win_active:
+            self._stop_all_movement()
+            return self.round_wait(status='等待游戏切换至前台', wait=1.0)
 
         # 0. 寻路途中一旦左下角出现黄色「发现目标」拍照提示，立刻停步交由上层按 L 拍照
         if is_photo_target_detected(self.ctx, self.last_screenshot):
