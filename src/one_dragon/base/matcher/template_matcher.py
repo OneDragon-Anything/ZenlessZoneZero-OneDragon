@@ -187,8 +187,7 @@ class TemplateMatcher:
         :param only_best: 只返回最好的结果
         :param ignore_inf: 是否忽略无限大的结果
         :param x_tolerance: 横向落位容差（像素）：在 position.x ± x_tolerance 内逐列试探取最高分。
-            1080p 实战截图里同一槽位会横向差 1px（1076 张复核：3-2 有 22 帧落 9、3 帧落 11），
-            纵向不动；只扫横向一列，扫满 5×5 会把无掩码快路径的提速吃回去
+            1080p 下同一槽位的横向落位会有 1px 抖动、纵向不动；只扫横向，不做双轴扫描
         :return: 所有匹配结果；模板不可用或落位越界时返回空
         """
         blackout = self._get_blackout(template_sub_dir, template_id, template_type)
