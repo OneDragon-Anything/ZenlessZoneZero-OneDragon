@@ -699,6 +699,8 @@ class LostVoidApp(ZApplication):
 
         # 展开右上角难度下拉框
         self.ctx.controller.click(RECT_DIFF_BTN.center)
+        if current_diff is None:
+            return self.round_retry('未识别当前难度，重试展开难度列表', wait=0.8)
         return self.round_wait('展开难度列表', wait=0.8)
 
     @node_from(from_name='战线肃清-选择托管难度')
@@ -761,11 +763,16 @@ class LostVoidApp(ZApplication):
             else:
                 self._purge_scan_no_change = 0
 
-            # 已从顶部顺序扫描，一旦发现首个 0-9 内未领取且未跳过的浓度即可提前结束扫描
+            # 已从顶部顺序扫描，一旦发现首个 0-9 内未领取且未跳过、未达尝试上限的浓度即可提前结束扫描
+            exhausted_levels = {
+                lvl
+                for lvl, cnt in self._purge_attempt_counts.items()
+                if cnt >= self.PURGE_HOSTING_MAX_ATTEMPTS
+            }
             early_target = choose_next_ether_activity(
                 self._purge_claimed_map,
                 max_target=PURGE_HOSTING_MAX_ETHER,
-                skipped_levels=self._purge_skipped_levels,
+                skipped_levels=self._purge_skipped_levels | exhausted_levels,
             )
             all_0_9_seen = all(lvl in self._purge_claimed_map for lvl in range(1, PURGE_HOSTING_MAX_ETHER + 1))
 
