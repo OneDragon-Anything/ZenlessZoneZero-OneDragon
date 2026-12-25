@@ -394,6 +394,8 @@ class AutoBattleDodgeContext:
     ) -> bool:
         """
         识别画面是否有闪光。
+        画面与声音并行识别；画面先给出红光/黄光时直接采用，
+        画面未发现闪光时才消费声音识别结果。
         :param screen: 屏幕截图
         :param screenshot_time: 截图时间
         :param audio_future: 音频识别结果的Future对象

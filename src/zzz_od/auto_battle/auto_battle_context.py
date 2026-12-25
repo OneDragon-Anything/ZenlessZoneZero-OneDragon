@@ -10,6 +10,7 @@ import numpy as np
 from cv2.typing import MatLike
 
 from one_dragon.base.conditional_operation.state_recorder import StateRecord
+from one_dragon.base.config.auto_battle_accel_config import is_auto_battle_accel_enabled
 from one_dragon.base.debug.debug_trace_bus import TimelineTraceItem
 from one_dragon.base.matcher.match_result import MatchResult
 from one_dragon.base.screen import screen_utils
@@ -45,6 +46,10 @@ _QUICK_AVATAR_POSITION: tuple[int, int] = (10, 10)
 
 # 判定为连携红条的最小红色像素数（在 连携条 一行 285 像素里数）：实测连携红条 152~254，普通战斗/特效最多 18
 CHAIN_BAR_MIN_LENGTH: int = 100
+# 连携红条出现后，允许提交连携头像识别的时长（秒）。
+# 实测红条比头像早约 0.3 秒出现，且可能在头像出现前就缩到阈值以下，所以用“最近看到红条起的时间窗”门控；
+# 窗口内一旦识别到头像会继续续期，头像消失后最多再扫一个窗口就停，战斗结束/黑屏/演出不再空转 98 模板滑窗。
+CHAIN_AVATAR_DETECT_WINDOW: float = 3.0
 
 
 class AutoBattleContext:
@@ -86,6 +91,7 @@ class AutoBattleContext:
         self._last_check_distance_time: float = 0
         self._last_chain_front_correction_time: float = 0  # 上一次连携前台角色修正的时间
         self._last_chain_agent_desc: str = ''  # 上一次打印的连携角色信息
+        self._chain_detect_deadline: float = 0  # 连携头像识别窗口的截止截图时间，见 CHAIN_AVATAR_DETECT_WINDOW
 
         # 识别结果
         self.last_check_in_battle: bool = False  # 是否在战斗画面
@@ -219,6 +225,7 @@ class AutoBattleContext:
         self._last_check_distance_time: float = 0
         self._last_chain_front_correction_time: float = 0  # 上一次连携前台角色修正的时间
         self._last_chain_agent_desc = ''
+        self._chain_detect_deadline = 0
 
         # 识别结果
         self.last_check_end_result: str | None = None  # 识别战斗结束的结果
@@ -600,8 +607,11 @@ class AutoBattleContext:
             self.state_record_service.batch_update_states(ban_state_records)
 
         # 红条比连携头像早出现，必须每帧同步检测，不能排在头像识别后面
+        accel_enabled = is_auto_battle_accel_enabled()
         bar_length = self._check_chain_bar(screen)
         if bar_length >= CHAIN_BAR_MIN_LENGTH:
+            if accel_enabled:
+                self._chain_detect_deadline = screenshot_time + CHAIN_AVATAR_DETECT_WINDOW
             self.state_record_service.update_state(
                 StateRecord('连携技-准备', screenshot_time, value=bar_length)
             )
@@ -641,8 +651,11 @@ class AutoBattleContext:
                 else:
                     future_list.append(_battle_state_check_executor.submit(self._check_distance_with_lock, screen, screenshot_time))
         else:
-            # 连携
-            future_list.append(_battle_state_check_executor.submit(self.check_chain_attack, screen, screenshot_time))
+            # 连携：只有最近看到过连携红条（或刚识别到连携头像）的时间窗内才可能真的进入连携选择，
+            # 其余非战斗画面（战斗结束、黑屏、演出）不提交 98 模板的掩码滑窗，避免空占线程池
+            # 总开关关闭时恢复原版：非战斗分支每帧都提交连携识别。
+            if not accel_enabled or screenshot_time <= self._chain_detect_deadline:
+                future_list.append(_battle_state_check_executor.submit(self.check_chain_attack, screen, screenshot_time))
 
             # 战斗结束
             check_battle_end = check_battle_end_normal_result or check_battle_end_hollow_result or check_battle_end_defense_result
@@ -693,7 +706,11 @@ class AutoBattleContext:
         c1 = cv2_utils.crop_image_only(screen, self.area_chain_1.rect)
         c2 = cv2_utils.crop_image_only(screen, self.area_chain_2.rect)
 
-        possible_agents = self.agent_context.get_possible_agent_list()
+        accel_enabled = is_auto_battle_accel_enabled()
+        if accel_enabled:
+            possible_agents = self.agent_context.get_chain_possible_agent_list()
+        else:
+            possible_agents = self.agent_context.get_possible_agent_list()
 
         # 连携技角色识别
         result_agent_list: list[Agent | None] = []
@@ -720,6 +737,9 @@ class AutoBattleContext:
             chain_agent_names.add(result_agent_list[i].agent_name)
 
         if len(state_records) > 0:
+            # 头像还能识别出来说明连携选择还没结束，红条即使已经缩到阈值以下也继续保留识别窗口
+            if accel_enabled:
+                self._chain_detect_deadline = max(self._chain_detect_deadline, screenshot_time + CHAIN_AVATAR_DETECT_WINDOW)
             # 检测到连携（失衡）时输出左右连携角色
             chain_desc = ' | '.join(
                 f'连携技-{i + 1}={a.agent_name}({a.agent_type.value})' if a is not None else f'连携技-{i + 1}=未识别'
@@ -781,8 +801,21 @@ class AutoBattleContext:
         if bus is not None:
             bus.set_crop_offset(area_rect.x1, area_rect.y1)
         try:
+            # 两轮：先试各候选角色最近命中的皮肤（战斗内通常是队伍成员的第一优先模板），都没命中再试其余皮肤；
+            # 和 _match_agent_in 保持同一优先级，命中结果不变，但常见情况只做个位数次匹配
+            # 总开关关闭时退回原版单轮顺序，逐候选角色逐模板依次匹配。
+            accel_enabled = is_auto_battle_accel_enabled()
+            priority_list: list[list[tuple[Agent, str]]] = [[], []] if accel_enabled else [[]]
             for agent, specific_template_id in possible_agents:
-                for template_id in agent.get_template_id_priority_list(specific_template_id):
+                for idx, template_id in enumerate(agent.get_template_id_priority_list(specific_template_id)):
+                    if accel_enabled:
+                        priority_idx = 0 if specific_template_id is not None and idx == 0 else 1
+                    else:
+                        priority_idx = 0
+                    priority_list[priority_idx].append((agent, template_id))
+
+            for agent_template_list in priority_list:
+                for agent, template_id in agent_template_list:
                     template_to_check = prefix + template_id
                     if self.ctx.template_loader.get_template('battle', template_to_check) is None:
                         continue
