@@ -38,7 +38,8 @@ _AGENT_LIST_DIFF_SECONDS: float = 30.0  # 名单持续对不上这个时长就�
 # 战斗头像槽位的固定落位 = 头像模板左上角在槽位裁剪块内的坐标，1080p 下恒定。
 # 前台槽位头像左对齐，但 avatar_1_ 有两套采集框（134x51 宽框 / 150x50 老尺寸宽框），
 # 框宽不同起点就不同，必须按模板宽度分别给；后台槽位按槽位序号各给一个常量，
-# 实测头像-3-2 落 10、头像-3-3 落 9、头像-2-2 落 9（843 张 1080p 战斗截图标定）。
+# 落位取滑窗最优点分布的众数（1076 张 1080p 截图）：头像-3-2 落 10（497/522 帧）、
+# 头像-3-3 落 10（510/520 帧）、头像-2-2 落 9（21/21 帧）。
 _AVATAR_POSITION_FRONT: dict[int, tuple[int, int]] = {
     134: (24, 10),
     150: (10, 10),
@@ -46,9 +47,15 @@ _AVATAR_POSITION_FRONT: dict[int, tuple[int, int]] = {
 # key 是 _check_agent_in_parallel 里的槽位序号：1=头像-3-2、2=头像-3-3、3=头像-2-2
 _AVATAR_POSITION_BACK: dict[int, tuple[int, int]] = {
     1: (10, 10),
-    2: (9, 10),
+    2: (10, 10),
     3: (9, 10),
 }
+
+# 头像模板的判定阈值。1076 张 1080p 截图全量复算（1591 个槽位样本）：正确模板最低分 0.949、
+# 错误模板最高分 0.897（前台 manato 与白心剪影两个皮肤），0.90 是零误认的最小阈值。
+# 涂黑会抬高分数，0.80 阈值下错误模板过线的帧不少（前台 235、3-2 61、3-3 31），配合
+# 「命中即返回」的遍历写法会被错认成别人。
+AVATAR_MATCH_THRESHOLD: float = 0.9
 
 _agent_state_check_method: dict[AgentStateCheckWay, Callable] = {
     AgentStateCheckWay.COLOR_RANGE_CONNECT: agent_state_checker.check_cnt_by_color_range,
@@ -588,9 +595,9 @@ class AutoBattleAgentContext:
         if position is None:
             # 没见过的采集框宽度、或没标定过的槽位说明落位无从判断，退回滑窗，
             # 避免按错位置把角色判成别人
-            return self.ctx.tm.match_template(img, 'battle', template_name, threshold=0.8)
+            return self.ctx.tm.match_template(img, 'battle', template_name, threshold=AVATAR_MATCH_THRESHOLD)
         return self.ctx.tm.match_template_blackout(
-            img, 'battle', template_name, position, threshold=0.8)
+            img, 'battle', template_name, position, threshold=AVATAR_MATCH_THRESHOLD, x_tolerance=1)
 
     def _check_agent_state_in_parallel(self, screen: MatLike, screenshot_time: float, agent_state_list: list[CheckAgentState]) -> list[StateRecord]:
         """

@@ -164,6 +164,7 @@ class TemplateMatcher:
         template_type: str = 'raw',
         only_best: bool = True,
         ignore_inf: bool = True,
+        x_tolerance: int = 0,
     ) -> MatchResultList:
         """
         在固定落位处匹配模板，无效区涂黑后走无掩码快速路径。
@@ -185,6 +186,9 @@ class TemplateMatcher:
         :param template_type: 模板类型
         :param only_best: 只返回最好的结果
         :param ignore_inf: 是否忽略无限大的结果
+        :param x_tolerance: 横向落位容差（像素）：在 position.x ± x_tolerance 内逐列试探取最高分。
+            1080p 实战截图里同一槽位会横向差 1px（1076 张复核：3-2 有 22 帧落 9、3 帧落 11），
+            纵向不动；只扫横向一列，扫满 5×5 会把无掩码快路径的提速吃回去
         :return: 所有匹配结果；模板不可用或落位越界时返回空
         """
         blackout = self._get_blackout(template_sub_dir, template_id, template_type)
@@ -199,26 +203,31 @@ class TemplateMatcher:
         core_rect, template_block, core_mask = blackout
         core_x, core_y, core_w, core_h = core_rect
 
-        x1 = position[0] + core_x
         y1 = position[1] + core_y
-        x2 = x1 + core_w
         y2 = y1 + core_h
-        # 落位越界说明调用方给的 position 与画面规模对不上（常见于窗口尺寸变化），
+        # 行方向越界说明调用方给的 position 与画面规模对不上（常见于窗口尺寸变化），
         # 此时宁可返回不命中，也不要裁一块尺寸不足的图让 matchTemplate 断言失败
-        if x1 < 0 or y1 < 0 or x2 > source.shape[1] or y2 > source.shape[0]:
+        if y1 < 0 or y2 > source.shape[0]:
             return MatchResultList(only_best=only_best)
 
-        part = source[y1:y2, x1:x2]
-        if core_mask is not None:
-            # 画面侧与模板侧涂黑成同一片黑区，黑像素对差异的贡献是 0，因此不需要传 mask
-            part = np.array(part, copy=True)
-            part[~core_mask] = 0
+        result = MatchResultList(only_best=only_best)
+        for dx in range(-x_tolerance, x_tolerance + 1):
+            x1 = position[0] + core_x + dx
+            x2 = x1 + core_w
+            if x1 < 0 or x2 > source.shape[1]:
+                continue
+            part = source[y1:y2, x1:x2]
+            if core_mask is not None:
+                # 画面侧与模板侧涂黑成同一片黑区，黑像素对差异的贡献是 0，因此不需要传 mask
+                part = np.array(part, copy=True)
+                part[~core_mask] = 0
 
-        result = cv2_utils.match_template(part, template_block, threshold, only_best=only_best,
-                                          ignore_inf=ignore_inf)
-        for match in result.arr:
-            match.x = x1
-            match.y = y1
+            one = cv2_utils.match_template(part, template_block, threshold, only_best=True,
+                                           ignore_inf=ignore_inf)
+            if one.max is not None:
+                one.max.x = x1
+                one.max.y = y1
+                result.append(one.max)
         self._emit_debug_vision(template_sub_dir, template_id, result)
         return result
 
