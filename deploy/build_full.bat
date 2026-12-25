@@ -23,6 +23,8 @@ xcopy /E /I /Y "%DIST_DIR%\OneDragon-RuntimeLauncher\.runtime" "%TARGET_DIR%\.ru
 
 rem Copy source code for RuntimeLauncher
 xcopy /E /I /Y "..\src" "%DIST_DIR%\OneDragon-RuntimeLauncher\src\"
+rem uv sync 之后 src/ 下会有 setuptools 生成的元数据文件夹(*.egg-info)，运行时用不到，不随包分发
+for /d %%d in ("%DIST_DIR%\OneDragon-RuntimeLauncher\src\*.egg-info") do rmdir /S /Q "%%d"
 
 rem Copy additional resources from spec file
 copy "..\config\project.yml" "%TARGET_DIR%\config\"

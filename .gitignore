@@ -111,6 +111,9 @@ telemetry_cache/
 src/zzz_od/telemetry/__pycache__/
 src/zzz_od/telemetry/**/__pycache__/
 
+# 项目经 uv 以可编辑安装装进虚拟环境时，setuptools 在 src/ 下生成的元数据文件夹
+src/*.egg-info/
+
 telemetry_export_*.json
 telemetry_report_*.json
 privacy_report_*.json

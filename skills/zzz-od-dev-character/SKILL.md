@@ -273,4 +273,4 @@ config/
 - [ ] 独有状态的 `state_name` 带「角色名-」前缀，且与自动战斗 YAML 的引用一致。
 - [ ] `AgentStateDef.template_id` 与 `assets/template/agent_state/` 目录一致。
 - [ ] 自动战斗 YAML 已接入全角色分派器和轮换模板。
-- [ ] 修改代码后只对改动文件运行 `uv run --env-file .env ruff check <file>`。
+- [ ] 修改代码后只对改动文件运行 `uv run ruff check <file>`。

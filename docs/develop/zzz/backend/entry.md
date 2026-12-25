@@ -5,12 +5,6 @@
 ## 命令行运行
 
 ```shell
-uv run --env-file .env python -m zzz_od.backend.entry.server --host 127.0.0.1 --port 23001
-```
-
-如果项目根目录没有 `.env`，可省略 `--env-file .env`：
-
-```shell
 uv run python -m zzz_od.backend.entry.server --host 127.0.0.1 --port 23001
 ```
 
@@ -62,7 +56,7 @@ CLI 参数：
 GUI 的「开发工具 -> MCP 服务」页面提供本机 server 管理：
 
 - 探测：请求 `http://127.0.0.1:<port>/health`。
-- 启动：在项目根目录执行 `uv run python -m zzz_od.backend.entry.server --port <port>`；如果项目根目录存在 `.env`，会自动补上 `--env-file .env`。
+- 启动：在项目根目录执行 `uv run python -m zzz_od.backend.entry.server --port <port>`。
 - 停止 / 重启：查找并管理 `zzz_od.backend.entry.server` 进程。
 - 日志：`.debug/zzz_od_mcp/main_server.log`，默认关闭 uvicorn access log，避免状态轮询刷屏。
 - MCP 地址：`http://127.0.0.1:<port>/mcp`。
@@ -89,7 +83,7 @@ MCP 客户端只负责连接已启动的 server；启动 / 停止 / 重启由 GU
 
 ## `.env`
 
-`uv run --env-file .env ...` 会要求项目根目录存在 `.env`。如果本地没有 `.env`，命令会在启动前报错。GUI 启动会先判断 `.env` 是否存在；命令行手动启动时，开发环境可以按项目需要创建 `.env`，或在不需要环境变量的场景下省略 `--env-file .env`。
+启动 MCP 服务不需要 `.env`。界面入口和启动脚本都不再传 `--env-file .env`，不会主动把 `.env` 里的推送密钥带进服务进程；父进程环境里已有的变量仍会被继承。
 
 ## 进程模型
 

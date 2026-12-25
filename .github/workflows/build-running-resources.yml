@@ -54,8 +54,6 @@ jobs:
           uv run python src/one_dragon/devtools/compile_po.py
           uv run python src/zzz_od/auto_battle/build_utils.py
           uv run python deploy/generate_module_manifest.py
-        env:
-          PYTHONPATH: src
 
       - name: Check for changes
         id: changes

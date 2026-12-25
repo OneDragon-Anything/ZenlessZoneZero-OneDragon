@@ -36,7 +36,7 @@ Claude Code 官方的 [`pyright-lsp@claude-plugins-official`](https://github.com
 [tool.pyright]
 include = ["src"]
 exclude = ["**/__pycache__", ".venv", ".debug", ".install", "zzz-od-test"]
-extraPaths = ["src"]        # src-layout + package=false:让 pyright 去 src/ 解析导入
+extraPaths = ["src"]
 typeCheckingMode = "off"    # 起步只用导航;TODO 后续随改造提升 → basic → standard
 ```
 

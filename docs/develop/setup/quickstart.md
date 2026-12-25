@@ -60,25 +60,23 @@ uv sync --group dev
 - `--group dev` 必须带：本项目 `default-groups = []`，不带只会装运行依赖、漏掉 dev 组（`ruff` / `pytest` / `pre-commit` 等开发工具）。
 - 成功判据：生成 `.venv/`、命令无报错退出。
 
-### 4. 让 `src/` 进入模块搜索路径（src-layout 前提）
+### 4. 项目怎么进虚拟环境
 
-项目是 `src-layout` + `package = false`，源码在 `src/` 下，但**不会自动进 `sys.path`**。二选一（一次设置，跑 app / 测试 / 构建都生效）：
+项目由 uv 以「可编辑安装」管理：`uv sync` 之后，uv 在 `.venv` 里放一个指向 `src/` 的指针文件，`uv run` 下可以直接导入 `src/` 下的各个包。**不需要设置 PYTHONPATH。**
 
-- **IDE（推荐）**：把 `src/` 设为 `Sources Root`（PyCharm），或 VS Code 里设 `PYTHONPATH=src`。
-- **命令行**：每个新 PowerShell 会话先 `$env:PYTHONPATH = "src"`（会话级）；或 `setx PYTHONPATH "src"`（永久，需重开终端）。
+三条注意事项：
 
-> 这是 **src-layout 的结构前提**，不是测试相关的 `.env`（那摊见 ②）。本阶段不需要任何 `.env` 文件。
+- 项目目录移动或改名后，重跑一次 `uv sync`。指针文件里记的是绝对路径，移动后会失效。
+- 以前用 `setx` 永久设置过 PYTHONPATH 的机器，把那个用户级变量删掉。它排在可编辑安装前面；值是绝对路径时会导入到别的仓库的代码，星穹铁道和绝区零两个仓库同时开发时容易串。
+- 不要用 `uv build` 的产物安装本项目。那种安装方式会让代码脱离源码目录，按代码位置推项目根的资源定位会失效。
 
 ### 5. 跑起来验证
 
 ```powershell
-# 已在 IDE 设 Sources Root：
 uv run src/zzz_od/gui/app.py
-# 纯命令行（本会话临时设 PYTHONPATH）：
-$env:PYTHONPATH = "src"; uv run src/zzz_od/gui/app.py
 ```
 
-**主窗口（绝区零一条龙 GUI）弹出 = ① 完成。** app 本身不读任何环境变量。
+**主窗口（绝区零一条龙 GUI）弹出 = ① 完成。** app 本身不读任何环境变量。本阶段不需要任何 `.env` 文件。
 
 > ① 完成即可开发、可跑 GUI。下面两阶段按需继续。
 

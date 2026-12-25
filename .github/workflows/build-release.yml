@@ -107,6 +107,8 @@ jobs:
         uv run pyinstaller --noconfirm --clean "OneDragon-Launcher.spec"
         uv run pyinstaller --noconfirm --clean "OneDragon-RuntimeLauncher.spec"
         Copy-Item -Path "..\src" -Destination "dist\OneDragon-RuntimeLauncher\src" -Recurse -Force
+        # uv sync 之后 src/ 下会有 setuptools 生成的元数据文件夹（*.egg-info），运行时用不到，不随包分发
+        Get-ChildItem "dist\OneDragon-RuntimeLauncher\src" -Filter "*.egg-info" -Directory | Remove-Item -Recurse -Force
 
     - name: Bundle dependencies into wheels
       shell: pwsh
@@ -116,7 +118,12 @@ jobs:
 
         # 创建目标目录并生成 wheel 包
         New-Item -ItemType Directory -Path deploy/dist/wheels -Force
-        uv export --no-hashes --no-dev --format requirements-txt > deploy/dist/requirements.txt
+        # --no-emit-project：uv export 默认会把本项目以可编辑安装的条目写进输出，必须排除，
+        # 否则 pip wheel 会在打包机上构建项目
+        uv export --no-hashes --no-dev --no-emit-project --format requirements-txt > deploy/dist/requirements.txt
+        # 追加 setuptools>=64：用户机把本项目装进虚拟环境时，要用 setuptools 作构建工具。
+        # 环境包带上它的 wheel 之后，离线安装才有可用的构建工具
+        Add-Content -Path deploy/dist/requirements.txt -Value "setuptools>=64"
         pip wheel --wheel-dir=deploy/dist/wheels -r deploy/dist/requirements.txt
 
         # 压缩生成的 wheels 目录

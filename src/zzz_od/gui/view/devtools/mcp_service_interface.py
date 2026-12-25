@@ -91,13 +91,9 @@ def _find_server_process() -> psutil.Process | None:
     return None
 
 
-def _server_command(root: Path, port: int) -> list[str]:
-    """构造启动命令；项目根目录存在 .env 时才追加 --env-file。"""
-    cmd = ['uv', 'run']
-    if (root / '.env').is_file():
-        cmd.extend(['--env-file', '.env'])
-    cmd.extend(['python', '-m', 'zzz_od.backend.entry.server', '--port', str(port)])
-    return cmd
+def _server_command(port: int) -> list[str]:
+    """构造启动命令。"""
+    return ['uv', 'run', 'python', '-m', 'zzz_od.backend.entry.server', '--port', str(port)]
 
 
 def _probe_server(port: int) -> tuple[bool, str]:
@@ -171,7 +167,7 @@ def _start_server(port: int) -> str:
     root = _project_root()
     log_path = _server_log_path()
     log_path.parent.mkdir(parents=True, exist_ok=True)
-    cmd = _server_command(root, port)
+    cmd = _server_command(port)
     flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
     # GUI 不直接持有 server 对象，只保留子进程日志供页面尾读展示。
     with open(log_path, 'w', encoding='utf-8') as log_file:
