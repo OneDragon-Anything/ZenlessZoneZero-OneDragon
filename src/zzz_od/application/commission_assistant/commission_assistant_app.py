@@ -778,7 +778,7 @@ class CommissionAssistantApp(ZApplication):
     @node_from(from_name='任务托管-追踪寻路', status='继续托管')
     @node_from(from_name='任务托管-追踪寻路', success=False)
     @node_from(from_name='任务托管-自动战斗')
-    @node_from(from_name='任务托管-自动战斗', success=False)
+    @node_from(from_name='任务托管-战斗异常清理')
     @operation_node(name='任务托管分派')
     def task_hosting_dispatch(self) -> OperationRoundResult:
         """任务托管主调度节点：感知当前游戏态并分发至传送、寻路、交互、对话或自动战斗。"""
@@ -1158,7 +1158,11 @@ class CommissionAssistantApp(ZApplication):
         target_period = self._hosting_pending_time_period or '上午'
         self._hosting_pending_time_period = None
         self._hosting_time_change_attempts += 1
-        op = TaskHostingChangeTime(self.ctx, target_period=target_period)
+        op = TaskHostingChangeTime(
+            self.ctx,
+            target_period=target_period,
+            pause_in_background=self.config.pause_in_background,
+        )
         result = op.execute()
         if result.success:
             # 切完时段回到大世界后允许重新触发按 V 定位新阶段任务
@@ -1172,7 +1176,10 @@ class CommissionAssistantApp(ZApplication):
     def task_hosting_photo(self) -> OperationRoundResult:
         """点按 L 呼出相机，对任务目标按 F 拍照并自动收尾。"""
         self._hosting_photo_attempts += 1
-        op = TaskHostingPhoto(self.ctx)
+        op = TaskHostingPhoto(
+            self.ctx,
+            pause_in_background=self.config.pause_in_background,
+        )
         op.execute()
         return self.round_success('继续托管', wait=0.5)
 
@@ -1187,6 +1194,7 @@ class CommissionAssistantApp(ZApplication):
             tp_name=self._hosting_pending_tp,
             prefer_v_key=self._hosting_prefer_v_key,
             prefer_inter_knot=self._hosting_prefer_inter_knot,
+            pause_in_background=self.config.pause_in_background,
         )
         result = op.execute()
         self._hosting_pending_area = None
@@ -1221,6 +1229,7 @@ class CommissionAssistantApp(ZApplication):
             allow_battle_zone_move=self._hosting_allow_battle_zone_move,
             max_stuck_times=self.config.task_hosting_max_stuck_times,
             suppress_initial_interact=suppress_interact,
+            pause_in_background=self.config.pause_in_background,
         )
         result = op.execute()
 
@@ -1317,6 +1326,14 @@ class CommissionAssistantApp(ZApplication):
                 return self.round_success(status='离开战斗画面', wait=0.2)
 
         return self.round_wait(wait_round_time=self.ctx.battle_assistant_config.screenshot_interval)
+
+    @node_from(from_name='任务托管-自动战斗', success=False)
+    @operation_node(name='任务托管-战斗异常清理', screenshot_before_round=False)
+    def task_hosting_battle_cleanup(self) -> OperationRoundResult:
+        """自动战斗超时或异常退出时先停止异步战斗线程并清理状态，再交回主分派。"""
+        if self._hosting_in_battle:
+            self._stop_hosting_battle()
+        return self.round_success('已停止异常托管战斗', wait=0.2)
 
     def _start_hosting_battle(self) -> None:
         self.ctx.auto_battle_context.init_auto_op(

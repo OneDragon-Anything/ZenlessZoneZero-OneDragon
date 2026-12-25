@@ -84,7 +84,7 @@ class TaskHostingChangeTime(ZOperation):
     STATUS_CHANGED: ClassVar[str] = '时段切换完成'
     STATUS_LOCKED: ClassVar[str] = '当前无法自由切换时段'
 
-    def __init__(self, ctx: ZContext, target_period: str) -> None:
+    def __init__(self, ctx: ZContext, target_period: str, pause_in_background: bool = False) -> None:
         ZOperation.__init__(
             self,
             ctx,
@@ -92,20 +92,34 @@ class TaskHostingChangeTime(ZOperation):
             need_check_game_win=False,
         )
         self.target_period: str = target_period
+        self._pause_in_background: bool = pause_in_background
         self._selected_period: str | None = None
         self._tried_intermediate: bool = False
+        self._applying_intermediate: bool = False
+        self._t_press_count: int = 0
 
     def handle_init(self) -> None:
         self._selected_period = None
         self._tried_intermediate = False
+        self._applying_intermediate = False
+        self._t_press_count = 0
 
+    @node_from(from_name='等待时段切换完成', status='过渡时段完成')
     @operation_node(name='打开时段选择', is_start_node=True, node_max_retry_times=6)
     def open_time_panel(self) -> OperationRoundResult:
+        if self._pause_in_background and not self.ctx.controller.game_win.is_win_active:
+            return self.round_wait(status='等待游戏切换至前台', wait=1.0)
+
         if is_time_panel_open(self.ctx, self.last_screenshot):
+            self._t_press_count = 0
             return self.round_success(status='已打开时段面板', wait=0.2)
 
         world_screen = detect_overworld_screen(self.ctx, self.last_screenshot)
         if world_screen is not None:
+            if self._t_press_count >= 4:
+                log.warning('连续按 T 键未呼出时段选择面板，当前场景可能禁止自由切换时段')
+                return self.round_fail(status=self.STATUS_LOCKED, wait=0.5)
+            self._t_press_count += 1
             log.info('任务托管需要切换至「%s」，点按 T 呼出时段选择面板', self.target_period)
             self.ctx.controller.btn_press('t', press_time=0.1)
             return self.round_wait(status='按T呼出时段选择', wait=0.8)
@@ -115,6 +129,9 @@ class TaskHostingChangeTime(ZOperation):
     @node_from(from_name='打开时段选择')
     @operation_node(name='选择并确认时段', node_max_retry_times=8)
     def select_and_apply_period(self) -> OperationRoundResult:
+        if self._pause_in_background and not self.ctx.controller.game_win.is_win_active:
+            return self.round_wait(status='等待游戏切换至前台', wait=1.0)
+
         if not is_time_panel_open(self.ctx, self.last_screenshot):
             # 可能已完成切换并自动关闭了面板
             return self.round_success(status='时段面板已关闭', wait=0.4)
@@ -140,6 +157,7 @@ class TaskHostingChangeTime(ZOperation):
         # 2. 若已选中时段且底部「调整时段」亮起，直接点击确认切换
         if self._selected_period is not None and is_apply_time_btn_enabled(self.last_screenshot):
             btn_center = self._find_apply_btn_center()
+            self._applying_intermediate = self._selected_period != self.target_period
             log.info('任务托管点击「调整时段」切换至「%s」', self._selected_period)
             self.ctx.controller.click(btn_center)
             return self.round_success(status='已点击调整时段', wait=1.5)
@@ -179,6 +197,9 @@ class TaskHostingChangeTime(ZOperation):
     @node_from(from_name='选择并确认时段')
     @operation_node(name='等待时段切换完成', node_max_retry_times=20)
     def wait_time_changed(self) -> OperationRoundResult:
+        if self._pause_in_background and not self.ctx.controller.game_win.is_win_active:
+            return self.round_wait(status='等待游戏切换至前台', wait=1.0)
+
         # 处理可能弹出的二次确认框
         for screen_name, area_name in (
             ('大世界', '对话框确认'),
@@ -197,6 +218,12 @@ class TaskHostingChangeTime(ZOperation):
 
         world_screen = detect_overworld_screen(self.ctx, self.last_screenshot)
         if world_screen is not None:
+            if self._applying_intermediate:
+                log.info('过渡时段加载完成，继续打开时段面板切换至目标时段「%s」', self.target_period)
+                self._applying_intermediate = False
+                self._selected_period = None
+                self._t_press_count = 0
+                return self.round_success(status='过渡时段完成', wait=0.5)
             return self.round_success(status=self.STATUS_CHANGED, wait=0.5)
 
         # 切时段后可能直接切入剧情对话（右上角出现跳过/自动/菜单）

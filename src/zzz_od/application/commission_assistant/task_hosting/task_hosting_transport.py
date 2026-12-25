@@ -46,6 +46,7 @@ class TaskHostingTransport(ZOperation):
         tp_name: str | None = None,
         prefer_v_key: bool = True,
         prefer_inter_knot: bool = False,
+        pause_in_background: bool = False,
     ) -> None:
         ZOperation.__init__(
             self,
@@ -57,6 +58,7 @@ class TaskHostingTransport(ZOperation):
         self.tp_name: str | None = tp_name
         self.prefer_v_key: bool = prefer_v_key
         self.prefer_inter_knot: bool = prefer_inter_knot
+        self._pause_in_background: bool = pause_in_background
         self._map_idle_rounds: int = 0
         self._world_stay_rounds: int = 0
         self._tp_disabled: bool = False
@@ -83,6 +85,8 @@ class TaskHostingTransport(ZOperation):
     @operation_node(name='按键V呼出地图', node_max_retry_times=3)
     def press_v_for_map(self) -> OperationRoundResult:
         """在大世界点按 V 键呼出当前追踪任务对应的地图位置。"""
+        if self._pause_in_background and not self.ctx.controller.game_win.is_win_active:
+            return self.round_wait(status='等待游戏切换至前台', wait=1.0)
         # 若已经在 2D/3D 地图界面，直接进入地图结果处理
         if (
             self.round_by_find_area(self.last_screenshot, '3D地图', '按钮-快捷导航').is_success
@@ -113,6 +117,8 @@ class TaskHostingTransport(ZOperation):
     @node_from(from_name='地图直传', success=False)
     @operation_node(name='打开菜单前往绳网', node_max_retry_times=10)
     def open_inter_knot(self) -> OperationRoundResult:
+        if self._pause_in_background and not self.ctx.controller.game_win.is_win_active:
+            return self.round_wait(status='等待游戏切换至前台', wait=1.0)
         # 显式指定候选画面集合，绕过 commission_assistant 的 screen_scope 过滤（绳网归属 world_patrol scope）
         current = self.check_and_update_current_screen(
             self.last_screenshot,
@@ -167,6 +173,8 @@ class TaskHostingTransport(ZOperation):
     @node_from(from_name='打开菜单前往绳网')
     @operation_node(name='绳网点击前往', node_max_retry_times=6)
     def click_inter_knot_go(self) -> OperationRoundResult:
+        if self._pause_in_background and not self.ctx.controller.game_win.is_win_active:
+            return self.round_wait(status='等待游戏切换至前台', wait=1.0)
         # 优先判定是否已无正在追踪的任务：只出现「追踪」而无「停止追踪」
         stop_track_res = self.round_by_find_area(self.last_screenshot, '绳网', '按钮-停止追踪')
         if not stop_track_res.is_success:
