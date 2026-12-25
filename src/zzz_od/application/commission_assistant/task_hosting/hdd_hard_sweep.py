@@ -72,7 +72,7 @@ class HddHardMissionRow:
     center_y: int
     click_pos: Point
     timer_text: str
-    is_uncompleted: bool
+    is_uncompleted: bool | None
     is_selected: bool
 
 
@@ -246,15 +246,18 @@ def is_hdd_hard_mode_active(screen: MatLike) -> bool:
     return _rect_orange_red_ratio(screen, RECT_HARD_PILL) >= 0.25
 
 
-def is_zero_clear_time(timer_text: str) -> bool:
+def is_zero_clear_time(timer_text: str) -> bool | None:
     """
     判断困难模式委托右侧 LED 通关计时是否为 `00:00:00`（未通关）。
-    兼容七段数码管冒号偶尔被 OCR 误识为 `1` 的情况（如 `00:00100` / `001:00:00`），
-    同时对真实非零通关时间（如 `00:01:42`、`00:00:35`、`00:02:10`）准确返回 False。
+    返回值：
+    - True: 未通关（00:00:00，含冒号偶发误识为 1 的形式）
+    - False: 已通关（识别到明确的非零计时）
+    - None: 计时文本为空或无法识别，调用方不得当作已通关跳过
     """
     cleaned = ''.join(timer_text.split()).replace('：', ':').replace('O', '0').replace('o', '0')
-    if not cleaned:
-        return False
+    digits = re.sub(r'[^0-9]', '', cleaned)
+    if not cleaned or len(digits) < 4:
+        return None
     if cleaned == '00:00:00':
         return True
 
@@ -272,7 +275,6 @@ def is_zero_clear_time(timer_text: str) -> bool:
             )
 
     # 无冒号时，仅允许纯零或 00100100 等典型冒号误识形式
-    digits = re.sub(r'[^0-9]', '', cleaned)
     return digits in ('000000', '0010000', '0000100', '00100100')
 
 

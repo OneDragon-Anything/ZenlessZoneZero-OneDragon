@@ -1506,6 +1506,11 @@ class CommissionAssistantApp(ZApplication):
             self._hdd_in_mission = False
             self._hdd_interact_streak = 0
             self._hdd_nav_fail_streak = 0
+            if not self._hdd_current_chapter:
+                # 直接从剧情委托列表启动时，先退回章节主画面初始化起始章节，确保从第一章开始并正确累计尝试次数
+                log.info('HDD困难扫荡: 尚未初始化当前章节，先返回章节主画面建立章节状态')
+                self.ctx.controller.click(POS_TOP_LEFT_BACK)
+                return self.round_wait('返回HDD章节主画面初始化章节', wait=1.0)
             return self.round_success('扫描困难委托', wait=0.0)
 
         # 2. HDD 章节主画面
@@ -1592,10 +1597,14 @@ class CommissionAssistantApp(ZApplication):
                 dist_target is not None
                 and dist_target.distance is not None
                 and dist_target.distance >= 8.0
-                and self._hdd_nav_fail_streak < 2
             ):
-                return self.round_success('空洞寻路', wait=0.0)
-            self._hdd_nav_fail_streak = 0
+                if self._hdd_nav_fail_streak < 2:
+                    return self.round_success('空洞寻路', wait=0.0)
+                if self._hdd_nav_fail_streak >= 3:
+                    log.warning('HDD困难扫荡: 空洞寻路多次失败且切战斗后仍无进展，执行安全撤退')
+                    return self.round_success('寻路受阻撤退', wait=0.0)
+                # 达到 2 次寻路失败后尝试一次战斗推进，不清零失败计数，避免与战斗节点反复互切死循环
+                self._hdd_nav_fail_streak += 1
             return self.round_success('自动战斗', wait=0.0)
 
         # 10. 局内剧情对话 / 过场 / 奖励黑屏 → 复用剧情模式推进
@@ -1757,18 +1766,27 @@ class CommissionAssistantApp(ZApplication):
             return self.round_wait('切换困难模式', wait=0.8)
 
         # 2. 扫描当前视口所有困难委托行
-        chapter = self._hdd_current_chapter or '_unknown_chapter'
+        chapter = self._hdd_current_chapter
+        if not chapter:
+            log.info('HDD困难扫荡: 扫描列表时当前章节为空，返回章节主画面重新初始化')
+            self.ctx.controller.click(POS_TOP_LEFT_BACK)
+            return self.round_wait('返回HDD章节页初始化章节', wait=1.0)
         rows = scan_hdd_hard_missions(self.ctx, self.last_screenshot)
         visible_names = tuple(r.name for r in rows)
         if visible_names and visible_names != self._hdd_last_visible_names:
             summary = ', '.join(
-                f'{r.name}({"未通" if r.is_uncompleted else r.timer_text})' for r in rows
+                f'{r.name}({"未通" if r.is_uncompleted is True else ("未知" if r.is_uncompleted is None else r.timer_text)})'
+                for r in rows
             )
             log.info('HDD困难扫荡 [%s] 可见委托: %s', chapter, summary)
 
+        has_unrecognized_timer = False
         for row in rows:
             key = (chapter, row.name)
             if key in self._hdd_cleared_missions or key in self._hdd_skipped_missions:
+                continue
+            if row.is_uncompleted is None:
+                has_unrecognized_timer = True
                 continue
             if not row.is_uncompleted:
                 continue
@@ -1809,6 +1827,10 @@ class CommissionAssistantApp(ZApplication):
             if not next_res.is_success:
                 self.ctx.controller.click(POS_NEXT_BTN_FALLBACK)
             return self.round_wait(f'点击下一步-{row.name}', wait=1.2)
+
+        if has_unrecognized_timer:
+            log.warning('HDD困难扫荡 [%s] 存在未识别通关计时的委托行，重试识别避免漏扫', chapter)
+            return self.round_retry('存在未识别通关计时的委托行', wait=0.6)
 
         # 3. 当前视口无未通关困难委托，向下滚动列表查找更多委托
         if visible_names == self._hdd_last_visible_names:
@@ -1901,6 +1923,7 @@ class CommissionAssistantApp(ZApplication):
             allow_battle_zone_move=True,
             max_stuck_times=4,
             timeout_seconds=60.0,
+            pause_in_background=self.config.pause_in_background,
         )
         result = op.execute()
         if result.status in (
@@ -1953,7 +1976,11 @@ class CommissionAssistantApp(ZApplication):
 
         if in_battle:
             self._hosting_battle_not_in_frames = 0
-            if ctx.with_distance_times >= 3 and ctx.last_check_distance >= 12.0:
+            if (
+                self._hdd_nav_fail_streak < 2
+                and ctx.with_distance_times >= 3
+                and ctx.last_check_distance >= 12.0
+            ):
                 self._stop_hosting_battle()
                 return self.round_success(status='前往下一区域', wait=0.2)
         else:
@@ -1964,6 +1991,7 @@ class CommissionAssistantApp(ZApplication):
 
         return self.round_wait(wait_round_time=self.ctx.battle_assistant_config.screenshot_interval)
 
+    @node_from(from_name='HDD困难扫荡-分派', status='寻路受阻撤退')
     @node_from(from_name='HDD困难扫荡-自动战斗', success=False, status=Operation.STATUS_TIMEOUT)
     @operation_node(name='HDD困难扫荡-超时退出')
     def hdd_sweep_battle_timeout(self) -> OperationRoundResult:
