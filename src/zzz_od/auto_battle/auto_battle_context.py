@@ -43,9 +43,6 @@ BTN_BAN_CHECK_INTERVAL: float = 0.02  # 按键禁用的识别间隔秒
 # 843 张 1080p 战斗截图里命中 6 帧，落位全部一致。
 _QUICK_AVATAR_POSITION: tuple[int, int] = (10, 10)
 
-# 快速支援头像判定阈值，与战斗头像统一
-_QUICK_AVATAR_THRESHOLD: float = 0.9
-
 # 判定为连携红条的最小红色像素数（在 连携条 一行 285 像素里数）：实测连携红条 152~254，普通战斗/特效最多 18
 CHAIN_BAR_MIN_LENGTH: int = 100
 
@@ -937,7 +934,7 @@ class AutoBattleContext:
                         continue
                     mrl = self.ctx.tm.match_template_blackout(
                         img, 'battle', template_to_check, _QUICK_AVATAR_POSITION,
-                        threshold=_QUICK_AVATAR_THRESHOLD, x_tolerance=1)
+                        threshold=0.8)
                     if mrl.max is not None:
                         return agent
         finally:
