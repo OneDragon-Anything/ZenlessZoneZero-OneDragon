@@ -43,6 +43,7 @@ from one_dragon.utils.i18_utils import gt
 from one_dragon.utils.log_utils import log
 from one_dragon_qt.mixins.history_mixin import HistoryMixin
 from one_dragon_qt.utils.layout_utils import Margins
+from one_dragon_qt.widgets.column import PageColumn
 from one_dragon_qt.widgets.combo_box import ComboBox
 from one_dragon_qt.widgets.cv2_image import Cv2Image
 from one_dragon_qt.widgets.editable_combo_box import EditableComboBox
@@ -175,6 +176,7 @@ class DevtoolsScreenManageInterface(VerticalScrollInterface, HistoryMixin):
         self.template_param_inputs: dict[str, EditableComboBox] = {}
         self._template_catalog: dict[str, list[str]] | None = None
         self._updating_area_param: bool = False
+        self._area_table_signature: tuple | None = None
 
         self._whole_update = ScreenInfoWorker()
         self._whole_update.signal.connect(self._update_display_by_screen)
@@ -205,10 +207,9 @@ class DevtoolsScreenManageInterface(VerticalScrollInterface, HistoryMixin):
     def _init_left_part(self) -> QWidget:
         scroll_area = FastScrollArea()
 
-        control_widget = QWidget()
-        control_layout = QVBoxLayout(control_widget)
-        control_layout.setContentsMargins(0, 0, 0, 0)
-        control_layout.setSpacing(12)
+        # 左侧表格用显式 stretch=1 撑满剩余高度，关闭 PageColumn 的尾部占位
+        control_widget = PageColumn(tail_stretch=False)
+        control_layout = control_widget.v_layout
 
         self.merge_opt = PushSettingCard(
             icon=FluentIcon.SETTING,
@@ -542,15 +543,43 @@ class DevtoolsScreenManageInterface(VerticalScrollInterface, HistoryMixin):
         self._update_image_display()
         self._update_area_table_display()
 
+    def _invalidate_area_table_signature(self) -> None:
+        """原地修改模型后清掉签名，避免撤销撞旧签名跳过表格重建。"""
+        self._area_table_signature = None
+
     def _update_area_table_display(self):
         """更新区域表格的显示。"""
         self.area_table.blockSignals(True)
         area_list = [] if self.chosen_screen is None else self.chosen_screen.area_list
         area_cnt = len(area_list)
+        rows_data: list[list[str | None]] = []
+        signature_rows: list[tuple[str, bool, tuple[str | None, ...]]] = []
+        for area_item in area_list:
+            row_data: list[str | None] = [None] * len(self.AREA_COLUMNS)
+            for col_idx, col in enumerate(self.AREA_COLUMNS):
+                if col.attr_name is None:
+                    continue
+                if col.attr_name == 'area_type':
+                    row_data[col_idx] = str(area_item.area_type)
+                    continue
+                val = getattr(area_item, col.attr_name)
+                row_data[col_idx] = col.formatter(val) if col.formatter else str(val)
+            rows_data.append(row_data)
+            signature_rows.append((area_item.area_name, area_item.id_mark, tuple(row_data)))
+        signature = (
+            None if self.chosen_screen is None else id(self.chosen_screen),
+            tuple(signature_rows),
+        )
+        if signature == self._area_table_signature:
+            self.area_table.blockSignals(False)
+            self._update_area_param_display()
+            return
+        self._area_table_signature = signature
         self.area_table.setRowCount(area_cnt + 1)
 
         for idx in range(area_cnt):
             area_item = area_list[idx]
+            row_data = rows_data[idx]
 
             del_btn = ToolButton(FluentIcon.DELETE, parent=None)
             del_btn.setFixedSize(32, 32)
@@ -576,9 +605,8 @@ class DevtoolsScreenManageInterface(VerticalScrollInterface, HistoryMixin):
                     area_type_combo.currentIndexChanged.connect(self._on_area_type_changed)
                     self.area_table.setCellWidget(idx, col_idx, area_type_combo)
                     continue
-                val = getattr(area_item, col.attr_name)
-                text = col.formatter(val) if col.formatter else str(val)
-                self.area_table.setItem(idx, col_idx, QTableWidgetItem(text))
+                text = row_data[col_idx]
+                self.area_table.setItem(idx, col_idx, QTableWidgetItem(text or ''))
 
         # 最后一行 只保留一个新增按钮
         add_btn = ToolButton(FluentIcon.ADD, parent=None)
@@ -834,6 +862,7 @@ class DevtoolsScreenManageInterface(VerticalScrollInterface, HistoryMixin):
 
         old_value = area_item.area_type
         area_item.area_type = new_value
+        self._invalidate_area_table_signature()
         self.area_table_row_selected = row_idx
 
         table_change = {
@@ -972,6 +1001,7 @@ class DevtoolsScreenManageInterface(VerticalScrollInterface, HistoryMixin):
             return
 
         setattr(area_item, attr_name, new_value)
+        self._invalidate_area_table_signature()
         table_change = {
             'type': 'table_edit',
             'row_index': self.area_table_row_selected,
@@ -990,6 +1020,7 @@ class DevtoolsScreenManageInterface(VerticalScrollInterface, HistoryMixin):
         if button_idx is not None:
             row_idx = self.area_table.indexAt(button_idx.pos()).row()
             self.chosen_screen.remove_area_by_idx(row_idx)
+            self._invalidate_area_table_signature()
             self.area_table.removeRow(row_idx)
             self._image_update.signal.emit()
 
@@ -1025,6 +1056,7 @@ class DevtoolsScreenManageInterface(VerticalScrollInterface, HistoryMixin):
         try:
             new_value = handler(text) if handler is not None else text
             setattr(area_item, attr_name, new_value)
+            self._invalidate_area_table_signature()
             if attr_name == 'pc_rect':
                 self._image_update.signal.emit()
         except Exception as e:
@@ -1085,6 +1117,7 @@ class DevtoolsScreenManageInterface(VerticalScrollInterface, HistoryMixin):
         self.area_table.blockSignals(False)
 
         area_item.pc_rect = Rect(x1, y1, x2, y2)
+        self._invalidate_area_table_signature()
         self._image_update.signal.emit()
 
         # 更新撤回按钮
@@ -1099,6 +1132,7 @@ class DevtoolsScreenManageInterface(VerticalScrollInterface, HistoryMixin):
             if row_idx < 0 or row_idx >= len(self.chosen_screen.area_list):
                 return
             self.chosen_screen.area_list[row_idx].id_mark = btn.isChecked()
+            self._invalidate_area_table_signature()
 
     def on_area_table_cell_clicked(self, row: int, column: int):
         if self.area_table_row_selected == row:
@@ -1137,6 +1171,7 @@ class DevtoolsScreenManageInterface(VerticalScrollInterface, HistoryMixin):
         """
         if self.chosen_screen is None:
             return
+        self._invalidate_area_table_signature()
 
         if change_record.get('type') == 'table_edit':
             # 处理表格编辑的撤回
@@ -1189,6 +1224,7 @@ class DevtoolsScreenManageInterface(VerticalScrollInterface, HistoryMixin):
         """
         if self.chosen_screen is None:
             return
+        self._invalidate_area_table_signature()
 
         if change_record.get('type') == 'table_edit':
             # 处理表格编辑的恢复

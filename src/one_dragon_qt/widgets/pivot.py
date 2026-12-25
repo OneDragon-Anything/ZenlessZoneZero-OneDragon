@@ -14,7 +14,7 @@ from qfluentwidgets import ListItemDelegate, Pivot, qrouter, setFont
 from qfluentwidgets.common.animation import ScaleSlideAnimation
 from qfluentwidgets.components.navigation.pivot import PivotItem
 
-from one_dragon_qt.services.styles_manager import OdQtStyleSheet
+from one_dragon_qt.services.styles_manager import UI_FONT_FAMILIES, OdQtStyleSheet
 
 
 class PhosPivot(Pivot):
@@ -49,7 +49,7 @@ class PhosPivot(Pivot):
         item = PhosPivotItem(text, self)
         if icon:
             item.setIcon(icon)
-        font = QFont("Microsoft YaHei", 12)
+        font = QFont(UI_FONT_FAMILIES, 12)
         font.setWeight(QFont.Weight.Bold)
         font.setHintingPreference(QFont.HintingPreference.PreferFullHinting)
         item.setFont(font)

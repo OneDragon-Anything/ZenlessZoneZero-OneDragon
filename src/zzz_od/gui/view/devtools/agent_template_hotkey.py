@@ -7,12 +7,12 @@ from PySide6.QtWidgets import QHBoxLayout, QWidget
 from qfluentwidgets import (
     BodyLabel,
     ComboBox,
-    MessageBoxBase,
     PushButton,
-    SubtitleLabel,
 )
 
 from one_dragon.utils.i18_utils import gt
+from one_dragon_qt.widgets.dwm_dialog import MessageBoxBase
+from one_dragon_qt.widgets.label import SubtitleLabel
 from zzz_od.gui.view.devtools.agent_template_widgets import ShortcutButton
 
 MODIFIER_ORDER: tuple[str, ...] = ('ctrl', 'alt', 'shift', 'win')

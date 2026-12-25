@@ -2,17 +2,20 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QWidget
 from qfluentwidgets import FluentIcon, PushSettingCard
 
 from one_dragon.base.config.config_item import ConfigItem
 from one_dragon.utils.log_utils import log
 from one_dragon_qt.services.app_setting.app_setting_provider import GroupIdMixin
 from one_dragon_qt.utils.config_utils import get_prop_adapter
+from one_dragon_qt.widgets.row import Row
 from one_dragon_qt.widgets.setting_card.combo_box_setting_card import (
     ComboBoxSettingCard,
 )
 from one_dragon_qt.widgets.setting_card.help_card import HelpCard
+from one_dragon_qt.widgets.setting_card.setting_card_column import SettingCardColumn
 from one_dragon_qt.widgets.setting_card.spin_box_setting_card import SpinBoxSettingCard
 from one_dragon_qt.widgets.vertical_scroll_interface import VerticalScrollInterface
 from zzz_od.application.battle_assistant.auto_battle_config import (
@@ -40,87 +43,79 @@ class WorldPatrolSettingInterface(VerticalScrollInterface, GroupIdMixin):
         self.run_record: WorldPatrolRunRecord | None = None
 
     def get_content_widget(self) -> QWidget:
-        widget = QWidget(self)
-        col_layout = QHBoxLayout(widget)
-        col_layout.setContentsMargins(0, 0, 0, 0)
-        widget.setLayout(col_layout)
-
-        # 将左侧和右侧的 widget 添加到主布局中，并均分空间
-        col_layout.addWidget(self._get_left_opts(), stretch=1)
-        col_layout.addWidget(self._get_right_opts(), stretch=1)
-
+        widget = Row(self)
+        widget.add_widget(self._get_left_opts(widget), stretch=1, alignment=Qt.AlignmentFlag.AlignTop)
+        widget.add_widget(self._get_right_opts(widget), stretch=1, alignment=Qt.AlignmentFlag.AlignTop)
         return widget
 
-    def _get_left_opts(self) -> QWidget:
-        # 创建左侧的垂直布局容器
-        widget = QWidget(self)
-        layout = QVBoxLayout(widget)
-        layout.setContentsMargins(0, 0, 0, 0)
-        widget.setLayout(layout)
+    def _get_left_opts(self, parent: QWidget) -> SettingCardColumn:
+        widget = SettingCardColumn(parent)
 
-        self.help_opt = HelpCard(url='https://one-dragon.com/zzz/zh/feat/feat_one_dragon/world_patrol.html')
-        layout.addWidget(self.help_opt)
+        self.help_opt = HelpCard(url='https://one-dragon.com/zzz/zh/feat/feat_one_dragon/world_patrol.html', parent=widget)
+        widget.add_widget(self.help_opt)
 
-        self.auto_battle_opt = ComboBoxSettingCard(icon=FluentIcon.GAME, title='自动战斗')
-        layout.addWidget(self.auto_battle_opt)
+        self.auto_battle_opt = ComboBoxSettingCard(icon=FluentIcon.GAME, title='自动战斗', parent=widget)
+        widget.add_widget(self.auto_battle_opt)
 
         self.ui_disappear_seconds_opt = SpinBoxSettingCard(
             icon=FluentIcon.STOP_WATCH,
             title='界面消失预警时间',
             content='UI完全消失持续到该秒数后判定为卡电梯',
             maximum=999,
+            parent=widget,
         )
-        layout.addWidget(self.ui_disappear_seconds_opt)
+        widget.add_widget(self.ui_disappear_seconds_opt)
 
         self.route_retry_times_opt = SpinBoxSettingCard(
             icon=FluentIcon.SYNC,
             title='单条路线重试上限',
             content='单条路线累计重试次数，超限后跳过该路线',
+            parent=widget,
         )
-        layout.addWidget(self.route_retry_times_opt)
+        widget.add_widget(self.route_retry_times_opt)
 
         self.daily_loop_count_opt = SpinBoxSettingCard(
             icon=FluentIcon.CALENDAR,
             title='锄地每日循环次数',
             content='一次任务执行内总共执行的轮数',
+            parent=widget,
         )
-        layout.addWidget(self.daily_loop_count_opt)
+        widget.add_widget(self.daily_loop_count_opt)
 
-        layout.addStretch(1)
+        widget.add_stretch(1)
         return widget
 
-    def _get_right_opts(self) -> QWidget:
-        # 创建右侧的垂直布局容器
-        widget = QWidget(self)
-        layout = QVBoxLayout(widget)
-        layout.setContentsMargins(0, 0, 0, 0)
-        widget.setLayout(layout)
+    def _get_right_opts(self, parent: QWidget) -> SettingCardColumn:
+        widget = SettingCardColumn(parent)
 
         self.run_record_opt = PushSettingCard(
             icon=FluentIcon.HISTORY,
             title='运行记录',
-            text='重置记录'
+            text='重置记录',
+            parent=widget,
         )
         self.run_record_opt.setFixedHeight(50)
         self.run_record_opt.clicked.connect(self._on_reset_record_clicked)
-        layout.addWidget(self.run_record_opt)
+        widget.add_widget(self.run_record_opt)
 
-        self.route_list_opt = ComboBoxSettingCard(icon=FluentIcon.MENU, title='路线名单')
-        layout.addWidget(self.route_list_opt)
+        self.route_list_opt = ComboBoxSettingCard(icon=FluentIcon.MENU, title='路线名单', parent=widget)
+        widget.add_widget(self.route_list_opt)
 
         self.ui_disappear_action_opt = ComboBoxSettingCard(
             icon=FluentIcon.POWER_BUTTON,
             title='界面消失处理方式',
             content='判定为疑似卡电梯后的处理方式',
+            parent=widget,
         )
-        layout.addWidget(self.ui_disappear_action_opt)
+        widget.add_widget(self.ui_disappear_action_opt)
 
         self.route_retry_action_opt = ComboBoxSettingCard(
             icon=FluentIcon.ROTATE,
             title='路线重试处理方式',
             content='路线脱困失败，重试后再次卡住时的处理方式',
+            parent=widget,
         )
-        layout.addWidget(self.route_retry_action_opt)
+        widget.add_widget(self.route_retry_action_opt)
 
         self.loop_interval_seconds_opt = SpinBoxSettingCard(
             icon=FluentIcon.QUIET_HOURS,
@@ -128,10 +123,11 @@ class WorldPatrolSettingInterface(VerticalScrollInterface, GroupIdMixin):
             content='每轮跑完：不足则补等到该秒数，超过则立即开始下一轮',
             minimum=0,
             maximum=86400,
+            parent=widget,
         )
-        layout.addWidget(self.loop_interval_seconds_opt)
+        widget.add_widget(self.loop_interval_seconds_opt)
 
-        layout.addStretch(1)
+        widget.add_stretch(1)
         return widget
 
     def on_interface_shown(self) -> None:

@@ -6,8 +6,8 @@ from qfluentwidgets import FluentIcon
 from one_dragon.base.operation.application import application_const
 from one_dragon_qt.utils.config_utils import get_prop_adapter
 from one_dragon_qt.view.app_run_interface import AppRunInterface
-from one_dragon_qt.widgets.column import Column
 from one_dragon_qt.widgets.setting_card.key_setting_card import KeySettingCard
+from one_dragon_qt.widgets.setting_card.setting_card_column import SettingCardColumn
 from one_dragon_qt.widgets.setting_card.spin_box_setting_card import (
     DoubleSpinBoxSettingCard,
 )
@@ -37,7 +37,7 @@ class DevtoolsScreenshotHelperInterface(AppRunInterface):
         self.config: Optional[ScreenshotHelperConfig] = None
 
     def get_widget_at_top(self) -> QWidget:
-        top_widget = Column()
+        top_widget = SettingCardColumn()
 
         self.frequency_opt = DoubleSpinBoxSettingCard(icon=FluentIcon.GAME, title='截图间隔(秒)')
         top_widget.add_widget(self.frequency_opt)

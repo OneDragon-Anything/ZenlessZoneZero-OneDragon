@@ -1,7 +1,7 @@
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QHBoxLayout, QWidget
 
-from one_dragon_qt.utils.layout_utils import Margins
+from one_dragon_qt.utils.layout_utils import LayoutSpacing, Margins
 
 
 class Row(QWidget):
@@ -13,14 +13,18 @@ class Row(QWidget):
         row.add_widget(button1)
     """
 
-    def __init__(self, parent=None, spacing: int | None = None, margins: Margins | None = None):
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        spacing: int = LayoutSpacing.SM,
+        margins: Margins | None = None,
+    ):
         QWidget.__init__(self, parent=parent)
 
         self.h_layout = QHBoxLayout(self)
         self.h_layout.setContentsMargins(0, 0, 0, 0)
 
-        if spacing is not None:
-            self.h_layout.setSpacing(spacing)
+        self.h_layout.setSpacing(spacing)
 
         if margins is not None:
             self.h_layout.setContentsMargins(margins.left, margins.top, margins.right, margins.bottom)

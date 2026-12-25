@@ -3,14 +3,15 @@ from __future__ import annotations
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QHBoxLayout, QWidget
 
+from one_dragon_qt.utils.layout_utils import LayoutSpacing
+
 
 class HorizontalSettingCardGroup(QWidget):
-    """水平布局的设置卡片组，用于在一行中显示多个设置卡片"""
+    """单行并排设置卡片组，统一横向卡片间距与等高布局。"""
 
     def __init__(
         self,
         cards: list[QWidget] | None = None,
-        spacing: int = 2,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent=parent)
@@ -18,7 +19,7 @@ class HorizontalSettingCardGroup(QWidget):
         # 创建水平布局
         self.h_layout = QHBoxLayout(self)
         self.h_layout.setContentsMargins(0, 0, 0, 0)
-        self.h_layout.setSpacing(spacing)
+        self.h_layout.setSpacing(LayoutSpacing.CARD_ROW)
         self.h_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
 
         # 设置固定高度，确保与设置卡片高度一致

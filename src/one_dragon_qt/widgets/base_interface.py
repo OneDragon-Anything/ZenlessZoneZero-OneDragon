@@ -1,8 +1,9 @@
 from PySide6.QtGui import QIcon, Qt
 from PySide6.QtWidgets import QWidget
-from qfluentwidgets import FluentIconBase, InfoBar, InfoBarIcon, InfoBarPosition
+from qfluentwidgets import FluentIconBase
 
 from one_dragon.utils.i18_utils import gt
+from one_dragon_qt.widgets.info_bar import InfoBar, InfoBarIcon, InfoBarPosition
 
 
 class BaseInterface(QWidget):

@@ -1,6 +1,21 @@
 from enum import Enum
-from qfluentwidgets import StyleSheetBase, Theme, qconfig
+
+from PySide6.QtWidgets import QApplication
+from qfluentwidgets import StyleSheetBase, Theme, qconfig, setFontFamilies
+
 from .._rc import resource
+
+UI_FONT_FAMILIES: list[str] = ['Microsoft YaHei UI', 'Microsoft YaHei']
+
+
+def configure_ui_font() -> None:
+    """统一 Qt 界面字体为微软雅黑 UI，缺少时回退微软雅黑。"""
+    setFontFamilies(UI_FONT_FAMILIES, save=False)
+    app = QApplication.instance()
+    if isinstance(app, QApplication):
+        font = app.font()
+        font.setFamilies(UI_FONT_FAMILIES)
+        app.setFont(font)
 
 
 def fake_init() -> bool:

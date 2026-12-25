@@ -284,12 +284,20 @@ class LostVoidChallengeConfig(YamlConfig):
         self.update('chase_new_mode', new_value)
 
 
-def get_all_lost_void_challenge_config(with_sample: bool = True) -> list[LostVoidChallengeConfig]:
-    config_list: list[LostVoidChallengeConfig] = []
+_CHALLENGE_CONFIG_NAMES_CACHE: dict[bool, tuple[int, tuple[str, ...]]] = {}
+"""按配置目录修改时间缓存的挑战配置名；仅改名/增删文件时目录 mtime 会变化。"""
+
+
+def get_all_lost_void_challenge_config_names(with_sample: bool = True) -> list[str]:
     dir_path = os_utils.get_path_under_work_dir('config', 'lost_void_challenge')
-    config_name_list = os.listdir(dir_path)
-    existed_module_set = set()
-    for config_name in config_name_list:
+    mtime_ns = os.stat(dir_path).st_mtime_ns
+    cached = _CHALLENGE_CONFIG_NAMES_CACHE.get(with_sample)
+    if cached is not None and cached[0] == mtime_ns:
+        return list(cached[1])
+
+    module_names: list[str] = []
+    existed_module_set: set[str] = set()
+    for config_name in sorted(os.listdir(dir_path)):
         if not config_name.endswith('.yml'):
             continue
         if config_name.endswith('.sample.yml'):
@@ -298,16 +306,24 @@ def get_all_lost_void_challenge_config(with_sample: bool = True) -> list[LostVoi
             module_name = config_name[:-11]
         else:
             module_name = config_name[:-4]
-
         if module_name in existed_module_set:
             continue
         existed_module_set.add(module_name)
+        module_names.append(module_name)
 
+    names = tuple(module_names)
+    _CHALLENGE_CONFIG_NAMES_CACHE[with_sample] = (mtime_ns, names)
+    return list(names)
+
+
+def get_all_lost_void_challenge_config(with_sample: bool = True) -> list[LostVoidChallengeConfig]:
+    config_list: list[LostVoidChallengeConfig] = []
+    for module_name in get_all_lost_void_challenge_config_names(with_sample=with_sample):
         try:
             config = LostVoidChallengeConfig(module_name)
             config_list.append(config)
         except Exception:
-            log.error('配置文件读取错误 跳过 %s', config_name)
+            log.error('配置文件读取错误 跳过 %s', module_name)
     return config_list
 
 
@@ -332,4 +348,4 @@ def get_lost_void_challenge_new_name() -> str:
         except Exception:
             pass
 
-    return '%s%02d' % (prefix, max_idx + 1)
+    return f'{prefix}{max_idx + 1:02d}'

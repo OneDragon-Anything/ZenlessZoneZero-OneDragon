@@ -15,10 +15,8 @@ from qfluentwidgets import (
     BodyLabel,
     FluentIcon,
     FluentIconBase,
-    MessageBoxBase,
     PlainTextEdit,
     RoundMenu,
-    SubtitleLabel,
     ToolButton,
     ToolTipFilter,
     ToolTipPosition,
@@ -29,7 +27,12 @@ from one_dragon.utils.i18_utils import gt
 from one_dragon.utils.log_utils import log
 from one_dragon_qt.utils.layout_utils import IconSize, Margins
 from one_dragon_qt.widgets.adapter_init_mixin import AdapterInitMixin
+from one_dragon_qt.widgets.dwm_dialog import MessageBoxBase
+from one_dragon_qt.widgets.label import SubtitleLabel
 from one_dragon_qt.widgets.setting_card.setting_card_base import SettingCardBase
+
+_DEFAULT_ICON_SIZE = IconSize(16, 16)
+_DEFAULT_MARGINS = Margins(16, 16, 0, 16)
 
 
 class TemplateVariables:
@@ -123,7 +126,6 @@ class LineNumberArea(QWidget):
         bottom = top + int(self.editor.blockBoundingRect(block).height())
         line_height = self.editor.fontMetrics().height()
 
-        y_offset = 0
         while block.isValid() and top <= event.rect().bottom():
             if block.isVisible() and bottom >= event.rect().top():
                 # 创建BodyLabel显示行号
@@ -347,10 +349,23 @@ class JsonEditorMixin:
 
     def _show_template_menu(self):
         """显示模板变量菜单"""
+        menu = self._ensure_template_menu()
         # 计算菜单显示位置
         button_pos = self.template_btn.mapToGlobal(self.template_btn.rect().bottomLeft())
         # 使用非阻塞方式显示菜单，避免与对话框的 exec() 冲突
-        self.template_menu.popup(button_pos)
+        menu.popup(button_pos)
+
+    def _ensure_template_menu(self) -> TemplateVariableMenu:
+        """首次展开模板菜单时才创建菜单及其动作。"""
+        if self.template_menu is not None:
+            return self.template_menu
+
+        parent_widget = self.parent_widget if hasattr(self, 'parent_widget') and self.parent_widget else self
+        menu = TemplateVariableMenu(parent=parent_widget, editor=self.editor)
+        menu.variable_selected.connect(self._insert_variable)
+        menu.template_requested.connect(self._insert_template)
+        self.template_menu = menu
+        return menu
 
     def _insert_variable(self, variable: str):
         """在光标位置插入变量"""
@@ -358,11 +373,11 @@ class JsonEditorMixin:
 
     def _insert_template(self):
         """插入完整模板"""
-        template_content = self.template_menu.get_template_content()
+        template_content = self._ensure_template_menu().get_template_content()
         self.editor.insertPlainText(template_content)
 
     def _create_template_menu_and_button(self, button_layout):
-        """创建模板按钮和菜单的通用方法"""
+        """创建模板按钮，菜单等到首次点击时再创建。"""
         # 通知模板按钮
         self.template_btn = ToolButton(FluentIcon.TAG, self)
         self.template_btn.clicked.connect(self._show_template_menu)
@@ -371,13 +386,7 @@ class JsonEditorMixin:
         self.template_btn.setToolTip(gt('插入变量'))
         self.template_btn.installEventFilter(ToolTipFilter(self.template_btn, showDelay=500, position=ToolTipPosition.TOP))
 
-        # 创建模板变量菜单，设置父级为按钮的窗口而不是对话框本身
-        parent_widget = self.parent_widget if hasattr(self, 'parent_widget') and self.parent_widget else self
-        self.template_menu = TemplateVariableMenu(parent=parent_widget, editor=self.editor)
-
-        # 连接模板菜单信号
-        self.template_menu.variable_selected.connect(self._insert_variable)
-        self.template_menu.template_requested.connect(self._insert_template)
+        self.template_menu: TemplateVariableMenu | None = None
 
         button_layout.addWidget(self.template_btn)
 
@@ -677,8 +686,8 @@ class CodeEditorSettingCard(SettingCardBase, AdapterInitMixin, JsonEditorMixin):
 
     def __init__(self,
                  icon: str | QIcon | FluentIconBase, title: str, content: str | None = None,
-                 icon_size: IconSize = IconSize(16, 16),
-                 margins: Margins = Margins(16, 16, 0, 16),
+                 icon_size: IconSize = _DEFAULT_ICON_SIZE,
+                 margins: Margins = _DEFAULT_MARGINS,
                  parent=None):
 
         SettingCardBase.__init__(

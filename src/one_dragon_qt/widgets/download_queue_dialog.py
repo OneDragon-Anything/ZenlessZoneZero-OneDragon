@@ -9,10 +9,7 @@ from qfluentwidgets import (
     FluentIcon,
     HorizontalSeparator,
     IndeterminateProgressBar,
-    MessageBoxBase,
     ProgressBar,
-    StrongBodyLabel,
-    SubtitleLabel,
     ToolTipFilter,
     ToolTipPosition,
     TransparentToolButton,
@@ -24,7 +21,9 @@ from one_dragon_qt.services.download_queue_service import (
     ResourceDownloadTask,
     ResourceDownloadTaskState,
 )
+from one_dragon_qt.widgets.dwm_dialog import MessageBoxBase
 from one_dragon_qt.widgets.fast_scroll_area import FastScrollArea
+from one_dragon_qt.widgets.label import StrongBodyLabel, SubtitleLabel
 
 
 class ElidedCaptionLabel(CaptionLabel):

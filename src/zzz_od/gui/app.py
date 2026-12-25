@@ -14,7 +14,8 @@ try:
     from one_dragon.utils import app_utils, os_utils
     from one_dragon.utils.i18_utils import gt
     from one_dragon_qt.overlay.overlay_manager import OverlayManager
-    from one_dragon_qt.services.styles_manager import OdQtStyleSheet
+    from one_dragon_qt.services.styles_manager import OdQtStyleSheet, configure_ui_font
+    from one_dragon_qt.utils.animation_utils import configure_animation_timing
     from one_dragon_qt.view.context_event_signal import ContextEventSignal
     from one_dragon_qt.windows.main_app_window_base import MainAppWindowBase
     from one_dragon_qt.windows.window import PhosTitleBar
@@ -311,6 +312,8 @@ def main() -> None:
     )
     app = QApplication(sys.argv)
     app.setAttribute(Qt.ApplicationAttribute.AA_DontCreateNativeWidgetSiblings)
+    configure_ui_font()
+    configure_animation_timing()
 
     _ctx = ZContext()
 

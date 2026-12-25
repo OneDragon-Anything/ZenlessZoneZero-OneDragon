@@ -179,6 +179,15 @@ uv run --env-file .env ruff check --fix src/你修改的文件.py
 - 路径操作使用 `pathlib`，字符串格式化使用 f-string。
 - 复杂循环与数值运算，优先转换为 numpy 向量化计算，别用 Python 循环逐元素处理（性能差数量级）。
 - GUI 优先复用 `pyside6-fluent-widgets` 与现有项目组件，保持 Fluent Design。
+- 项目 UI/UX 规范（当前实现为 PySide6 / Qt Widgets）必须遵守，详见 [agent_guidelines.md](docs/develop/spec/agent_guidelines.md) 的「项目 UI/UX 规范」：
+  - 页面只构建一次，`on_interface_shown` 只做轻量同步；禁止每次显示重扫目录、重建静态控件或重新解码图片；隐藏/离开禁止等待后台线程。
+  - 永远不要提前创建下一级，折叠区、未选中分支、菜单、弹窗、后续页面只在首次真正需要时创建并复用。
+  - 禁止整页或大面积区域动画；手风琴、切页、分组显隐即时切换。
+  - 禁止使用任何粗体，层级只用 `12 / 14 / 16 / 20` 字号档；页面根容器用 `PageColumn`，间距取自 `LayoutSpacing`，卡片分组用项目 `SettingCardGroup` / `HorizontalSettingCardGroup`，不得散写间距。
+  - 自定义样式用 `setCustomStyleSheet`，不直接 `setStyleSheet`；全屏遮罩对话框使用 `one_dragon_qt.widgets.dwm_dialog`；配置绑定使用 `YamlConfigAdapter` + `AdapterInitMixin`。
+  - 高度复杂页面直接使用 WebView 组件实现，Qt 只负责基础操作与宿主集成；简单页面仍用原生 Qt Widgets。
+  - 界面性能优化先测量再改，重复进入无变化页面同步耗时目标低于 50ms；样式与主题改动必须经过真实 Windows 明暗主题验证。
+  - 详细方法与判据见 `zzz-od-dev-ui-ux` skill。
 - 配置改动优先落到 YAML 与对应 `YamlConfig` 子类，不要随意散落硬编码配置。
 - 模块怎么写才方便测试：对外的真实动作（停机 / 写 flag / 截图 / 外部 IO）一律做成可注入回调——默认什么都不做，真实现由运行入口在启动时传入，测试不注入就零副作用；禁「默认没传入就自动用真实现」的写法（测试会沿调用链深处触发真实动作，mock 入口也拦不住）。
 - 仓库内静态数据（注册表/词表/overlay）间的一致性校验（孤儿键/词表闭合/跨表互恰），禁放 import 期/构建期，一律归测试。

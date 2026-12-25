@@ -59,9 +59,6 @@ class AppRunList(DraggableList):
         # 调用父类初始化，传递透明度效果设置
         super().__init__(parent=parent, enable_opacity_effect=enable_opacity_effect)
 
-        # 设置行间隔为 0
-        self._layout.setSpacing(0)
-
         # 存储应用卡片
         self._app_cards: list[AppRunCard] = []
 
@@ -136,13 +133,11 @@ class AppRunList(DraggableList):
                 index=idx,
                 run_record=run_record,
                 switch_on=app.enabled,
+                parent=self,
                 enable_opacity_effect=self._enable_opacity_effect,
             )
             self._app_cards.append(card)
             self.add_list_item(card)
-
-            # 移除卡片的 margins，使列表项之间没有间距
-            card.layout().setContentsMargins(0, 0, 0, 0)
 
             card.update_display()
 

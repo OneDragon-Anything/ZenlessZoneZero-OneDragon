@@ -56,6 +56,12 @@ class WorldPatrolService:
         self._mini_map_rect: Rect | None = None
         self._mini_map_screen_name: str | None = None
 
+        self._data_loaded: bool = False
+
+        # 路线列表缓存；保存/删除时失效，并用文件元数据签名兜底外部改动。
+        self._route_list_cache: list[dict] | None = None
+        self._route_list_cache_signature: tuple[tuple[str, int, int], ...] | None = None
+
     def cut_mini_map(self, screen: MatLike) -> MiniMapWrapper:
         return self.cut_mini_map_with_dynamic_rect(screen)[0]
 
@@ -115,9 +121,12 @@ class WorldPatrolService:
             rgb = cv2_utils.crop_image_only(screen, default_area.rect)
             return MiniMapWrapper(rgb), None
 
-    def load_data(self):
+    def load_data(self, force: bool = False) -> None:
+        if self._data_loaded and not force:
+            return
         self.load_area()
         self.load_area_map()
+        self._data_loaded = True
 
     def load_area(self):
         self.entry_list = []
@@ -158,24 +167,41 @@ class WorldPatrolService:
     def load_area_map(self):
         self.large_map_list = []
         for area in self.area_list:
-            road_mask = cv2_utils.read_image(road_mask_path(area))
-            if road_mask is None:
-                continue
-            if road_mask.ndim == 3:
-                road_mask = cv2.cvtColor(road_mask, cv2.COLOR_RGB2GRAY)
+            large_map = self._load_large_map(area)
+            if large_map is not None:
+                self.large_map_list.append(large_map)
 
-            icon_data = YamlOperator(icon_yaml_path(area)).data
-            icon_list: list[WorldPatrolLargeMapIcon] = []
-            for i in icon_data:
-                icon_list.append(WorldPatrolLargeMapIcon(
-                    icon_name=i.get('icon_name', ''),
-                    template_id=i.get('template_id', ''),
-                    lm_pos=i.get('lm_pos', None),
-                    tp_pos=i.get('tp_pos', None),
-                ))
+    def _load_large_map(self, area: WorldPatrolArea) -> WorldPatrolLargeMap | None:
+        road_mask = cv2_utils.read_image(road_mask_path(area))
+        if road_mask is None:
+            return None
+        if road_mask.ndim == 3:
+            road_mask = cv2.cvtColor(road_mask, cv2.COLOR_RGB2GRAY)
 
-            lm = WorldPatrolLargeMap(area.full_id, road_mask, icon_list)
-            self.large_map_list.append(lm)
+        icon_data = YamlOperator(icon_yaml_path(area)).data
+        icon_list: list[WorldPatrolLargeMapIcon] = []
+        for i in icon_data:
+            icon_list.append(WorldPatrolLargeMapIcon(
+                icon_name=i.get('icon_name', ''),
+                template_id=i.get('template_id', ''),
+                lm_pos=i.get('lm_pos', None),
+                tp_pos=i.get('tp_pos', None),
+            ))
+
+        return WorldPatrolLargeMap(area.full_id, road_mask, icon_list)
+
+    def reload_large_map(self, area: WorldPatrolArea) -> None:
+        """重新读取单个区域的地图文件，录制页显式加载时用来发现外部新增的地图。"""
+        large_map = self._load_large_map(area)
+        for idx, existing in enumerate(self.large_map_list):
+            if existing.area_full_id == area.full_id:
+                if large_map is None:
+                    self.large_map_list.pop(idx)
+                else:
+                    self.large_map_list[idx] = large_map
+                return
+        if large_map is not None:
+            self.large_map_list.append(large_map)
 
     def get_area_list_by_entry(self, entry: WorldPatrolEntry) -> list[WorldPatrolArea]:
         return [i for i in self.area_list if i.entry.entry_id == entry.entry_id]
@@ -211,7 +237,12 @@ class WorldPatrolService:
         op.save()
 
         log.info(f'保存区域地图成功: {area.full_id}')
-        self.load_area_map()
+        for idx, existing in enumerate(self.large_map_list):
+            if existing.area_full_id == area.full_id:
+                self.large_map_list[idx] = large_map
+                break
+        else:
+            self.large_map_list.append(large_map)
         return True
 
     def delete_world_patrol_large_map(self, area: WorldPatrolArea) -> bool:
@@ -317,25 +348,52 @@ class WorldPatrolService:
             log.error(f'删除路线失败: {e}')
             return False
 
+    def _route_list_file_signature(self, list_dir: str) -> tuple[tuple[str, int, int], ...]:
+        entries: list[tuple[str, int, int]] = []
+        with os.scandir(list_dir) as it:
+            for entry in it:
+                if not entry.name.endswith('.yml'):
+                    continue
+                stat = entry.stat()
+                entries.append((entry.name, stat.st_mtime_ns, stat.st_size))
+        return tuple(sorted(entries))
+
+    def _invalidate_route_list_cache(self) -> None:
+        self._route_list_cache = None
+        self._route_list_cache_signature = None
+
     def get_world_patrol_route_lists(self) -> list[WorldPatrolRouteList]:
         """获取所有路线列表"""
-        route_lists = []
         list_dir = route_list_dir()
 
         if not os.path.exists(list_dir):
-            return route_lists
+            self._invalidate_route_list_cache()
+            return []
 
-        for filename in os.listdir(list_dir):
-            if filename.endswith('.yml'):
+        signature = self._route_list_file_signature(list_dir)
+        # 局部快照读取，避免 GUI 线程并发失效缓存后迭代到 None
+        cache = self._route_list_cache
+        if cache is None or self._route_list_cache_signature != signature:
+            cache = []
+            for filename, _, _ in signature:
                 try:
                     file_path = os.path.join(list_dir, filename)
                     with open(file_path, 'r', encoding='utf-8') as f:
                         data = yaml_utils.safe_load(f)
-                    route_list = WorldPatrolRouteList.from_dict(data)
-                    route_lists.append(route_list)
+                    # 校验可反序列化后再入缓存 避免坏文件每次读取都报错
+                    WorldPatrolRouteList.from_dict(data)
+                    cache.append(data)
                 except Exception as e:
                     log.error(f'加载路线列表失败: {filename}, 错误: {e}')
+            self._route_list_cache = cache
+            self._route_list_cache_signature = signature
 
+        route_lists: list[WorldPatrolRouteList] = []
+        for data in cache:
+            route_lists.append(WorldPatrolRouteList.from_dict({
+                **data,
+                'route_items': list(data.get('route_items') or []),
+            }))
         return route_lists
 
     def save_world_patrol_route_list(self, route_list: WorldPatrolRouteList) -> bool:
@@ -350,6 +408,7 @@ class WorldPatrolService:
             with open(file_path, 'w', encoding='utf-8') as f:
                 yaml.dump(route_list.to_dict(), f, default_flow_style=False, allow_unicode=True)
 
+            self._invalidate_route_list_cache()
             log.info(f'保存路线列表成功: {route_list.name} ({route_list.list_type})')
             return True
         except Exception as e:
@@ -365,6 +424,7 @@ class WorldPatrolService:
 
             if os.path.exists(file_path):
                 os.remove(file_path)
+                self._invalidate_route_list_cache()
                 log.info(f'删除路线列表成功: {route_list.name}')
                 return True
             else:
