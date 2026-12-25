@@ -208,8 +208,10 @@ class WitheredDomainApp(ZApplication):
         """托管模式：在枯萎之都入口总览页扫描进度点，自动定位并进入下一个未初次通关的副本与难度。"""
         # 若当前处于某个大区的难度列表子页（可见「下一步」），先退回总览页再扫描全部大区进度点
         if self.round_by_find_area(self.last_screenshot, '零号空洞-入口', '下一步').is_success:
-            self.round_by_click_area('菜单', '返回')
-            return self.round_wait('返回枯萎之都总览页', wait=1)
+            back_res = self.round_by_click_area('菜单', '返回')
+            if not back_res.is_success:
+                return self.round_retry(back_res.status or '点击返回枯萎之都总览页失败', wait=1)
+            return self.round_retry('返回枯萎之都总览页', wait=1)
 
         skipped = self._hosting_locked_missions | self._hosting_failed_missions
         scan = scan_entry_screen_progress(

@@ -218,29 +218,28 @@ def scan_entry_screen_progress(
     next_zone_name: str | None = None
     next_mission_name: str | None = None
     next_zone_rect: Rect | None = None
+    all_zones_valid: bool = True
 
     for zone_name, mission_names in zone_missions:
         label_rect = _find_zone_label_rect(ocr_map, zone_name)
         if label_rect is None:
+            all_zones_valid = False
             continue
 
         dot_states = detect_zone_clear_dots(screen_rgb, label_rect)
         uncleared: list[str] = []
-        if dot_states:
-            if len(dot_states) == len(mission_names):
-                uncleared = [
-                    mission_names[i]
-                    for i, cleared in enumerate(dot_states)
-                    if not cleared
-                ]
-            else:
-                log.warning(
-                    '托管扫描: 大区 [%s] 进度点数量(%d)与配置难度数(%d)不一致，按序号保守映射',
-                    zone_name, len(dot_states), len(mission_names),
-                )
-                for i, cleared in enumerate(dot_states):
-                    if not cleared and i < len(mission_names):
-                        uncleared.append(mission_names[i])
+        if len(dot_states) == len(mission_names):
+            uncleared = [
+                mission_names[i]
+                for i, cleared in enumerate(dot_states)
+                if not cleared
+            ]
+        else:
+            all_zones_valid = False
+            log.warning(
+                '托管扫描: 大区 [%s] 进度点数量(%d)与配置难度数(%d)不一致，标记为未知等待重试',
+                zone_name, len(dot_states), len(mission_names),
+            )
 
         zp = ZoneProgress(
             zone_name=zone_name,
@@ -259,9 +258,12 @@ def scan_entry_screen_progress(
                     next_zone_rect = label_rect
                     break
 
-    # 至少识别到 2 个已知大区（或全部配置大区）才认为入口主界面已完整加载
-    min_expected_zones = min(2, len(zone_missions))
-    screen_ready = len(zones) >= min_expected_zones and any(z.total_dots > 0 for z in zones)
+    # 必须完整识别所有配置大区且各区进度点数量精确匹配，才允许判定画面就绪（避免漏识别误判全部通关）
+    screen_ready = (
+        len(zones) == len(zone_missions)
+        and all_zones_valid
+        and all(z.total_dots == len(z.mission_names) for z in zones)
+    )
 
     return HostingScanResult(
         screen_ready=screen_ready,
