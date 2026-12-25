@@ -385,28 +385,6 @@ class AutoBattleAgentContext:
         else:
             return [(i.agent, i.matched_template_id) for i in self.team_info.agent_list if i.agent is not None]
 
-    def get_chain_possible_agent_list(self) -> list[tuple[Agent, str | None]]:
-        """
-        获取连携头像识别的候选角色列表。
-        队伍已收窄时直接返回队伍成员；还在全量扫描（刚开战/换队过渡）时，
-        把最近一次识别到的队伍成员连同其命中皮肤排在最前，命中即返回；都没命中再尝试其余角色，
-        保证能识别到的结果和全量扫描一致，但常见情况只需要个位数次模板匹配。
-        """
-        possible_agents = self.get_possible_agent_list() or []
-        with self.team_info.update_agent_lock:
-            known_agents = [
-                (i.agent, i.matched_template_id)
-                for i in self.team_info.agent_list
-                if i.agent is not None
-            ]
-        if not known_agents:
-            return possible_agents
-        known_ids = {agent.agent_id for agent, _ in known_agents}
-        if all(agent.agent_id in known_ids for agent, _ in possible_agents):
-            return possible_agents
-        rest_agents = [(agent, None) for agent, _ in possible_agents if agent.agent_id not in known_ids]
-        return known_agents + rest_agents
-
     def check_agent_related(self, screen: MatLike, screenshot_time: float) -> None:
         """
         判断角色相关内容 并发送事件

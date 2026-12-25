@@ -6,7 +6,6 @@ from typing import Any
 
 import onnxruntime
 
-from one_dragon.base.config.auto_battle_accel_config import is_auto_battle_accel_enabled
 from onnxocr.logger import get_logger
 
 log = get_logger("inference_engine")
@@ -18,10 +17,6 @@ Provider = str | tuple[str, dict[str, Any]]
 InferenceSession = onnxruntime.InferenceSession
 SessionOptions = onnxruntime.SessionOptions
 GraphOptimizationLevel = onnxruntime.GraphOptimizationLevel
-
-# 单个 ONNX Runtime 会话的算子内线程上限：ORT 默认按物理核数开满，会和战斗识别、截图抢 CPU。
-# OCR 推理用小线程数即可，留出核心给对时延更敏感的闪避/普攻检测。
-_ORT_INTRA_OP_NUM_THREADS: int = 2
 
 
 class EP(Enum):
@@ -147,8 +142,6 @@ def _default_session_options() -> SessionOptions:
     These settings provide 10-30% CPU inference speedup with no accuracy impact.
     """
     opts = SessionOptions()
-    if is_auto_battle_accel_enabled():
-        opts.intra_op_num_threads = _ORT_INTRA_OP_NUM_THREADS
     opts.graph_optimization_level = GraphOptimizationLevel.ORT_ENABLE_ALL
     opts.enable_mem_pattern = True
     # 关闭线程池自旋：ORT 默认线程空闲时忙等不睡，会持续占用 CPU 并拖慢推理
