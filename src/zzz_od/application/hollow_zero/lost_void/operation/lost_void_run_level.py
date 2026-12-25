@@ -898,7 +898,7 @@ class LostVoidRunLevel(ZOperation):
                 to_click_mr.center.y + area.left_top.y,
             )
 
-            self.ctx.controller.click(click_point)
+            self.ctx.controller.click(click_point, pc_alt=area.pc_alt)
             self.talk_opt_idx = (opt_idx + 1) % len(option_list)
             return self.round_wait(f'尝试交互选项 {to_click_ocr_result}', wait=0.5)
 
@@ -910,7 +910,7 @@ class LostVoidRunLevel(ZOperation):
             target_icon = icon_list[opt_idx]
             click_x = min(target_icon.center.x + icon_area.left_top.x + 60, icon_area.x2 - 10)
             click_y = target_icon.center.y + icon_area.left_top.y
-            self.ctx.controller.click(Point(click_x, click_y))
+            self.ctx.controller.click(Point(click_x, click_y), pc_alt=icon_area.pc_alt)
             self.talk_opt_idx = (opt_idx + 1) % len(icon_list)
             return self.round_wait(f'尝试交互选项图标 {opt_idx + 1}/{len(icon_list)}', wait=0.5)
 

@@ -678,7 +678,7 @@ class LostVoidApp(ZApplication):
             for d, mr in dropdown_items:
                 if d == target_diff:
                     self.ctx.controller.click(mr.center)
-                    return self.round_wait(f'选择{target_diff}', wait=1)
+                    return self.round_retry(f'选择{target_diff}', wait=1)
 
             # 目标难度不在当前可见下拉项中（例如难度一在上方），滚动列表查找
             visible_indices = [
@@ -825,6 +825,20 @@ class LostVoidApp(ZApplication):
         )
 
         if next_lvl is None:
+            missing_levels = [
+                lvl for lvl in range(1, PURGE_HOSTING_MAX_ETHER + 1)
+                if lvl not in self._purge_claimed_map
+            ]
+            if missing_levels:
+                log.warning(
+                    '以太活性托管 [%s]: 仍有档位未观测 (%s)，重新扫描确认',
+                    self._get_hosting_label(),
+                    missing_levels,
+                )
+                self._purge_scan_phase = 'open'
+                self._purge_scan_scrolls = 0
+                self._purge_scan_no_change = 0
+                return self.round_retry('挑战奖励扫描不完整，重新扫描', wait=0.8)
             if self._purge_skipped_levels:
                 log.warning(
                     '以太活性托管结束：[%s] 剩余未通活性均已跳过或不可达 (%s)',
@@ -849,7 +863,7 @@ class LostVoidApp(ZApplication):
         return self.round_success(f'目标以太浓度-{next_lvl}')
 
     @node_from(from_name='战线肃清-检查以太浓度进度')
-    @operation_node(name='战线肃清-调整以太浓度', node_max_retry_times=30)
+    @operation_node(name='战线肃清-调整以太浓度', node_max_retry_times=30, timeout_seconds=90)
     def purge_set_ether_activity(self) -> OperationRoundResult:
         target = self._purge_target_ether if self._purge_target_ether is not None else 0
         ether_info = parse_ether_activity_bar(self.ctx, self.last_screenshot)
@@ -875,18 +889,25 @@ class LostVoidApp(ZApplication):
             return self.round_wait('展开以太活性词条面板', wait=0.8)
 
         toggles = detect_ether_modifier_toggles(self.last_screenshot)
+        prev_ether = getattr(self, '_purge_last_observed_ether', None)
+        self._purge_last_observed_ether = cur_ether
+        made_progress = prev_ether is None or prev_ether != cur_ether
         if cur_ether < effective_target:
             for t in toggles:
                 if not t.enabled:
                     self.ctx.controller.click(t.center)
                     self._purge_adjust_scrolls = 0
-                    return self.round_wait(f'勾选以太词条 ({cur_ether}->{effective_target})', wait=0.6)
+                    if made_progress:
+                        return self.round_wait(f'勾选以太词条 ({cur_ether}->{effective_target})', wait=0.6)
+                    return self.round_retry(f'勾选以太词条无变化重试 ({cur_ether}->{effective_target})', wait=0.6)
         else:
             for t in reversed(toggles):
                 if t.enabled:
                     self.ctx.controller.click(t.center)
                     self._purge_adjust_scrolls = 0
-                    return self.round_wait(f'取消以太词条 ({cur_ether}->{effective_target})', wait=0.6)
+                    if made_progress:
+                        return self.round_wait(f'取消以太词条 ({cur_ether}->{effective_target})', wait=0.6)
+                    return self.round_retry(f'取消以太词条无变化重试 ({cur_ether}->{effective_target})', wait=0.6)
 
         # 当前可见区域没有可操作的目标词条，滚动列表继续查找
         if self._purge_adjust_scrolls >= 8:
