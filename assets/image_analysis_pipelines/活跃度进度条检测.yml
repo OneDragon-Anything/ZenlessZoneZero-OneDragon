@@ -1,0 +1,23 @@
+- step: 按区域裁剪
+  params:
+    screen_name: 快捷手册
+    area_name: 活跃度进度条
+- step: HSV 范围过滤
+  params:
+    hsv_color:
+    - 48
+    - 178
+    - 178
+    hsv_diff:
+    - 28
+    - 78
+    - 78
+- step: 形态学
+  params:
+    op: 闭运算
+    kernel_size: 21
+- step: 查找轮廓
+  params:
+    mode: EXTERNAL
+    method: SIMPLE
+    draw_contours: true
