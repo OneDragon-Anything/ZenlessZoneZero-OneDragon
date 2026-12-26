@@ -405,7 +405,14 @@ class ApplicationRunContext:
             log.error("未初始化控制器")
             return False
 
-        if self.ctx.controller.init_before_context_run():
+        try:
+            init_success = self.ctx.controller.init_before_context_run()
+        except Exception:
+            # 控制器初始化（如创建虚拟手柄）抛异常时在此收口并记录堆栈，避免异常直接冲出运行线程
+            log.error("运行前初始化失败", exc_info=True)
+            return False
+
+        if init_success:
             self.last_run_result = None
             self._run_state = ApplicationRunContextStateEnum.RUNNING
             self.event_bus.dispatch_event(

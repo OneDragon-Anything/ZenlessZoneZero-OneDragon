@@ -58,6 +58,7 @@ config/
 - 应用注册 - 所有需要运行的应用都将 `ApplicationFactory` 注册进来，后续用于获取应用相关内容。
 - 提供应用运行记录的统一刷新接口。
 - 返回 `ApplicationRunResult` 作为统一结束语义，`STOP` 只表示状态停止，具体结果通过 `RunFinishReason` 区分为正常完成、停止、失败和未启动。
+- `start_running()` 在控制器运行前初始化返回 `False` 或抛出异常时记录错误堆栈并返回 `False`，运行状态保持停止且不派发 `START` 事件。
 - 通过 `last_run_result` 固化最近一次已经确定的运行终态，保证重复停止和并发收口复用首次结果，不重复派发 STOP 事件或覆盖结束原因。
 - `last_application_result` 保存应用 `execute()` 返回的 `OperationResult`，用于读取应用自身的成功状态和状态文本；它与 `ApplicationRunResult` 分别表示应用执行结果和运行生命周期结果。
 - GUI 的 `after_done` 配置和 CLI 的收尾参数只在一条龙入口使用：CLI 在 `run_application()` 返回后执行 finalizer；GUI 在 `AppRunner.finished` 回调中读取当时的 `after_done` 并执行 finalizer。
