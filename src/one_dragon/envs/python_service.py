@@ -163,10 +163,15 @@ class PythonService:
             ],
             quiet=True,
             mute=True,
+            hide_window=True,
         )
         return return_code == 0
 
-    def uv_sync_runtime_dependencies(self) -> tuple[bool, str]:
+    def uv_sync_runtime_dependencies(
+        self,
+        line_callback: Callable[[str], None] | None = None,
+        hide_window: bool = False,
+    ) -> tuple[bool, str]:
         """按需同步运行依赖，并恢复同步前的仓库锁文件。"""
         self._configure_uv_environment()
         if self._uv_runtime_environment_synced():
@@ -191,6 +196,8 @@ class PythonService:
                     self.env_config.pip_source,
                 ],
                 mute=True,
+                line_callback=line_callback,
+                hide_window=hide_window,
             )
         finally:
             try:

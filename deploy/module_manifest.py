@@ -39,7 +39,6 @@ if not getattr(sys, 'frozen', False):
     import pyautogui
     import pyclipper
     import pygit2
-    import pyuac
     import pywintypes
     import queue
     import random
