@@ -633,4 +633,10 @@ class AgentEnum(Enum):
                                     max_length=160)
                   ])
 
-    KAFKA = Agent('kafka', '卡芙卡', RareTypeEnum.S, AgentTypeEnum.ANOMALY, DmgTypeEnum.ELECTRIC, ['kafka'])
+    KAFKA = Agent('kafka', '卡芙卡', RareTypeEnum.S, AgentTypeEnum.ANOMALY, DmgTypeEnum.ELECTRIC, ['kafka'],
+                  state_list=[AgentStateDef('卡芙卡-即兴宣奏', AgentStateCheckWay.FOREGROUND_COLOR_RANGE_LENGTH,
+                                            template_id='kafka',
+                                            # 条内紫色渐变 H 134~143 / S 107~161 / V 213~243，满条转粉 H 162~164 / S 61~156 / V 250~255；
+                                            # 90 点探针 H 161~164 / S 92~99 / V 119~184、空槽 V=27，V 下限 220 都排掉
+                                            hsv_color=(149, 105, 255), hsv_color_diff=(15, 60, 35),
+                                            max_length=120)])

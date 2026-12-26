@@ -1,0 +1,8 @@
+sub_dir: agent_state
+template_id: kafka_3_3
+template_name: 角色状态-卡芙卡-即兴宣奏-33
+template_shape: rectangle
+auto_mask: true
+point_list:
+- 763, 100
+- 810, 101
