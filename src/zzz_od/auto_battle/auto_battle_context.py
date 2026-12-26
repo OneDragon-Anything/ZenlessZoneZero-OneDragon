@@ -15,7 +15,14 @@ from one_dragon.base.matcher.match_result import MatchResult
 from one_dragon.base.screen import screen_utils
 from one_dragon.base.screen.screen_area import ScreenArea
 from one_dragon.base.screen.screen_utils import FindAreaResultEnum
-from one_dragon.utils import cal_utils, cv2_utils, gpu_executor, str_utils, thread_utils
+from one_dragon.utils import (
+    cal_utils,
+    cv2_utils,
+    debug_utils,
+    gpu_executor,
+    str_utils,
+    thread_utils,
+)
 from one_dragon.utils.log_utils import log
 from zzz_od.auto_battle.atomic_op.atomic_op_factory import AtomicOpFactory
 from zzz_od.auto_battle.auto_battle_agent_context import AutoBattleAgentContext
@@ -106,6 +113,7 @@ class AutoBattleContext:
         self._btn_ban_first_time: dict[str, float] = {}
         self._last_btn_ban_time: float = 0
         self._last_btn_ban_result: dict[str, bool] = {}
+        self._in_switch_cooldown: bool = False  # 当前是否已处于 角色切换-冷却中（用于进入冷却时截一张图）
 
     def init_auto_op(
         self,
@@ -603,6 +611,9 @@ class AutoBattleContext:
         ban_state_records = self._update_btn_ban_states(ban_result, screenshot_time)
         if len(ban_state_records) > 0:
             self.state_record_service.batch_update_states(ban_state_records)
+
+        if in_battle:
+            self._check_switch_cooldown(screen, screenshot_time)
 
         # 红条比连携头像早出现，必须每帧同步检测，不能排在头像识别后面
         bar_length = self._check_chain_bar(screen)
@@ -1202,6 +1213,30 @@ class AutoBattleContext:
                 state_records.append(StateRecord(state_name, is_clear=True))
 
         return state_records
+
+    def _check_switch_cooldown(self, screen: MatLike, screenshot_time: float) -> None:
+        """
+        检测切人按钮是否处于冷却（禁用）状态 写入或清除 角色切换-冷却中
+
+        禁用时按钮图标灰暗（明度最高约 64），可用时图标为灰白或支援黄（明度约 150 以上）。
+        取按钮中心图标区（按键-切换角色裁剪块中心 44×44）明度 >= 100 的像素占比 低于 0.3 判定为冷却。
+        随按键禁用检测同步执行在识别主流程里 不另起线程；每次进入冷却时保存一张整屏截图 供核对是否误判。
+        """
+        part = cv2_utils.crop_image_only(screen, self.area_btn_switch.rect)
+        icon_v = cv2.cvtColor(part[26:70, 26:70], cv2.COLOR_RGB2HSV)[:, :, 2]
+        bright_ratio = float(np.mean(icon_v >= 100))
+
+        if bright_ratio >= 0.3:
+            self._in_switch_cooldown = False
+            self.state_record_service.update_state(
+                StateRecord(BattleStateEnum.STATUS_SWITCH_COOLDOWN.value, is_clear=True))
+            return
+
+        if not self._in_switch_cooldown:
+            debug_utils.save_debug_image(screen, prefix='switch_cooldown')
+        self._in_switch_cooldown = True
+        self.state_record_service.update_state(
+            StateRecord(BattleStateEnum.STATUS_SWITCH_COOLDOWN.value, screenshot_time))
 
     def start_context_async(self) -> None:
         """
