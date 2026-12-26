@@ -16,6 +16,7 @@ from one_dragon.utils import cal_utils, cv2_utils
 from one_dragon.utils.log_utils import log
 from zzz_od.auto_battle.agent_state import agent_state_checker
 from zzz_od.auto_battle.auto_battle_state import BattleStateEnum
+from zzz_od.auto_battle.battle_frame import agent_state_view, battle_view, is_wide_frame
 from zzz_od.game_data.agent import (
     Agent,
     AgentEnum,
@@ -399,7 +400,7 @@ class AutoBattleAgentContext:
                 return
             self._last_check_agent_time = screenshot_time
 
-            screen_agent_list = self._check_agent_in_parallel(screen)
+            screen_agent_list = self._check_agent_in_parallel(battle_view(screen, 'left'))
             if self._should_force_check_all_agents(screen_agent_list):
                 self.team_info.request_check_all_agents()
                 self._last_check_agent_time = 0
@@ -626,6 +627,10 @@ class AutoBattleAgentContext:
         value: int = -1
         state = to_check.state
         check_method = _agent_state_check_method[state.check_way]
+        if is_wide_frame(screen):
+            # 同一角色的能量条和技能键可能位于两侧。按已缓存的模板位置选景，识别器仍用原坐标。
+            template = agent_state_checker.get_template(self.ctx, state, to_check.total, to_check.pos)
+            screen = agent_state_view(screen, template.get_template_rect_by_point() if template else None)
         value = check_method(ctx=self.ctx, screen=screen, state_def=state, total=to_check.total, pos=to_check.pos)
 
         if value > -1 and value >= state.min_value_trigger_state:
