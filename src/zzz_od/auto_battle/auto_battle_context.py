@@ -620,38 +620,49 @@ class AutoBattleContext:
             return in_battle
 
         # 统一提交检测任务
+        # 提交前只按“最小间隔”判断该检查是否可能已到期，跳过必然在入口直接返回的空任务。
+        # 顺序保持原样：关键的音频→闪光仍最优先；随机间隔仍由各检查在工作线程内抽取，
+        # 预判不取锁、不消耗随机数、不修改任何状态，因此不会改变结果优先级或写回时间戳。
         if in_battle:
             # 闪避相关
-            audio_future = _battle_state_check_executor.submit(self.dodge_context.check_dodge_audio, screenshot_time)
-            future_list.append(audio_future)
-            if self.ctx.model_config.flash_classifier_gpu:
-                future_list.append(gpu_executor.submit(self.dodge_context.check_dodge_flash, screen, screenshot_time, audio_future))
-            else:
-                future_list.append(_battle_state_check_executor.submit(self.dodge_context.check_dodge_flash, screen, screenshot_time, audio_future))
+            audio_future: Future | None = None
+            if self.dodge_context.has_due_dodge_audio(screenshot_time):
+                audio_future = _battle_state_check_executor.submit(self.dodge_context.check_dodge_audio, screenshot_time)
+                future_list.append(audio_future)
+            if self.dodge_context.has_due_dodge_flash(screenshot_time):
+                if self.ctx.model_config.flash_classifier_gpu:
+                    future_list.append(gpu_executor.submit(self.dodge_context.check_dodge_flash, screen, screenshot_time, audio_future))
+                else:
+                    future_list.append(_battle_state_check_executor.submit(self.dodge_context.check_dodge_flash, screen, screenshot_time, audio_future))
 
             # 角色状态
-            future_list.append(_battle_state_check_executor.submit(self.agent_context.check_agent_related, screen, screenshot_time))
+            if self.agent_context.has_due_agent_check(screenshot_time):
+                future_list.append(_battle_state_check_executor.submit(self.agent_context.check_agent_related, screen, screenshot_time))
 
             # 目标状态
-            future_list.append(_battle_state_check_executor.submit(self.target_context.run_all_checks, screen, screenshot_time))
+            if self.target_context.has_due_checks(screenshot_time):
+                future_list.append(_battle_state_check_executor.submit(self.target_context.run_all_checks, screen, screenshot_time))
 
             # 快速支援
-            future_list.append(_battle_state_check_executor.submit(self.check_quick_assist, screen, screenshot_time))
-            future_list.append(_battle_state_check_executor.submit(self.check_switch_backup, screen, screenshot_time))
+            if self.has_due_quick_assist(screenshot_time):
+                future_list.append(_battle_state_check_executor.submit(self.check_quick_assist, screen, screenshot_time))
+            if self.has_due_switch_backup(screenshot_time):
+                future_list.append(_battle_state_check_executor.submit(self.check_switch_backup, screen, screenshot_time))
 
             # 距离
-            if check_distance:
+            if check_distance and self.has_due_battle_distance(screenshot_time):
                 if self.ctx.model_config.ocr_use_gpu:
                     future_list.append(gpu_executor.submit(self._check_distance_with_lock, screen, screenshot_time))
                 else:
                     future_list.append(_battle_state_check_executor.submit(self._check_distance_with_lock, screen, screenshot_time))
         else:
             # 连携
-            future_list.append(_battle_state_check_executor.submit(self.check_chain_attack, screen, screenshot_time))
+            if self.has_due_chain_attack(screenshot_time):
+                future_list.append(_battle_state_check_executor.submit(self.check_chain_attack, screen, screenshot_time))
 
             # 战斗结束
             check_battle_end = check_battle_end_normal_result or check_battle_end_hollow_result or check_battle_end_defense_result
-            if check_battle_end:
+            if check_battle_end and self.has_due_battle_end(screenshot_time):
                 if self.ctx.model_config.ocr_use_gpu:
                     executor = gpu_executor
                 else:
@@ -671,6 +682,12 @@ class AutoBattleContext:
                 future.result()
 
         return in_battle
+
+    def has_due_chain_attack(self, screenshot_time: float) -> bool:
+        """
+        连携检查是否可能已到期（按随机间隔下界预判，不取锁、不消耗随机数）。
+        """
+        return screenshot_time - self._last_check_chain_time >= cal_utils.min_in_range(self._check_chain_interval)
 
     def check_chain_attack(self, screen: MatLike, screenshot_time: float) -> None:
         """
@@ -837,6 +854,18 @@ class AutoBattleContext:
             log.error('检测连携条失败', exc_info=True)
             return 0
 
+    def has_due_quick_assist(self, screenshot_time: float) -> bool:
+        """
+        快速支援检查是否可能已到期（按随机间隔下界预判，不取锁、不消耗随机数）。
+        """
+        return screenshot_time - self._last_check_quick_time >= cal_utils.min_in_range(self._check_quick_interval)
+
+    def has_due_switch_backup(self, screenshot_time: float) -> bool:
+        """
+        切换后援检查是否可能已到期（按随机间隔下界预判，不取锁、不消耗随机数）。
+        """
+        return screenshot_time - self._last_check_switch_backup_time >= cal_utils.min_in_range(self._check_switch_backup_interval)
+
     def check_quick_assist(self, screen: MatLike, screenshot_time: float) -> None:
         """
         识别快速支援
@@ -966,6 +995,18 @@ class AutoBattleContext:
                 bus.reset_crop_offset()
 
         return None
+
+    def has_due_battle_end(self, screenshot_time: float) -> bool:
+        """
+        战斗结束检查是否可能已到期（按随机间隔下界预判，不取锁、不消耗随机数）。
+        """
+        return screenshot_time - self._last_check_end_time >= cal_utils.min_in_range(self._check_end_interval)
+
+    def has_due_battle_distance(self, screenshot_time: float) -> bool:
+        """
+        距离检查是否可能已到期（按随机间隔下界预判，不取锁、不消耗随机数）。
+        """
+        return screenshot_time - self._last_check_distance_time >= cal_utils.min_in_range(self._check_distance_interval)
 
     def _check_battle_end(self, screen: MatLike, screenshot_time: float,
                           check_battle_end_normal_result: bool,
