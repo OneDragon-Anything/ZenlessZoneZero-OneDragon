@@ -43,22 +43,27 @@ class MoveTargetWrapper:
         self.entire_rect: Rect = self.target_rect_list[0]
         self.merge_parent = None  # 合并后的父节点
 
-    def merge_another_target(self, other) -> bool:
+    def _get_root(self) -> 'MoveTargetWrapper':
+        """沿合并父链查找根节点（并查集 find），防止多层合并与自环。"""
+        cur = self
+        while cur.merge_parent is not None and cur.merge_parent is not cur:
+            cur = cur.merge_parent
+        return cur
+
+    def merge_another_target(self, other: 'MoveTargetWrapper') -> bool:
         """
         尝试合并一个入口
         @return: 是否合并成功
         """
-        if other.is_mixed and other.merge_parent is not None:
-            other: MoveTargetWrapper = other.merge_parent
-
-        this = self
-        if this.is_mixed and this.merge_parent is not None:
-            this: MoveTargetWrapper = this.merge_parent
+        this = self._get_root()
+        other = other._get_root()
+        if this is other:
+            return False
 
         is_merge = False
         for x in this.target_rect_list:
             for y in other.target_rect_list:
-                if cal_utils.distance_between(x.center, y.center) < x.width * 2:
+                if cal_utils.distance_between(x.center, y.center) < max(x.width, y.width) * 2:
                     is_merge = True
                     break
 
@@ -91,8 +96,8 @@ class MoveTargetWrapper:
                 if rect.y2 > y2:
                     y2 = rect.y2
 
-            self.leftest_target_name = this.target_name_list[leftest_entry_idx]
-            self.entire_rect = Rect(x1, y1, x2, y2)
+            this.leftest_target_name = this.target_name_list[leftest_entry_idx]
+            this.entire_rect = Rect(x1, y1, x2, y2)
 
         return is_merge
 
@@ -474,12 +479,10 @@ class LostVoidMoveByDet(ZOperation):
             new_item = MoveTargetWrapper(result)
             entry_list.append(new_item)
 
-        # 合并结果
-        for x in entry_list:
-            for y in entry_list:
-                if x == y:
-                    continue
-                x.merge_another_target(y)
+        # 合并同一传送门上的多个图标（双图标混合楼层/双战斗入口）
+        for i in range(len(entry_list)):
+            for j in range(i + 1, len(entry_list)):
+                entry_list[i].merge_another_target(entry_list[j])
 
         # 筛选合并后的结果
         entry_list = [
