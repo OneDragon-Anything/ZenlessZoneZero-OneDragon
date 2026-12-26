@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+from functools import partial
+
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QWidget
 from qfluentwidgets import (
     BodyLabel,
     CaptionLabel,
     CheckBox,
+    HyperlinkButton,
     MessageBoxBase,
     SubtitleLabel,
 )
@@ -20,6 +23,7 @@ from one_dragon_qt.services.download_queue_service import (
     ResourceDownloadTaskState,
 )
 from one_dragon_qt.widgets.combo_box import ComboBox
+from one_dragon_qt.widgets.resource_changelog_dialog import ResourceChangelogDialog
 
 
 def build_resource_source_options(env_config: EnvConfig) -> list[ConfigItem]:
@@ -89,6 +93,10 @@ class ResourceUpdateDialog(MessageBoxBase):
             detail_layout.addWidget(BodyLabel(version))
             detail_layout.addStretch(1)
             detail_layout.addWidget(CaptionLabel(reason))
+            if spec.changelog:
+                changelog_btn = HyperlinkButton('', gt('更新日志'), detail)
+                changelog_btn.clicked.connect(partial(self._show_changelog, spec))
+                detail_layout.addWidget(changelog_btn)
             grid.addWidget(detail, row, 1)
             self._checks[spec.task_key] = check
         self.viewLayout.addLayout(grid)
@@ -118,7 +126,9 @@ class ResourceUpdateDialog(MessageBoxBase):
             self.remember_check.setChecked(False)
             self.viewLayout.addWidget(self.remember_check)
 
-        self.widget.setMinimumWidth(560)
+        # 带日志入口的行比普通行多一个链接，加宽才放得下说明文字
+        has_changelog = any(spec.changelog for spec in specs)
+        self.widget.setMinimumWidth(640 if has_changelog else 560)
         self._update_confirm_enabled()
 
     @property
@@ -141,6 +151,11 @@ class ResourceUpdateDialog(MessageBoxBase):
             return False
         self.ctx.env_config.resource_source = self.selected_source()
         return True
+
+    def _show_changelog(self, spec: ResourceDownloadSpec) -> None:
+        """在当前弹窗之上展示该资源本次更新跨过的各版本日志。"""
+        dialog = ResourceChangelogDialog(spec, self.parentWidget() or self)
+        dialog.exec()
 
     def _update_confirm_enabled(self) -> None:
         """没有可选项时禁用确认按钮。"""

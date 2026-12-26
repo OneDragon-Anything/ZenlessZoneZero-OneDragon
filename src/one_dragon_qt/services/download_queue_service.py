@@ -31,6 +31,17 @@ class ResourceDownloadTaskState(StrEnum):
     FAILED = 'failed'
 
 
+@dataclass(frozen=True, slots=True)
+class ResourceChangelogEntry:
+    """资源某个版本的更新日志。"""
+
+    version: str
+    published_at: str
+    """发布时间，ISO 8601 字符串；未知时为空字符串。"""
+    html: str
+    """日志正文 HTML，来自第三方时按不可信内容展示；没有说明时为空字符串。"""
+
+
 @dataclass(slots=True)
 class ResourceDownloadSpec:
     """可加入下载队列的一项资源。"""
@@ -45,6 +56,8 @@ class ResourceDownloadSpec:
     source_order: list[str] | None = None
     before_download: Callable[[], None] | None = None
     after_download: Callable[[bool], None] | None = None
+    changelog: list[ResourceChangelogEntry] = field(default_factory=list)
+    """本次更新跨过的各版本日志，新版本在前；为空时更新弹窗不显示日志入口。"""
 
     @property
     def task_key(self) -> str:
