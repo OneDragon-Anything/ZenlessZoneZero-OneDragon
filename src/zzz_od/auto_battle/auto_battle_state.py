@@ -32,3 +32,6 @@ class BattleStateEnum(Enum):
     STATUS_NORMAL_ATTACK_BAN = '按键禁用-普通攻击'
     STATUS_SPECIAL_BAN = '按键禁用-特殊攻击'
     STATUS_ULTIMATE_BAN = '按键禁用-终结技'
+
+    # 切人按钮图标灰暗 切人按键被禁用时的状态 不代表支援点耗尽（灰白图标仍可切人）
+    STATUS_SWITCH_COOLDOWN = '角色切换-冷却中'

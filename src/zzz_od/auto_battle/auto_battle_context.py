@@ -604,6 +604,9 @@ class AutoBattleContext:
         if len(ban_state_records) > 0:
             self.state_record_service.batch_update_states(ban_state_records)
 
+        if in_battle:
+            self._check_switch_cooldown(screen, screenshot_time)
+
         # 红条比连携头像早出现，必须每帧同步检测，不能排在头像识别后面
         bar_length = self._check_chain_bar(screen)
         if bar_length >= CHAIN_BAR_MIN_LENGTH:
@@ -1202,6 +1205,26 @@ class AutoBattleContext:
                 state_records.append(StateRecord(state_name, is_clear=True))
 
         return state_records
+
+    def _check_switch_cooldown(self, screen: MatLike, screenshot_time: float) -> None:
+        """
+        检测切人按钮是否处于冷却（禁用）状态 写入或清除 角色切换-冷却中
+
+        禁用时按钮图标灰暗（明度最高约 64），可用时图标为灰白或支援黄（明度约 150 以上）。
+        取按钮中心图标区（按键-切换角色裁剪块中心 44×44）明度 >= 100 的像素占比 低于 0.3 判定为冷却。
+        随按键禁用检测同步执行在识别主流程里 不另起线程。
+        """
+        part = cv2_utils.crop_image_only(screen, self.area_btn_switch.rect)
+        icon_v = cv2.cvtColor(part[26:70, 26:70], cv2.COLOR_RGB2HSV)[:, :, 2]
+        bright_ratio = float(np.mean(icon_v >= 100))
+
+        if bright_ratio >= 0.3:
+            self.state_record_service.update_state(
+                StateRecord(BattleStateEnum.STATUS_SWITCH_COOLDOWN.value, is_clear=True))
+            return
+
+        self.state_record_service.update_state(
+            StateRecord(BattleStateEnum.STATUS_SWITCH_COOLDOWN.value, screenshot_time))
 
     def start_context_async(self) -> None:
         """
