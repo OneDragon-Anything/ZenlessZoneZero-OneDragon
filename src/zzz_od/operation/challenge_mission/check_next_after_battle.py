@@ -16,16 +16,21 @@ class ChooseNextOrFinishAfterBattle(ZOperation):
 
     STATUS_AGENT_PLAN_FINISHED: ClassVar[str] = '特训目标已达成'
 
-    def __init__(self, ctx: ZContext, try_next: bool, is_agent_plan: bool = False) -> None:
+    def __init__(
+        self, ctx: ZContext, try_next: bool, is_agent_plan: bool = False,
+        *, allow_restore_charge: bool = True,
+    ) -> None:
         """
         在战斗结束画面 尝试点击 【再来一次】 或者 【完成】
         :param ctx: 上下文
         :param try_next: 是否尝试点击下一次
         :param is_agent_plan: 当前是否特训目标(代理人方案培养) 用于判断是否已达成
+        :param allow_restore_charge: 当前挑战是否消耗电量，周期挑战关闭补电
         """
         ZOperation.__init__(self, ctx, op_name=gt('战斗后选择'))
         self.try_next: bool = try_next
         self.is_agent_plan: bool = is_agent_plan
+        self.allow_restore_charge: bool = allow_restore_charge
 
     @node_from(from_name='恢复电量', status='战斗结果-完成')
     @operation_node(name='判断再来一次', is_start_node=True)
@@ -64,7 +69,7 @@ class ChooseNextOrFinishAfterBattle(ZOperation):
             group_id=application_const.DEFAULT_GROUP_ID,
         )
 
-        if config.is_restore_charge_enabled:
+        if self.allow_restore_charge and config.is_restore_charge_enabled:
             op = RestoreCharge(self.ctx)
             op.is_after_battle_retry = True
             op_result = op.execute()

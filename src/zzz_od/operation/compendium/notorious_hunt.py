@@ -198,7 +198,7 @@ class NotoriousHunt(ZOperation):
 
             ocr_result = self.ctx.ocr.run_ocr_single_line(part)
             left_times = str_utils.get_positive_digits(ocr_result, None)
-            if left_times is None:  # 识别不到时 使用记录中的数量
+            if left_times is None or left_times > notorious_hunt_const.WEEKLY_REWARD_TIMES:
                 if self.node_retry_times < self.node_max_retry_times:
                     return self.round_retry('未识别到剩余次数', wait=0.5)
                 self.can_run_times = self.run_record.left_times
@@ -274,6 +274,10 @@ class NotoriousHunt(ZOperation):
         # 防止前面电量识别错误
         result = self.round_by_find_area(self.last_screenshot, '恢复电量', '标题-恢复电量')
         if result.is_success:
+            if not self.use_charge_power:
+                # 周期挑战不耗电量，弹窗表示免费次数已用完。
+                self.run_record.left_times = 0
+                return self.round_success(NotoriousHunt.STATUS_NO_LEFT_TIMES, wait=0)
             return self.round_success(status=NotoriousHunt.STATUS_CHARGE_NOT_ENOUGH)
 
         # 点击直到出战按钮出现
@@ -433,7 +437,10 @@ class NotoriousHunt(ZOperation):
             try_next = self.plan.plan_times > self.plan.run_times
         else:
             try_next = self.can_run_times > 0
-        op = ChooseNextOrFinishAfterBattle(self.ctx, try_next, is_agent_plan=self.plan.is_agent_plan)
+        op = ChooseNextOrFinishAfterBattle(
+            self.ctx, try_next, is_agent_plan=self.plan.is_agent_plan,
+            allow_restore_charge=self.use_charge_power,
+        )
         result = op.execute()
         if result.status == '战斗结果-完成' and self.can_run_times > 0:
             # 可能是其他设备挑战了 没有剩余次数了

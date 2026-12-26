@@ -200,12 +200,14 @@ class NotoriousHuntCard(DraggableListItem):
         self._emit_value()
 
     def _on_run_times_changed(self) -> None:
-        self.plan.run_times = int(self.run_times_input.text())
-        self._emit_value()
+        if (text := self.run_times_input.text()).isdecimal():
+            self.plan.run_times = int(text)
+            self._emit_value()
 
     def _on_plan_times_changed(self) -> None:
-        self.plan.plan_times = int(self.plan_times_input.text())
-        self._emit_value()
+        if (text := self.plan_times_input.text()).isdecimal():
+            self.plan.plan_times = int(text)
+            self._emit_value()
 
     def _emit_value(self) -> None:
         self.changed.emit(self.idx, self.plan)
