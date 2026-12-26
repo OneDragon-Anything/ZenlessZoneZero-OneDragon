@@ -10,6 +10,7 @@ import numpy as np
 from cv2.typing import MatLike
 
 from one_dragon.base.conditional_operation.state_recorder import StateRecord
+from one_dragon.base.config.auto_battle_accel_config import is_auto_battle_accel_enabled
 from one_dragon.base.debug.debug_trace_bus import TimelineTraceItem
 from one_dragon.base.matcher.match_result import MatchResult
 from one_dragon.base.screen import screen_utils
@@ -51,6 +52,9 @@ CHAIN_BAR_BLACK_OFFSET: int = 4
 # 黑条判定：下方 4~6px 三行取最亮通道 V 的最大值，黑条极限 150（必杀技同位置 V >= 236）
 CHAIN_BAR_BLACK_V_MAX: int = 150
 
+# 连携头像优先缓存最多保留的最近命中模板数（按角色 + 具体皮肤模板去重）
+_CHAIN_AVATAR_CACHE_SIZE: int = 6
+
 
 class AutoBattleContext:
 
@@ -91,6 +95,7 @@ class AutoBattleContext:
         self._last_check_distance_time: float = 0
         self._last_chain_front_correction_time: float = 0  # 上一次连携前台角色修正的时间
         self._last_chain_agent_desc: str = ''  # 上一次打印的连携角色信息
+        self._recent_chain_avatars: list[tuple[Agent, str]] = []  # 本场连携识别命中过的头像模板，最近的在前
 
         # 识别结果
         self.last_check_in_battle: bool = False  # 是否在战斗画面
@@ -224,6 +229,7 @@ class AutoBattleContext:
         self._last_check_distance_time: float = 0
         self._last_chain_front_correction_time: float = 0  # 上一次连携前台角色修正的时间
         self._last_chain_agent_desc = ''
+        self._recent_chain_avatars = []
 
         # 识别结果
         self.last_check_end_result: str | None = None  # 识别战斗结束的结果
@@ -699,21 +705,32 @@ class AutoBattleContext:
         c2 = cv2_utils.crop_image_only(screen, self.area_chain_2.rect)
 
         possible_agents = self.agent_context.get_possible_agent_list()
+        # 开加速时先尝试本场连携里已经识别出来的头像模板；都不达标再回退原版全量候选
+        accel_enabled = is_auto_battle_accel_enabled()
+        recent_avatars = tuple(self._recent_chain_avatars) if accel_enabled else ()
 
         # 连携技角色识别
         result_agent_list: list[Agent | None] = []
+        matched_avatar_list: list[tuple[Agent, str] | None] = []
         future_list: list[Future] = []
-        future_list.append(_battle_state_check_executor.submit(self._match_chain_agent_in, c1, possible_agents, self.area_chain_1.rect))
-        future_list.append(_battle_state_check_executor.submit(self._match_chain_agent_in, c2, possible_agents, self.area_chain_2.rect))
+        future_list.append(_battle_state_check_executor.submit(
+            self._match_chain_avatar_in, c1, possible_agents, self.area_chain_1.rect, recent_avatars))
+        future_list.append(_battle_state_check_executor.submit(
+            self._match_chain_avatar_in, c2, possible_agents, self.area_chain_2.rect, recent_avatars))
 
         for future in future_list:
             try:
                 future.add_done_callback(thread_utils.handle_future_result)
                 result = future.result()
-                result_agent_list.append(result)
+                matched_avatar_list.append(result)
+                result_agent_list.append(None if result is None else result[0])
             except Exception:
                 log.error('识别连携技角色头像失败', exc_info=True)
+                matched_avatar_list.append(None)
                 result_agent_list.append(None)
+
+        if accel_enabled:
+            self._remember_chain_avatars([m for m in matched_avatar_list if m is not None])
 
         state_records: list[StateRecord] = []
         chain_agent_names: set[str] = set()  # 连携技上的角色名称列表
@@ -773,6 +790,19 @@ class AutoBattleContext:
                             self.switch_by_name(back_agent.agent_name)
                             break
 
+    def _remember_chain_avatars(self, matched_avatars: list[tuple[Agent, str]]) -> None:
+        """
+        把本帧命中的连携头像模板移到最近使用列表最前，同一模板只保留一项。
+        """
+        recent = list(self._recent_chain_avatars)
+        for agent, template_id in reversed(matched_avatars):
+            recent = [
+                (a, t) for a, t in recent
+                if not (a.agent_id == agent.agent_id and t == template_id)
+            ]
+            recent.insert(0, (agent, template_id))
+        self._recent_chain_avatars = recent[:_CHAIN_AVATAR_CACHE_SIZE]
+
     def _match_chain_agent_in(self, img: MatLike, possible_agents: list[tuple[Agent, str | None]] | None, area_rect: Rect) -> Agent | None:
         """
         在候选列表重匹配角色
@@ -781,19 +811,61 @@ class AutoBattleContext:
         :param area_rect: 裁剪区域，用于 overlay 识别框坐标偏移
         :return:
         """
+        matched = self._match_chain_avatar_in(img, possible_agents, area_rect)
+        return None if matched is None else matched[0]
+
+    def _match_chain_avatar_in(
+        self,
+        img: MatLike,
+        possible_agents: list[tuple[Agent, str | None]] | None,
+        area_rect: Rect,
+        recent_avatars: tuple[tuple[Agent, str], ...] = (),
+    ) -> tuple[Agent, str] | None:
+        """
+        识别连携头像，同时返回命中的具体模板。
+        加速开启且本场有已识别头像时，先把这些模板放在最前面并取其中最高分；
+        最近命中的模板都达不到 0.8 时，按原版候选顺序全量扫描（已试过的模板不重复匹配）。
+        加速关闭时不使用缓存，匹配顺序和返回值与上游原版一致。
+        """
         prefix = 'avatar_chain_'
+        accel_enabled = is_auto_battle_accel_enabled()
+        checked_templates: set[tuple[str, str]] = set()
         bus = getattr(self.ctx, 'debug_trace_bus', None)
         if bus is not None:
             bus.set_crop_offset(area_rect.x1, area_rect.y1)
         try:
+            if accel_enabled and recent_avatars:
+                best_agent: Agent | None = None
+                best_template_id: str | None = None
+                best_confidence: float = 0.0
+                for agent, template_id in recent_avatars:
+                    key = (agent.agent_id, template_id)
+                    if key in checked_templates:
+                        continue
+                    checked_templates.add(key)
+                    template_to_check = prefix + template_id
+                    if self.ctx.template_loader.get_template('battle', template_to_check) is None:
+                        continue
+                    mrl = self.ctx.tm.match_template(img, 'battle', template_to_check, threshold=0.8)
+                    if mrl.max is not None and mrl.max.confidence > best_confidence:
+                        best_agent = agent
+                        best_template_id = template_id
+                        best_confidence = mrl.max.confidence
+                if best_agent is not None and best_template_id is not None:
+                    return best_agent, best_template_id
+
             for agent, specific_template_id in possible_agents:
                 for template_id in agent.get_template_id_priority_list(specific_template_id):
+                    key = (agent.agent_id, template_id)
+                    if key in checked_templates:
+                        continue
+                    checked_templates.add(key)
                     template_to_check = prefix + template_id
                     if self.ctx.template_loader.get_template('battle', template_to_check) is None:
                         continue
                     mrl = self.ctx.tm.match_template(img, 'battle', template_to_check, threshold=0.8)
                     if mrl.max is not None:
-                        return agent
+                        return agent, template_id
         finally:
             if bus is not None:
                 bus.reset_crop_offset()
