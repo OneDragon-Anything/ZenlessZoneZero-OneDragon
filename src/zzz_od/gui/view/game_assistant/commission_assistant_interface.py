@@ -63,6 +63,13 @@ class CommissionAssistantRunInterface(AppRunInterface):
         )
         right_layout.addWidget(self.pause_in_background_opt)
 
+        self.task_hosting_mode_opt = SwitchSettingCard(
+            icon=FluentIcon.ROBOT,
+            title='任务托管模式',
+            content='追踪任务后自动传送、寻路交互、推进对话与自动战斗，直至任务完成',
+        )
+        left_layout.addWidget(self.task_hosting_mode_opt)
+
         self.dialog_option_opt = ComboBoxSettingCard(
             icon=FluentIcon.CHAT, title='对话选项优先级', options_enum=DialogOptionEnum,
         )
@@ -103,6 +110,7 @@ class CommissionAssistantRunInterface(AppRunInterface):
         )
 
         self.pause_in_background_opt.init_with_adapter(get_prop_adapter(self.config, 'pause_in_background'))
+        self.task_hosting_mode_opt.init_with_adapter(get_prop_adapter(self.config, 'task_hosting_mode'))
 
         self.dialog_click_interval_opt.init_with_adapter(get_prop_adapter(self.config, 'dialog_click_interval'))
         self.dialog_option_opt.init_with_adapter(get_prop_adapter(self.config, 'dialog_option'))
