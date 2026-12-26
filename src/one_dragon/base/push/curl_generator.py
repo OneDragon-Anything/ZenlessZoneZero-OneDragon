@@ -253,7 +253,9 @@ class CurlGenerator:
 
         # PowerShell 额外转义反引号
         if style == 'pwsh':
-            escaped = escaped.replace('`', '``')
+            escaped = escaped.replace('`', '``').replace('$', '`$')
+        else:
+            escaped = escaped.replace('$', '\\$').replace('`', '\\`')
 
         return escaped
 
@@ -269,4 +271,11 @@ class CurlGenerator:
             转义后的字符串
         """
         # Unix/Linux: 转义双引号、反斜杠和换行符
-        return json_str.replace('\\', '\\\\').replace('"', '\\"').replace('\n', '\\n').replace('\r', '\\r')
+        return (
+            json_str.replace('\\', '\\\\')
+            .replace('"', '\\"')
+            .replace('\n', '\\n')
+            .replace('\r', '\\r')
+            .replace('$', '\\$')
+            .replace('`', '\\`')
+        )
