@@ -20,17 +20,34 @@ handlers:
             post_delay: 0.1
             repeat: 8
 
+      # 长按普攻期间可以合轴（参考速切模板-雅 的拔刀斩）
+      - states: "[自定义-卡芙卡-长按普攻中, -10, 0]"
+        debug_name: "卡芙卡-长按普攻合轴"
+        operations:
+          - op_name: "设置状态"
+            state: "自定义-合轴时间"
+
       - states: "[按键可用-终结技]"
         debug_name: "有终结技就放"
         operations:
           - operation_template: "卡芙卡-终结技"
 
-      - states: "[按键可用-特殊攻击]"
+      # 即兴宣奏 > 90 长按普攻，低于 90 打断
+      - states: "[卡芙卡-即兴宣奏]{91, 120}"
+        interrupt_states: "[卡芙卡-即兴宣奏]{0, 90}"
+        debug_name: "即兴宣奏大于90长按普攻"
+        operations:
+          - operation_template: "卡芙卡-长按普攻"
+
+      # 能量 60 以上就放强化特殊技，攒到即兴宣奏 > 90 由上面的分支接管
+      - states: "[卡芙卡-能量]{60, 120}"
+        interrupt_states: "[卡芙卡-即兴宣奏]{91, 120}"
         debug_name: "强化特殊技攒即兴宣奏"
         operations:
           - operation_template: "卡芙卡-强化特殊技"
 
       # 普通攻击（第 4 段触发掣电）
       - states: ""
+        interrupt_states: "[卡芙卡-即兴宣奏]{91, 120}"
         operations:
           - operation_template: "卡芙卡-普通攻击"
