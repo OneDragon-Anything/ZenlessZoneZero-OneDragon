@@ -3,6 +3,7 @@ import os
 from collections.abc import Callable
 from contextlib import ExitStack
 from copy import copy as shallow_copy
+from copy import deepcopy
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -320,23 +321,18 @@ class ScreenContext:
                     with file_path.open(encoding='utf-8') as file:
                         log.debug(f"加载插件画面: {file_path}")
                         data = yaml_utils.safe_load(file)
-                except (OSError, ValueError, yaml.YAMLError):
-                    # ValueError 含 UnicodeDecodeError：非 UTF-8 的坏文件只跳过它，不拖垮整次重载
-                    log.warning(f"插件画面配置读取失败，已跳过: {file_path}")
-                    continue
-                if not isinstance(data, dict):
-                    log.warning(f"插件画面配置格式错误，已跳过: {file_path}")
-                    continue
-                if default_app_id and not data.get('app_id'):
-                    data['app_id'] = default_app_id
-                try:
+                    if not isinstance(data, dict):
+                        raise ValueError('插件画面配置必须是字典')
+                    if default_app_id and not data.get('app_id'):
+                        data['app_id'] = default_app_id
                     screen_info = ScreenInfo(data)
                     if not self._valid_identity(screen_info):
                         raise ValueError('插件画面 ID 或名称无效')
                     screen_info.old_screen_id = screen_info.screen_id
                     screen_info.source_path = file_path
                 except Exception:
-                    log.warning(f"插件画面配置无效，已跳过: {file_path}")
+                    # 显式 YAML 标签的构造器也可能抛出非 YAMLError 异常，隔离范围仅限单个文件。
+                    log.warning(f"插件画面配置无效，已跳过: {file_path}", exc_info=True)
                     continue
                 if screen_info.screen_name in base_names or screen_info.screen_name in extra_names:
                     log.warning(
@@ -488,7 +484,7 @@ class ScreenContext:
         if screen is None:
             raise Exception(f"未找到画面: {screen_name}")
         if copy:
-            draft = ScreenInfo(screen.to_dict())
+            draft = ScreenInfo(deepcopy(screen.to_dict()))
             draft.old_screen_id = screen.screen_id
             draft.source_path = screen.source_path
             return draft
@@ -515,16 +511,40 @@ class ScreenContext:
         )
 
     @staticmethod
-    def _check_source(screen: ScreenInfo) -> None:
-        """加载合并缓存后，按 ID 推导的分档可能实际属于其它画面。"""
+    def _read_source_id(path: Path) -> str:
+        try:
+            with path.open(encoding='utf-8') as file:
+                data = yaml_utils.safe_load(file)
+        except Exception as exc:
+            raise ValueError(f'无法读取画面分档: {path}') from exc
+        if not isinstance(data, dict) or not isinstance(data.get('screen_id'), str):
+            raise ValueError(f'画面分档缺少有效 ID: {path}')
+        return data['screen_id']
+
+    def _checked_source(self, screen: ScreenInfo) -> Path:
+        """合并缓存不存文件名。仅在写入前查找非标准分档，避免每次启动都解析分档。"""
         path = screen.source_path
         if path is None or path.is_symlink():
             raise ValueError(f'画面分档路径无效: {path}')
         if path.exists():
-            with path.open(encoding='utf-8') as file:
-                data = yaml_utils.safe_load(file)
-            if not isinstance(data, dict) or data.get('screen_id') != screen.old_screen_id:
+            if self._read_source_id(path) != screen.old_screen_id:
                 raise ValueError(f'画面分档归属已变化，请重新加载: {path}')
+            return path
+        if screen.old_screen_id in self._extra_screen_ids:
+            raise ValueError(f'插件分档已经移除，请重新加载: {path}')
+
+        # 基础画面允许只分发合并缓存；有同 ID 分档则必须唯一，不能猜测编辑目标。
+        found: Path | None = None
+        for candidate in self.yml_file_dir.iterdir():
+            if candidate.suffix != '.yml' or candidate == self.merge_yml_file_path:
+                continue
+            if candidate.is_symlink():
+                raise ValueError(f'无法确认分档归属: {candidate}')
+            if self._read_source_id(candidate) == screen.old_screen_id:
+                if found is not None:
+                    raise ValueError(f'同一画面存在多个分档: {found}, {candidate}')
+                found = candidate
+        return found or path
 
     @staticmethod
     def _encode_yaml(data: object) -> bytes:
@@ -593,7 +613,13 @@ class ScreenContext:
         self, old: ScreenInfo | None, new: ScreenInfo | None, *, plugin: bool, save_cache: bool,
     ) -> bool:
         """先在副本上构造完整索引，再写文件。删除旧分档是最后一步，失败仍可用原 ID 重试。"""
-        old_path = old.source_path if old else None
+        try:
+            old_path = self._checked_source(old) if old else None
+        except (OSError, ValueError, yaml.YAMLError):
+            log.error('无法确认画面分档归属，已取消写入', exc_info=True)
+            return False
+        if old and new and old.screen_id == new.screen_id:
+            new.source_path = old_path
         target = new.source_path if new else None
         paths = dict(self._extra_screen_paths)
         screens = dict(self._id_2_screen)
@@ -612,8 +638,6 @@ class ScreenContext:
         if not candidate._apply_state(base, extras, paths):
             return False
         try:
-            if old:
-                self._check_source(old)
             same = bool(old_path and target and self._same_entry(old_path, target))
             with ExitStack() as undo:
                 if new and target:
@@ -649,7 +673,7 @@ class ScreenContext:
                 return False
 
         # 开发工具保存后还会继续编辑同一个对象，内存表不能直接持有编辑框的引用。
-        saved = ScreenInfo(screen_info.to_dict())
+        saved = ScreenInfo(deepcopy(screen_info.to_dict()))
         saved.old_screen_id = saved.screen_id
         if old and old.source_path:
             saved.source_path = (
@@ -694,9 +718,9 @@ class ScreenContext:
                     screen = candidate._id_2_screen.get(screen_id)
                     if not screen or screen_id in candidate._extra_screen_ids or not screen.source_path:
                         return False
-                    self._check_source(screen)
+                    source = self._checked_source(screen)
                     self._write_file(
-                        undo, screen.source_path, self._encode_yaml(screen.to_dict()), exclusive=create_screen_file,
+                        undo, source, self._encode_yaml(screen.to_dict()), exclusive=create_screen_file,
                     )
                 self._write_file(undo, self.merge_yml_file_path, candidate._cache_bytes())
                 undo.pop_all()
