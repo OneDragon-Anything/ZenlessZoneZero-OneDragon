@@ -466,8 +466,8 @@ class OneDragonContext(ContextEventBus, OneDragonEnvContext):
 
             self.push_service.init_push_channels()
 
-            # 只有在配置了 ghproxy 代理时才更新代理地址
-            if self.env_config.is_gh_proxy:
+            # 关闭自动获取时保留手填地址，设置页仍可手动获取。
+            if self.env_config.is_gh_proxy and self.env_config.auto_fetch_gh_proxy_url:
                 self.gh_proxy_service.update_proxy_url()
 
             self.init_others()
