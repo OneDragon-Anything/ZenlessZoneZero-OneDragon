@@ -1,0 +1,20 @@
+screen_id: cloud_shiyu_result
+screen_name: 云绝区零-式舆挑战结果
+pc_alt: false
+area_list:
+- area_name: 挑战结果
+  text: 挑战结果
+  pc_rect: [700, 145, 1220, 295]
+  id_mark: true
+  lcs_percent: 1.0
+- area_name: 下一防线
+  text: 下一防线
+  pc_rect: [1200, 992, 1520, 1060]
+  id_mark: true
+  lcs_percent: 1.0
+- area_name: 返回
+  text: 退出
+  pc_rect: [1566, 1006, 1828, 1050]
+  id_mark: true
+  lcs_percent: 1.0
+  goto_list: [大世界-普通]
