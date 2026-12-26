@@ -1081,33 +1081,36 @@
         - "op_name": "设置状态"
           "state": "自定义-失衡时间"
         "states": "[连携技-2-挽昼]"
-      - "debug_name": "跳过连携"
-        "operations":
-        - "op_name": "设置状态"
-          "state": "自定义-连携跳过"
-        - "op_name": "设置状态"
-          "state": "自定义-失衡时间"
-        - "op_name": "等待秒数"
-          "seconds": 0.5
-        - "op_name": "设置状态"
-          "state": "自定义-失衡时间"
-        - "op_name": "按键-连携技-取消-按下"
-        - "op_name": "等待秒数"
-          "seconds": 0.1
-        - "op_name": "按键-连携技-取消-松开"
-        - "op_name": "等待秒数"
-          "seconds": 0.1
-        - "op_name": "按键-连携技-取消-按下"
-        - "op_name": "等待秒数"
-          "seconds": 0.1
-        - "op_name": "按键-连携技-取消-按下"
-        - "op_name": "等待秒数"
-          "seconds": 0.1
-        - "op_name": "设置状态"
-          "state": "自定义-连携取消"
-        - "op_name": "清除状态"
-          "state": "按键可用-连携技"
-        "states": ""
+      - "debug_name": "挽昼在前台-跳过连携"
+        "states": "[前台-挽昼]"
+        "sub_handlers":
+        - "debug_name": "跳过连携"
+          "operations":
+          - "op_name": "设置状态"
+            "state": "自定义-连携跳过"
+          - "op_name": "设置状态"
+            "state": "自定义-失衡时间"
+          - "op_name": "等待秒数"
+            "seconds": 0.5
+          - "op_name": "设置状态"
+            "state": "自定义-失衡时间"
+          - "op_name": "按键-连携技-取消-按下"
+          - "op_name": "等待秒数"
+            "seconds": 0.1
+          - "op_name": "按键-连携技-取消-松开"
+          - "op_name": "等待秒数"
+            "seconds": 0.1
+          - "op_name": "按键-连携技-取消-按下"
+          - "op_name": "等待秒数"
+            "seconds": 0.1
+          - "op_name": "按键-连携技-取消-按下"
+          - "op_name": "等待秒数"
+            "seconds": 0.1
+          - "op_name": "设置状态"
+            "state": "自定义-连携取消"
+          - "op_name": "清除状态"
+            "state": "按键可用-连携技"
+          "states": ""
       - "operations":
         - "op_name": "等待秒数"
           "seconds": 0.5
@@ -11886,7 +11889,7 @@
           - "op_name": "等待秒数"
             "seconds": 1
           "states": "[自定义-终结技被强制释放, 0, 1]"
-        - "debug_name": "失衡期-终结技(+1风能)"
+        - "debug_name": "非失衡期-终结技(+1风能)"
           "operations":
           - "op_name": "设置状态"
             "seconds_add": -2
@@ -11899,7 +11902,7 @@
             "repeat": 20
           - "op_name": "等待秒数"
             "seconds": 1
-          "states": "[自定义-失衡时间, 0, 8] & [洛克茜-终结技可用]"
+          "states": "![自定义-失衡时间, -10, 10] & [洛克茜-终结技可用]"
         - "debug_name": "长按E-攒满3点风能"
           "operations":
           - "op_name": "按键-特殊攻击-松开"
@@ -13552,6 +13555,17 @@
           "states": "[诺姆-终结技可用] & ![自定义-失衡时间, -10, 10]"
         - "operations":
           - "op_name": "设置状态"
+            "seconds": 2
+            "state": "自定义-动作不打断"
+          - "op_name": "按键-普通攻击-按下"
+          - "op_name": "等待秒数"
+            "seconds": 2.0
+          - "op_name": "设置状态"
+            "state": "自定义-合轴时间"
+          "states": "[诺姆-预热]{80, 100}"
+        - "interrupt_states": "[诺姆-预热]{80, 100}"
+          "operations":
+          - "op_name": "设置状态"
             "seconds": 2.5
             "state": "自定义-动作不打断"
           - "op_name": "按键-特殊攻击-按下"
@@ -13567,29 +13581,11 @@
           - "op_name": "等待秒数"
             "seconds": 0.5
           "states": "[诺姆-特殊技可用]"
-        - "operations":
-          - "op_name": "设置状态"
-            "seconds": 2
-            "state": "自定义-动作不打断"
-          - "op_name": "按键-普通攻击-按下"
-          - "op_name": "等待秒数"
-            "seconds": 0.5
-          - "op_name": "按键-普通攻击-按下"
-          - "op_name": "等待秒数"
-            "seconds": 0.5
-          - "op_name": "按键-普通攻击-按下"
-          - "op_name": "等待秒数"
-            "seconds": 0.5
-          - "op_name": "按键-普通攻击-按下"
-          - "op_name": "等待秒数"
-            "seconds": 0.5
-          - "op_name": "设置状态"
-            "state": "自定义-合轴时间"
-          "states": "[诺姆-预热]{80, 100}"
-        - "operations":
+        - "interrupt_states": "[诺姆-预热]{80, 100}"
+          "operations":
           - "op_name": "按键-普通攻击"
             "post_delay": 0.1
-            "repeat": 10
+            "repeat": 3
           - "op_name": "设置状态"
             "state": "自定义-合轴时间"
           "states": ""
@@ -14758,6 +14754,27 @@
               - "op_name": "等待秒数"
                 "seconds": 1.4
               "states": "[橘福福-特殊技可用] & ![自定义-失衡时间, -10, 10]"
+          - "debug_name": "诺姆能量够-紧急切入"
+            "interrupt_states": "[诺姆-预热]{80, 100}"
+            "operations":
+            - "agent_name": "诺姆"
+              "op_name": "按键-切换角色"
+            - "op_name": "设置状态"
+              "seconds": 2.5
+              "state": "自定义-动作不打断"
+            - "op_name": "按键-特殊攻击-按下"
+            - "op_name": "等待秒数"
+              "seconds": 0.5
+            - "op_name": "按键-特殊攻击-按下"
+            - "op_name": "等待秒数"
+              "seconds": 0.5
+            - "op_name": "按键-特殊攻击-按下"
+            - "op_name": "等待秒数"
+              "seconds": 0.5
+            - "op_name": "按键-特殊攻击-按下"
+            - "op_name": "等待秒数"
+              "seconds": 0.5
+            "states": "[后台-诺姆] & [诺姆-能量]{90, 120} & [诺姆-特殊技可用]"
           - "debug_name": "失衡期补能量场"
             "states": "([妮可-特殊技可用] | [妮可-终结技可用])  & ![自定义-妮可-能量场, -15, 3.5] & ![前台-妮可]"
             "sub_handlers":
@@ -23721,7 +23738,7 @@
         - "op_name": "等待秒数"
           "seconds": 1
         "states": "[自定义-终结技被强制释放, 0, 1]"
-      - "debug_name": "失衡期-终结技(+1风能)"
+      - "debug_name": "非失衡期-终结技(+1风能)"
         "operations":
         - "op_name": "设置状态"
           "seconds_add": -2
@@ -23734,7 +23751,7 @@
           "repeat": 20
         - "op_name": "等待秒数"
           "seconds": 1
-        "states": "[自定义-失衡时间, 0, 8] & [洛克茜-终结技可用]"
+        "states": "![自定义-失衡时间, -10, 10] & [洛克茜-终结技可用]"
       - "debug_name": "长按E-攒满3点风能"
         "operations":
         - "op_name": "按键-特殊攻击-松开"
@@ -25387,6 +25404,17 @@
         "states": "[诺姆-终结技可用] & ![自定义-失衡时间, -10, 10]"
       - "operations":
         - "op_name": "设置状态"
+          "seconds": 2
+          "state": "自定义-动作不打断"
+        - "op_name": "按键-普通攻击-按下"
+        - "op_name": "等待秒数"
+          "seconds": 2.0
+        - "op_name": "设置状态"
+          "state": "自定义-合轴时间"
+        "states": "[诺姆-预热]{80, 100}"
+      - "interrupt_states": "[诺姆-预热]{80, 100}"
+        "operations":
+        - "op_name": "设置状态"
           "seconds": 2.5
           "state": "自定义-动作不打断"
         - "op_name": "按键-特殊攻击-按下"
@@ -25402,29 +25430,11 @@
         - "op_name": "等待秒数"
           "seconds": 0.5
         "states": "[诺姆-特殊技可用]"
-      - "operations":
-        - "op_name": "设置状态"
-          "seconds": 2
-          "state": "自定义-动作不打断"
-        - "op_name": "按键-普通攻击-按下"
-        - "op_name": "等待秒数"
-          "seconds": 0.5
-        - "op_name": "按键-普通攻击-按下"
-        - "op_name": "等待秒数"
-          "seconds": 0.5
-        - "op_name": "按键-普通攻击-按下"
-        - "op_name": "等待秒数"
-          "seconds": 0.5
-        - "op_name": "按键-普通攻击-按下"
-        - "op_name": "等待秒数"
-          "seconds": 0.5
-        - "op_name": "设置状态"
-          "state": "自定义-合轴时间"
-        "states": "[诺姆-预热]{80, 100}"
-      - "operations":
+      - "interrupt_states": "[诺姆-预热]{80, 100}"
+        "operations":
         - "op_name": "按键-普通攻击"
           "post_delay": 0.1
-          "repeat": 10
+          "repeat": 3
         - "op_name": "设置状态"
           "state": "自定义-合轴时间"
         "states": ""
