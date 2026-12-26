@@ -1,4 +1,4 @@
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import cv2
 from cv2.typing import MatLike
@@ -6,11 +6,16 @@ from cv2.typing import MatLike
 from one_dragon.base.geometry.rectangle import Rect
 from one_dragon.base.screen.screen_area import ScreenArea
 
+if TYPE_CHECKING:
+    from pathlib import Path
+
 
 class ScreenInfo:
 
     def __init__(self, data: dict[str, Any]):
-        self.old_screen_id: str = data.get('screen_id', '')  # 旧的画面ID 用于保存时删掉旧文件
+        # 只有加载器登记或保存成功后才拥有分档。新建时传入已有 ID 不能冒充编辑。
+        self.old_screen_id: str = ''
+        self.source_path: Path | None = None
         self.screen_id: str = data.get('screen_id', '')  # 画面ID 用于加载文件
         self.screen_name: str = data.get('screen_name', '')  # 画面名称 用于显示
         self.app_id: str = data.get('app_id', '')  # 所属应用ID 空字符串表示全局 screen

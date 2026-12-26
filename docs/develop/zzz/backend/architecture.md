@@ -64,6 +64,10 @@ src/zzz_od/backend/
 | `stop()` | 发出停止信号（单槽） | `RunStopResult`（`stopped=False` = 无运行的幂等正常结果） |
 | `close_game()` | 发关闭窗口信号，不走运行槽 | `str` |
 
+画面写入还受[画面加载与保存约定](../../screen_scope_design.md#编辑与保存)约束。应用已就绪时，
+若基础配置加载失败，仍须拒绝写入并通过 `ScreenInfoError` 报告失败。区域增删只编辑副本，
+保存成功后才能在后续查询和其它保存中看到结果。
+
 ### 错误通道与异常件
 
 失败走异常通道（MCP 层转 tool error、HTTP 层转受控错误响应），成功返回体只含有效数据、不带 success/error 机制字段。异常件（定义在 `backend_context.py`，`ConfigError` 在 `mcp/config_app.py`）：

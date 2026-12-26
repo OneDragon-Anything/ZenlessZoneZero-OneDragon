@@ -449,7 +449,7 @@ class OneDragonContext(ContextEventBus, OneDragonEnvContext):
                 log.error('画面配置加载失败，保留现有配置')
                 self.dispatch_event(
                     ContextNotifyEvent.EVENT_ID,
-                    ContextNotifyEvent.error('画面配置', '画面配置加载失败，已保留原有配置'),
+                    ContextNotifyEvent.error('画面配置', '画面配置加载失败，已暂停画面写入，请修复配置后重新加载'),
                 )
 
             # 账号实例层级的配置 不是应用特有的配置
