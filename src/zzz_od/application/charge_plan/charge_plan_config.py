@@ -26,6 +26,7 @@ class RestoreChargeEnum(Enum):
     BACKUP_ONLY = ConfigItem('使用储蓄电量')
     ETHER_ONLY = ConfigItem('使用以太电池')
     BOTH = ConfigItem('同时使用储蓄电量和以太电池')
+    DAILY = ConfigItem('仅补每日耗电任务', desc='活跃未满且电量不足，先储蓄后电池')
 
 
 @dataclass
@@ -387,6 +388,10 @@ class ChargePlanConfig(ApplicationConfig):
     @property
     def is_restore_charge_enabled(self) -> bool:
         return self.restore_charge != RestoreChargeEnum.NONE.value.value
+
+    @property
+    def daily_charge_only(self) -> bool:
+        return self.restore_charge == RestoreChargeEnum.DAILY.value.value
 
     # 运行态/身份字段(set_config 拒绝;详见 spec v5 _RO_FIELDS)
     _RO_FIELDS: ClassVar[set[str]] = {'plan_id', 'last_daily_reset_dt', 'skip_plan'}
