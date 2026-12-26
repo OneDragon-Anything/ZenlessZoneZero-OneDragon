@@ -38,6 +38,19 @@ _battle_state_check_executor = ThreadPoolExecutor(thread_name_prefix='od_battle_
 
 BTN_BAN_CHECK_INTERVAL: float = 0.02  # 按键禁用的识别间隔秒
 
+# 快速支援头像在槽位裁剪块内的固定落位（模板左上角），1080p 下恒定。
+# 槽位 96×96 比模板 76×76 大 20px 且头像居中，实测落位就是正中 (10,10)：
+# 843 张 1080p 战斗截图里命中 6 帧，落位全部一致。
+_QUICK_AVATAR_POSITION: tuple[int, int] = (10, 10)
+
+# 判定为连携条的最小连通像素数（红条行 + 下方黑条同列同时满足）。
+# 实测真连携条帧连通 204~352；必杀技全红无黑条，同列同满足为 0
+CHAIN_BAR_MIN_LENGTH: int = 200
+# 红条行往下多少像素是黑条（1080p 下红条 y=895，黑条 y=899~901）
+CHAIN_BAR_BLACK_OFFSET: int = 4
+# 黑条判定：下方 4~6px 三行取最亮通道 V 的最大值，黑条极限 150（必杀技同位置 V >= 236）
+CHAIN_BAR_BLACK_V_MAX: int = 150
+
 
 class AutoBattleContext:
 
@@ -77,6 +90,7 @@ class AutoBattleContext:
         self._last_check_end_time: float = 0
         self._last_check_distance_time: float = 0
         self._last_chain_front_correction_time: float = 0  # 上一次连携前台角色修正的时间
+        self._last_chain_agent_desc: str = ''  # 上一次打印的连携角色信息
 
         # 识别结果
         self.last_check_in_battle: bool = False  # 是否在战斗画面
@@ -209,6 +223,7 @@ class AutoBattleContext:
         self._last_check_end_time: float = 0
         self._last_check_distance_time: float = 0
         self._last_chain_front_correction_time: float = 0  # 上一次连携前台角色修正的时间
+        self._last_chain_agent_desc = ''
 
         # 识别结果
         self.last_check_end_result: str | None = None  # 识别战斗结束的结果
@@ -235,6 +250,7 @@ class AutoBattleContext:
 
         self.area_chain_1: ScreenArea = self.ctx.screen_loader.get_area('战斗画面', '连携技-1')
         self.area_chain_2: ScreenArea = self.ctx.screen_loader.get_area('战斗画面', '连携技-2')
+        self.area_chain_bar: ScreenArea = self.ctx.screen_loader.get_area('战斗画面', '连携条')
 
         self.agent_context.init_screen_area()
 
@@ -588,6 +604,13 @@ class AutoBattleContext:
         if len(ban_state_records) > 0:
             self.state_record_service.batch_update_states(ban_state_records)
 
+        # 红条比连携头像早出现，必须每帧同步检测，不能排在头像识别后面
+        bar_length = self._check_chain_bar(screen)
+        if bar_length >= CHAIN_BAR_MIN_LENGTH:
+            self.state_record_service.update_state(
+                StateRecord('连携技-准备', screenshot_time, value=bar_length)
+            )
+
         future_list: list[Future] = []
 
         # 终结技被禁用说明进入了首领封招阶段 这段交互对时间极度敏感 脚本慢 0.1 秒以上就格挡不到
@@ -683,9 +706,6 @@ class AutoBattleContext:
         future_list.append(_battle_state_check_executor.submit(self._match_chain_agent_in, c1, possible_agents, self.area_chain_1.rect))
         future_list.append(_battle_state_check_executor.submit(self._match_chain_agent_in, c2, possible_agents, self.area_chain_2.rect))
 
-        # 连携条检测（独立运行，结果在方法内部处理）
-        _battle_state_check_executor.submit(self._check_chain_bar, screen, screenshot_time)
-
         for future in future_list:
             try:
                 future.add_done_callback(thread_utils.handle_future_result)
@@ -705,6 +725,15 @@ class AutoBattleContext:
             chain_agent_names.add(result_agent_list[i].agent_name)
 
         if len(state_records) > 0:
+            # 检测到连携（失衡）时输出左右连携角色
+            chain_desc = ' | '.join(
+                f'连携技-{i + 1}={a.agent_name}({a.agent_type.value})' if a is not None else f'连携技-{i + 1}=未识别'
+                for i, a in enumerate(result_agent_list)
+            )
+            if chain_desc != self._last_chain_agent_desc:
+                self._last_chain_agent_desc = chain_desc
+                log.info(f'检测到连携，左右连携：{chain_desc}')
+
             # 有其中一个能识别时 另一个不能识别的就是邦布
             for i in range(len(result_agent_list)):
                 if result_agent_list[i] is not None:
@@ -771,34 +800,42 @@ class AutoBattleContext:
 
         return None
 
-    def _check_chain_bar(self, screen: MatLike, screenshot_time: float) -> bool:
+    def _check_chain_bar(self, screen: MatLike) -> int:
         """
-        检测连携条的轮廓
-        :return: 是否检测到轮廓
+        连携条判定：红条行 + 下方黑条同列同时满足，返回最长连通列数
+        :return: 同时满足红色与下方黑条的最长连通列数，0 表示未命中
         """
         try:
-            # 运行连携条的CV流水线
-            cv_result = self.ctx.cv_service.run_pipeline(
-                '战斗-连携条',
-                screen,
-                debug_mode=False,
-                start_time=screenshot_time,
-                timeout=1.0
-            )
+            r = self.area_chain_bar.rect
+            line = screen[r.y1:r.y2, r.x1:r.x2]
+            if line.size == 0:
+                return 0
+            hsv = cv2.cvtColor(line, cv2.COLOR_RGB2HSV)
+            h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
+            # 阈值取框内红条像素的极限值：h 0~9 / 178~179、s >= 189、v >= 235
+            red = (((h <= 9) | (h >= 178)) & (s >= 189) & (v >= 235)).reshape(-1)
 
-            # 检查是否有轮廓
-            if cv_result is not None and cv_result.is_success and len(cv_result.contours) > 0:
-                # 更新状态"连携技-准备"
-                self.state_record_service.update_state(
-                    StateRecord('连携技-准备', screenshot_time)
-                )
-                return True
-            else:
-                # 没有检测到轮廓，不更新状态
-                return False
+            # 红条下方固定偏移处找黑条：必杀技全红无黑条，靠这条排除误判
+            black_part = screen[r.y1 + CHAIN_BAR_BLACK_OFFSET:r.y1 + CHAIN_BAR_BLACK_OFFSET + 3, r.x1:r.x2]
+            if black_part.shape[0] < 3:
+                return 0
+            black_v = cv2.cvtColor(black_part, cv2.COLOR_RGB2HSV)[..., 2].max(axis=0)
+            black = black_v <= CHAIN_BAR_BLACK_V_MAX
+
+            both = red & black
+            longest = 0
+            run = 0
+            for x in both:
+                if x:
+                    run += 1
+                    if run > longest:
+                        longest = run
+                else:
+                    run = 0
+            return longest
         except Exception:
-            log.error('检测连携条轮廓失败', exc_info=True)
-            return False
+            log.error('检测连携条失败', exc_info=True)
+            return 0
 
     def check_quick_assist(self, screen: MatLike, screenshot_time: float) -> None:
         """
@@ -919,7 +956,9 @@ class AutoBattleContext:
                     template_to_check = prefix + template_id
                     if self.ctx.template_loader.get_template('battle', template_to_check) is None:
                         continue
-                    mrl = self.ctx.tm.match_template(img, 'battle', template_to_check, threshold=0.8)
+                    mrl = self.ctx.tm.match_template_blackout(
+                        img, 'battle', template_to_check, _QUICK_AVATAR_POSITION,
+                        threshold=0.8)
                     if mrl.max is not None:
                         return agent
         finally:

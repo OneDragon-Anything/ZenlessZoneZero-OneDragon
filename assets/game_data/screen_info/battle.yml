@@ -314,10 +314,10 @@ area_list:
 - area_name: 连携条
   id_mark: false
   pc_rect:
-  - 813
-  - 889
-  - 1098
-  - 890
+  - 770
+  - 895
+  - 1152
+  - 896
   text: ''
   lcs_percent: 0.5
   template_sub_dir: ''
