@@ -88,8 +88,8 @@ if not getattr(sys, 'frozen', False):
     from collections.abc import Callable, Iterable, Iterator, Sequence
     from colorama import Fore, Style, init
     from concurrent.futures import Future, ThreadPoolExecutor, TimeoutError
-    from contextlib import suppress
-    from copy import deepcopy
+    from contextlib import ExitStack, suppress
+    from copy import copy, deepcopy
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric import padding
     from ctypes import wintypes
@@ -139,6 +139,7 @@ if not getattr(sys, 'frozen', False):
     from shapely.geometry import Polygon
     from shiboken6 import isValid
     from soundcard.mediafoundation import SoundcardRuntimeWarning
+    from tempfile import NamedTemporaryFile
     from threading import Event, Lock
     from types import ModuleType, TracebackType
     from typing import Any, Callable, ClassVar, Dict, IO, Iterable, List, Literal, NamedTuple, Optional, Protocol, TYPE_CHECKING, Tuple, Type, TypeVar, Union, cast
