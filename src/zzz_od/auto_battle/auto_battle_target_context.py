@@ -73,6 +73,16 @@ class AutoBattleTargetContext:
         # 更新当前的计时器间隔
         self._current_intervals: Dict[str, float] = {task.task_id: task.interval for task in self.tasks}
 
+    def has_due_checks(self, screenshot_time: float) -> bool:
+        """
+        是否存在已到间隔的检测任务（只读预判，不取锁、不推进计时）。
+        """
+        for task in self.tasks:
+            interval = self._current_intervals[task.task_id]
+            if interval > 0 and screenshot_time - self._last_check_times[task.task_id] >= interval:
+                return True
+        return False
+
     def run_all_checks(self, screen: MatLike, screenshot_time: float):
         """
         遍历所有检测任务，并执行到期的任务。
@@ -82,6 +92,9 @@ class AutoBattleTargetContext:
             return
 
         try:
+            if not self.has_due_checks(screenshot_time):
+                return
+
             now = screenshot_time
             records_to_update: List[StateRecord] = []
             futures: Dict[Future, DetectionTask] = {}

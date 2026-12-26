@@ -386,6 +386,18 @@ class AutoBattleDodgeContext:
             )
         return audio
 
+    def has_due_dodge_flash(self, screenshot_time: float) -> bool:
+        """
+        闪光检查是否可能已到期（按随机间隔下界预判，不取锁、不消耗随机数）。
+        """
+        return screenshot_time - self._last_check_dodge_time >= cal_utils.min_in_range(self._check_dodge_interval)
+
+    def has_due_dodge_audio(self, screenshot_time: float) -> bool:
+        """
+        声音检查是否可能已到期（固定间隔预判，不取锁）。
+        """
+        return screenshot_time - self._last_check_audio_time >= cal_utils.min_in_range(self._check_audio_interval)
+
     def check_dodge_flash(
         self,
         screen: MatLike,

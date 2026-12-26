@@ -385,6 +385,12 @@ class AutoBattleAgentContext:
         else:
             return [(i.agent, i.matched_template_id) for i in self.team_info.agent_list if i.agent is not None]
 
+    def has_due_agent_check(self, screenshot_time: float) -> bool:
+        """
+        代理人检查是否可能已到期（按随机间隔下界预判，不取锁、不消耗随机数）。
+        """
+        return screenshot_time - self._last_check_agent_time >= cal_utils.min_in_range(self._check_agent_interval)
+
     def check_agent_related(self, screen: MatLike, screenshot_time: float) -> None:
         """
         判断角色相关内容 并发送事件
