@@ -1,6 +1,7 @@
 from typing import ClassVar
 
 from one_dragon.base.geometry.point import Point
+from one_dragon.base.matcher.match_result import MatchResultList
 from one_dragon.base.operation.application import application_const
 from one_dragon.base.operation.operation_edge import node_from
 from one_dragon.base.operation.operation_node import operation_node
@@ -13,6 +14,8 @@ from zzz_od.application.charge_plan.charge_plan_config import (
     ChargePlanConfig,
     RestoreChargeEnum,
 )
+from zzz_od.application.charge_plan.charge_plan_run_record import ChargePlanRunRecord
+from zzz_od.application.charge_plan.daily_charge import has_payment_or_exchange
 from zzz_od.context.zzz_context import ZContext
 from zzz_od.operation.zzz_operation import ZOperation
 
@@ -27,6 +30,7 @@ class RestoreCharge(ZOperation):
     SOURCE_ETHER_BATTERY: ClassVar[str] = '以太电池'
     STATUS_CHARGE_NOT_ENOUGH: ClassVar[str] = '电量不足'
     STATUS_RESTORE_SUCCESS: ClassVar[str] = '恢复电量成功'
+    STATUS_VERIFY_DAILY: ClassVar[str] = '回手册核对恢复电量'
 
     def __init__(self, ctx: ZContext) -> None:
         """
@@ -40,14 +44,73 @@ class RestoreCharge(ZOperation):
             ctx=ctx,
             op_name='恢复电量'
         )
-        self.config: ChargePlanConfig = self.ctx.run_context.get_config(
+        run = self.ctx.run_context
+        idx = run.current_instance_idx if run.current_instance_idx is not None else self.ctx.current_instance_idx
+        record: ChargePlanRunRecord = run.get_run_record(app_id=charge_plan_const.APP_ID, instance_idx=idx)
+        self.config: ChargePlanConfig = record.challenge_config or run.get_config(
             app_id=charge_plan_const.APP_ID,
-            instance_idx=self.ctx.current_instance_idx,
-            group_id=application_const.DEFAULT_GROUP_ID,
+            instance_idx=idx,
+            group_id=run.current_group_id or application_const.DEFAULT_GROUP_ID,
         )
 
         self.is_after_battle_retry: bool = False
         self.skip_backup_charge: bool = False
+        self.record: ChargePlanRunRecord | None = None
+        self._daily_receipt_closed = False
+        if record.daily_challenge or self.config.daily_charge_only:
+            self.record = record
+
+    def _can_confirm_daily(self) -> bool:
+        return (
+            self._same_daily_session() and not self.is_after_battle_retry
+            and self.record.can_plan_daily_charge(self.ctx.current_instance_idx)
+        )
+
+    def _same_daily_session(self) -> bool:
+        run = self.ctx.run_context
+        return (
+            self.config.daily_charge_only and self.record is not None
+            and not run.is_context_stop and not run.is_context_pause
+            and run.current_instance_idx in (None, self.ctx.current_instance_idx)
+            and self.ctx.current_instance_idx == self.record.instance_idx
+            and self.record.daily_dt == self.record.get_current_dt()
+            and self.record.daily_charge is not None
+        )
+
+    def _quick_use_matches(self, ocr: dict[str, MatchResultList], stock: int | None, quantity: int | None) -> bool:
+        if not self._can_confirm_daily():
+            return False
+        order = self.record.daily_charge
+        if not order.quick_use(set(ocr), stock, quantity):
+            return False
+        return all(
+            len(ocr[label]) == 1 and .9 <= ocr[label][0].confidence <= 1
+            for label in ('快捷使用', '兑换数量', f'{order.source}×{order.stock}')
+        )
+
+    def _daily_button(self, ocr: dict[str, MatchResultList]) -> Point | None:
+        area = self.ctx.screen_loader.get_area('恢复电量', '确认')
+        buttons = ocr.get('确认', [])
+        if area is None or len(buttons) != 1 or not .9 <= buttons[0].confidence <= 1:
+            return None
+        button = buttons[0].center
+        if not (area.rect.x1 <= button.x <= area.rect.x2 and area.rect.y1 <= button.y <= area.rect.y2):
+            return None
+        return button
+
+    def _confirm_daily(self, ocr: dict[str, MatchResultList], *, consume: bool) -> OperationRoundResult:
+        """仅点击当前弹窗的确认文字。未识别到按钮时不写入待核对的消耗记录。"""
+        button = self._daily_button(ocr)
+        if button is None:
+            return self.round_retry('未找到唯一确认按钮', wait=0.5)
+        if not self._can_confirm_daily():
+            return self.round_fail('日常补电条件已变化')
+        if consume and not self.record.begin_daily_restore(self.ctx.current_instance_idx):
+            return self.round_fail('已有待核对的日常补电')
+        area = self.ctx.screen_loader.get_area('恢复电量', '确认')
+        if not self.ctx.controller.click(button, pc_alt=area.pc_alt, gamepad_key=area.gamepad_key):
+            return self.round_fail('无法确认日常补电结果')
+        return self.round_success(self.record.daily_charge.source, wait=1)
 
     def _should_confirm_restore(self, current_amount: int, exchange_amount: int) -> bool:
         if exchange_amount > current_amount:
@@ -64,11 +127,19 @@ class RestoreCharge(ZOperation):
         amount_area = self.ctx.screen_loader.get_area('恢复电量', area_name)
         part = cv2_utils.crop_image_only(self.last_screenshot, amount_area.rect)
         ocr_result = self.ctx.ocr.run_ocr_single_line(part)
+        if self.record is not None:
+            return int(ocr_result) if ocr_result and ocr_result.isascii() and ocr_result.isdecimal() else None
         return str_utils.get_positive_digits(ocr_result)
 
     @node_from(from_name='关闭快捷使用', status='重新选择电量来源')
     @operation_node(name='打开恢复界面', is_start_node=True)
     def click_charge_text(self) -> OperationRoundResult:
+        if self.ctx.run_context.current_instance_idx not in (None, self.ctx.current_instance_idx):
+            return self.round_fail('当前账号已变化')
+        if self.record is not None or self.config.daily_charge_only:
+            if not self._can_confirm_daily():
+                return self.round_fail('未核实日常耗电缺口')
+            return self.round_by_find_area(self.last_screenshot, '恢复电量', '标题-恢复电量', retry_wait=0.5)
         # 检查是否已经在恢复界面
         result = self.round_by_find_area(self.last_screenshot, '恢复电量', '标题-恢复电量')
         if result.is_success:
@@ -81,6 +152,24 @@ class RestoreCharge(ZOperation):
     @node_from(from_name='打开恢复界面')
     @operation_node(name='选择电量来源')
     def select_charge_source(self) -> OperationRoundResult:
+        if self.record is not None or self.config.daily_charge_only:
+            if not self._can_confirm_daily():
+                return self.round_fail('日常补电条件已变化')
+            source = self.record.daily_charge.source
+            ocr = self.ctx.ocr.run_ocr(self.last_screenshot)
+            if has_payment_or_exchange(set(ocr), main_popup=True):
+                return self.round_fail('不是免费补电界面')
+            if ('恢复电量' not in ocr or len(ocr.get(source, [])) != 1
+                    or not .9 <= ocr[source][0].confidence <= 1):
+                return self.round_retry('未找到日常补电物品', wait=0.5)
+            area = self.ctx.screen_loader.get_area('恢复电量', '类型').rect
+            label = ocr[source][0].center
+            if not (area.x1 <= label.x <= area.x2 and area.y1 <= label.y <= area.y2):
+                return self.round_fail('补电物品区域不符')
+            # 沿用类型区域的图标偏移，只点击精确命中的物品。
+            if not self.ctx.controller.click(ocr[source][0].center + Point(0, -100)):
+                return self.round_fail('选择补电物品失败')
+            return self.round_success(source, wait=0.5)
         if self.config.restore_charge == RestoreChargeEnum.BACKUP_ONLY.value.value:
             target_list = [self.SOURCE_BACKUP_CHARGE]
         elif self.config.restore_charge == RestoreChargeEnum.ETHER_ONLY.value.value:
@@ -105,6 +194,13 @@ class RestoreCharge(ZOperation):
     @node_from(from_name='选择电量来源')
     @operation_node(name='确认电量来源')
     def confirm_charge_source(self) -> OperationRoundResult:
+        if self.record is not None or self.config.daily_charge_only:
+            if not self._can_confirm_daily():
+                return self.round_fail('日常补电条件已变化')
+            ocr = self.ctx.ocr.run_ocr(self.last_screenshot)
+            if not self.record.daily_charge.selected(self.last_screenshot, ocr):
+                return self.round_retry('未确认已选中日常补电物品', wait=0.5)
+            return self._confirm_daily(ocr, consume=False)
         click = self.round_by_find_and_click_area(self.last_screenshot, '恢复电量', '确认', success_wait=0.5, retry_wait=0.5)
         if click.is_success:
             return self.round_success(status=self.previous_node.status, wait=0.5)
@@ -130,6 +226,11 @@ class RestoreCharge(ZOperation):
         log.info(f'{source} 兑换数量 {exchange_amount}')
         if exchange_amount > current_amount:
             return self.round_retry('兑换数量大于当前数量', wait=0.5)
+
+        if self.record is not None or self.config.daily_charge_only:
+            if not self._quick_use_matches(self.ctx.ocr.run_ocr(self.last_screenshot), current_amount, exchange_amount):
+                return self.round_success(status=self.STATUS_CHARGE_NOT_ENOUGH)
+            return self.round_success(status=source, data=exchange_amount, wait=0.5)
 
         if not self._should_confirm_restore(current_amount, exchange_amount):
             if self._should_reselect_source(source):
@@ -157,6 +258,14 @@ class RestoreCharge(ZOperation):
     @node_from(from_name='识别当前数量', status=SOURCE_ETHER_BATTERY)
     @operation_node(name='确认恢复电量')
     def confirm_restore_charge(self) -> OperationRoundResult:
+        if self.record is not None or self.config.daily_charge_only:
+            ocr = self.ctx.ocr.run_ocr(self.last_screenshot)
+            if not self._quick_use_matches(
+                ocr, self._get_amount_by_area('当前数量'),
+                self._get_amount_by_area('兑换数量-数字输入框'),
+            ):
+                return self.round_fail('日常补电物品或数量已变化')
+            return self._confirm_daily(ocr, consume=True)
         return self.round_by_find_and_click_area(self.last_screenshot, '恢复电量', '确认', success_wait=1, retry_wait=0.5)
 
     @node_from(from_name='确认恢复电量')
@@ -167,6 +276,26 @@ class RestoreCharge(ZOperation):
         战斗后点“再来一次”触发恢复：“恢复电量”的确认->“快捷使用”的确认
         上个节点已处理“快捷使用”的确认，这个节点处理后续可能出现的确认层
         """
+        if self.record is not None or self.config.daily_charge_only:
+            if self.record is None or self.record.daily_charge is None:
+                return self.round_fail('未找到日常补电记录')
+            if self._daily_receipt_closed:
+                return self.round_success(self.STATUS_VERIFY_DAILY)
+            if not self._same_daily_session():
+                return self.round_fail('日常补电账号或游戏日已变化')
+            ocr = self.ctx.ocr.run_ocr(self.last_screenshot)
+            labels = set(ocr)
+            if has_payment_or_exchange(labels):
+                return self.round_fail('恢复结果存在支付或合成提示')
+            if '快捷使用' in labels:
+                return self.round_retry('等待日常补电结果', wait=0.5)
+            if {'获得', '电量', '确认', str(self.record.daily_charge.gained)} <= labels:
+                if self._daily_button(ocr) is None:
+                    return self.round_fail('恢复结果确认按钮不明确')
+                self._daily_receipt_closed = True
+                self.round_by_find_and_click_area(self.last_screenshot, '恢复电量', '确认', success_wait=0.5)
+            return self.round_success(self.STATUS_VERIFY_DAILY)
+
         for area_name in ('标题-获得', '标题-快捷使用'):
             result = self.round_by_find_area(self.last_screenshot, '恢复电量', area_name)
             if not result.is_success:

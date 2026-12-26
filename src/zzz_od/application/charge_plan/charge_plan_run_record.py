@@ -1,6 +1,8 @@
 import time
 
 from one_dragon.base.operation.application_run_record import AppRunRecord
+from zzz_od.application.charge_plan.charge_plan_config import ChargePlanConfig
+from zzz_od.application.charge_plan.daily_charge import DailyCharge, Resources
 
 
 class ChargePlanRunRecord(AppRunRecord):
@@ -13,6 +15,45 @@ class ChargePlanRunRecord(AppRunRecord):
             instance_idx=instance_idx,
             game_refresh_hour_offset=game_refresh_hour_offset
         )
+        self.daily_charge: DailyCharge | None = None
+        self.daily_left: int = 0
+        self.daily_dt: str = ''
+        self.challenge_config: ChargePlanConfig | None = None
+        self.daily_challenge: bool = False
+
+    def can_plan_daily_charge(self, instance_idx: int) -> bool:
+        """同一账号同一日常进度只能确认一次。等待核对上次消耗时不再补电。"""
+        previous = self.get('daily_restore', {})
+        return (
+            instance_idx == self.instance_idx and self.daily_dt == self.get_current_dt()
+            and 0 < self.daily_left <= 60 and self.get('daily_charge_done_dt') != self.daily_dt
+            and (previous.get('dt') != self.daily_dt
+                 or ('expected' not in previous and self.daily_left < previous.get('left', 0)))
+        )
+
+    def begin_daily_restore(self, instance_idx: int) -> bool:
+        """先保存本次预期变化，防止确认后中断导致重复消耗。"""
+        if self.daily_charge is None or not self.can_plan_daily_charge(instance_idx):
+            return False
+        if not self.file_path:
+            return False
+        self.update('daily_restore', {
+            'dt': self.daily_dt, 'left': self.daily_left, 'expected': list(self.daily_charge.after),
+        })
+        return True
+
+    def verify_daily_restore(self, resources: Resources) -> bool:
+        previous = self.get('daily_restore', {})
+        if self.daily_dt != self.get_current_dt():
+            return False
+        if previous.get('dt') != self.daily_dt or 'expected' not in previous:
+            return True
+        charge, reserve, cells = previous['expected']
+        # 核对两项库存，切回手册期间可能自然恢复 1 点电量。
+        if resources[1:] != (reserve, cells) or resources[0] not in (charge, charge + 1):
+            return False
+        self.update('daily_restore', {'dt': previous['dt'], 'left': previous['left']})
+        return True
 
     def check_and_update_status(self) -> None:  # 每次都运行
         self.reset_record()

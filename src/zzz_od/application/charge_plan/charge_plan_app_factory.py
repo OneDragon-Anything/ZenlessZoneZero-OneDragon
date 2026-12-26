@@ -22,7 +22,7 @@ class ChargePlanAppFactory(ApplicationFactory):
         self.ctx: ZContext = ctx
 
     def create_application(self, instance_idx: int, group_id: str) -> Application:
-        return ChargePlanApp(self.ctx)
+        return ChargePlanApp(self.ctx, group_id=group_id)
 
     def create_config(
         self, instance_idx: int, group_id: str
