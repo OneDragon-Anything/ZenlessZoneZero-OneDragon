@@ -119,6 +119,15 @@ class ConditionalOperatorLoader:
             list[StateHandler]: 加载模板后的状态处理器列表
         """
         if handler.state_template is not None:  # 当前是一个模板
+            if (
+                handler.states.strip()
+                or (handler.interrupt_states is not None and handler.interrupt_states.strip())
+                or len(handler.sub_handlers) > 0
+                or len(handler.operations) > 0
+            ):
+                raise ValueError(
+                    f'状态处理器模板 {handler.state_template} 不能与 states / interrupt_states / sub_handlers / operations 同级共存，请使用 sub_handlers 包裹'
+                )
             if handler.state_template in usage_states_handler_templates:
                 raise ValueError('状态处理器模板循环引用 ' + handler.state_template)
             usage_states_handler_templates.add(handler.state_template)
