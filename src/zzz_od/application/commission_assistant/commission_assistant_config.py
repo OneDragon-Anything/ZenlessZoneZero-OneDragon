@@ -99,3 +99,30 @@ class CommissionAssistantConfig(ApplicationConfig):
     @sleep_after_empty_screen.setter
     def sleep_after_empty_screen(self, new_value: float) -> None:
         self.update('sleep_after_empty_screen', new_value)
+
+    @property
+    def task_hosting_mode(self) -> bool:
+        """是否开启任务托管模式（自动传送、追踪寻路、交互、对话与自动战斗直至任务完成）。"""
+        return self.get('task_hosting_mode', False)
+
+    @task_hosting_mode.setter
+    def task_hosting_mode(self, new_value: bool) -> None:
+        self.update('task_hosting_mode', new_value)
+
+    @property
+    def task_hosting_max_stuck_times(self) -> int:
+        """任务托管模式下单次寻路允许的最大连续脱困次数。"""
+        return self.get('task_hosting_max_stuck_times', 6)
+
+    @task_hosting_max_stuck_times.setter
+    def task_hosting_max_stuck_times(self, new_value: int) -> None:
+        self.update('task_hosting_max_stuck_times', new_value)
+
+    @property
+    def hdd_hard_sweep_mode(self) -> bool:
+        """HDD 困难委托扫荡模式：从第一章起依次扫荡所有未通关的剧情委托（困难模式），沿用默认编队。"""
+        return self.get('hdd_hard_sweep_mode', False)
+
+    @hdd_hard_sweep_mode.setter
+    def hdd_hard_sweep_mode(self, new_value: bool) -> None:
+        self.update('hdd_hard_sweep_mode', new_value)
