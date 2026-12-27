@@ -20,7 +20,7 @@ import time
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime
-from enum import Enum
+from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -109,7 +109,7 @@ def _validate_pc_rect(pc_rect: list[int]) -> str | None:
     return None
 
 
-class RunState(str, Enum):
+class RunState(StrEnum):
     """运行槽状态。
 
     IDLE:从未运行;RUNNING:operation 活(含 stop 后退出中的间隙,统一报 RUNNING);
@@ -123,7 +123,7 @@ class RunState(str, Enum):
     STOPPED = 'stopped'
 
 
-class RunType(str, Enum):
+class RunType(StrEnum):
     """运行单元类型:app 路径委托 run_application,op 路径槽自管生命周期。"""
 
     APPLICATION = 'application'
@@ -728,7 +728,7 @@ class ZzzBackendContext:
             raise _screen_not_found_error(self._ctx.screen_loader, screen_name, e) from e
         action = screen_info.upsert_area(area)
         if not self._ctx.screen_loader.save_screen(screen_info):
-            raise ScreenInfoError('画面保存失败：请确认配置已成功加载，检查 ID、名称及文件写入权限')
+            raise ScreenInfoError('画面保存失败，请检查画面配置和写入权限')
         return AreaMutationResult(screen_name=screen_name, area_name=area_name,
                                   action=action, area_count=len(screen_info.area_list))
 
@@ -759,7 +759,7 @@ class ZzzBackendContext:
         if not screen_info.remove_area_by_name(area_name):
             raise ScreenInfoError(f'未找到 area: {area_name}')
         if not self._ctx.screen_loader.save_screen(screen_info):
-            raise ScreenInfoError('画面保存失败：请确认配置已成功加载，检查 ID、名称及文件写入权限')
+            raise ScreenInfoError('画面保存失败，请检查画面配置和写入权限')
         return AreaMutationResult(screen_name=screen_name, area_name=area_name,
                                   action='deleted', area_count=len(screen_info.area_list))
 
@@ -821,7 +821,7 @@ class ZzzBackendContext:
         screen_id = screen_info.screen_id
         removed_area_count = len(screen_info.area_list)
         if not loader.delete_screen(screen_id):
-            raise ScreenInfoError(f'删除画面失败，请检查文件是否被占用或日志详情: {screen_name}')
+            raise ScreenInfoError(f'删除画面失败: {screen_name}')
         # 被删画面若是加载器记着的当前 / 上一个画面,两条记录是画面识别的扩散起点:留着则下一次识别在第一个节点就取不到
         # 画面档、抛裸异常,agent 也没有干净的办法把记录拨回去,所以清掉。不走 update_current_screen_name(None)——它会把
         # 当前值抄给「上一个」,抄过去的还是被删画面名。标定见 zzz-od-test/test/zzz_od/backend/backend_context/test_delete_screen.py
@@ -875,7 +875,7 @@ class ZzzBackendContext:
             'app_id': app_id or '', 'pc_alt': pc_alt, 'area_list': [],
         })
         if not loader.save_screen(screen_info):
-            raise ScreenInfoError('画面保存失败：请确认配置已成功加载，检查 ID、名称及文件写入权限')
+            raise ScreenInfoError('画面保存失败，请检查画面配置和写入权限')
         return ScreenCreateResult(screen_id=screen_id, screen_name=screen_name)
 
     def list_screen_names(self) -> list[str]:

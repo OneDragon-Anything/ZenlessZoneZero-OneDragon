@@ -634,12 +634,7 @@ class DevtoolsScreenManageInterface(VerticalScrollInterface, HistoryMixin):
             return
 
         if not self.ctx.screen_loader.save_screen(self.chosen_screen):
-            self.show_info_bar(
-                '保存失败',
-                '画面未保存，请检查加载状态、ID、名称及文件写入权限',
-                icon=InfoBarIcon.ERROR,
-                duration=5000,
-            )
+            self.show_info_bar('保存失败', '请检查画面 ID、名称和写入权限', icon=InfoBarIcon.ERROR)
             return
         self._existed_yml_update.signal.emit()
 
@@ -647,17 +642,10 @@ class DevtoolsScreenManageInterface(VerticalScrollInterface, HistoryMixin):
         """删除。"""
         if self.chosen_screen is None:
             return
-        # 编辑框的 ID 尚未保存，可能指向另一个画面。新建草稿没有可删除的分档。
+        # 编辑框里的 ID 可能还未保存，新建草稿只需结束编辑。
         original_id = self.chosen_screen.old_screen_id
-        if original_id and not self.ctx.screen_loader.delete_screen(
-            original_id, expected_path=self.chosen_screen.source_path,
-        ):
-            self.show_info_bar(
-                '删除失败',
-                '删除未完成，请检查加载状态、分档及合并缓存的写入权限',
-                icon=InfoBarIcon.ERROR,
-                duration=5000,
-            )
+        if original_id and not self.ctx.screen_loader.delete_screen(original_id):
+            self.show_info_bar('删除失败', '请检查画面配置和写入权限', icon=InfoBarIcon.ERROR)
             return
         self.chosen_screen = None
         self._whole_update.signal.emit()
@@ -1255,19 +1243,8 @@ class DevtoolsScreenManageInterface(VerticalScrollInterface, HistoryMixin):
             self._update_area_param_display()
 
     def _on_merge_clicked(self) -> None:
-        if not self.ctx.screen_loader.reload(from_separated_files=True):
-            log.error('画面配置重载失败，保留现有配置，未保存')
-            self.show_info_bar(
-                '重载失败',
-                '画面配置未重新加载：配置解析失败，已保留原有画面',
-                icon=InfoBarIcon.ERROR,
-                duration=5000,
-            )
-            return
-        if not self.ctx.screen_loader.save(reload_after_save=False):
-            self.show_info_bar(
-                '保存失败', '分档已加载，未能更新合并缓存，请检查文件权限后重试',
-                icon=InfoBarIcon.ERROR, duration=5000,
-            )
+        loader = self.ctx.screen_loader
+        if not loader.reload(from_separated_files=True) or not loader.save(reload_after_save=False):
+            self.show_info_bar('更新失败', '请检查画面配置和写入权限', icon=InfoBarIcon.ERROR)
             return
         self._existed_yml_update.signal.emit()

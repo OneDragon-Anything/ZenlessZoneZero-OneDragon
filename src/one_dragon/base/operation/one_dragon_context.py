@@ -305,14 +305,11 @@ class OneDragonContext(ContextEventBus, OneDragonEnvContext):
             self.run_context.registry_application(factories)
 
     def _plugin_screen_dirs(self) -> list[tuple[Path, str]]:
-        """插件画面来源：各插件 const 里 SCREEN_INFO_DIR 声明的目录及其 app_id。
-
-        空串表示插件不附带画面；这里不做 is_dir 过滤，目录是否存在由 ScreenContext 校验。
-        """
+        """注册表随插件安装和卸载变化，空目录声明表示不附带画面。"""
         return [
-            (plugin_info.plugin_dir / plugin_info.screen_info_dir, plugin_info.app_id)
-            for plugin_info in self.factory_manager.plugin_infos
-            if plugin_info.plugin_dir is not None and plugin_info.screen_info_dir != ''
+            (info.plugin_dir / info.screen_info_dir, info.app_id)
+            for info in self.factory_manager.plugin_infos
+            if info.plugin_dir is not None and info.screen_info_dir
         ]
 
     def request_application_registration_refresh(self) -> bool:
@@ -381,9 +378,7 @@ class OneDragonContext(ContextEventBus, OneDragonEnvContext):
         if factories:
             self.run_context.registry_application(factories)
 
-        # 只重建插件画面层：来源由 screen_loader 的回调现取 plugin_infos，不重载主配置。
-        if not self.screen_loader.reload_extra_screens():
-            log.error('插件画面重建失败，保留现有插件画面')
+        self.screen_loader.reload_extra_screens()
 
         # 更新默认应用组
         self.app_group_manager.set_default_apps(self.run_context.default_group_apps)
@@ -446,7 +441,6 @@ class OneDragonContext(ContextEventBus, OneDragonEnvContext):
             self.init_ocr()
 
             if not self.screen_loader.reload():
-                log.error('画面配置加载失败，保留现有配置')
                 self.dispatch_event(
                     ContextNotifyEvent.EVENT_ID,
                     ContextNotifyEvent.error('画面配置', '画面配置加载失败，已暂停画面写入，请修复配置后重新加载'),

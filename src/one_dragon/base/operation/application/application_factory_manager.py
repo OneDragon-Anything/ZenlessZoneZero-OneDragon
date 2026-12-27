@@ -622,7 +622,7 @@ class ApplicationFactoryManager:
             return ''
         path = Path(value)
         # anchor 非空代表带盘符或盘根前缀（如 C:outside、\\outside），拼接时会逃出 plugin_dir
-        if path.is_absolute() or path.anchor != '' or '..' in path.parts or path == Path('.'):
+        if path.anchor or '..' in path.parts or not path.parts:
             raise ImportError(f"插件 {app_id} 的 {attr} 必须是相对路径，且指向插件目录下的子目录")
         return value
 
