@@ -9618,7 +9618,10 @@
       "operations":
       - "op_name": "设置状态"
         "state": "自定义-合轴时间"
-      "states": "[自定义-卡芙卡-长按普攻中, -10, 0]"
+      - "op_name": "清除状态"
+        "state_list":
+        - "自定义-卡芙卡-长按普攻中"
+      "states": "[自定义-卡芙卡-长按普攻中, -5, 0] & ![角色切换-冷却中]"
     - "debug_name": "有终结技就放"
       "operations":
       - "op_name": "设置状态"
@@ -9634,7 +9637,7 @@
         "seconds": 1
       "states": "[按键可用-终结技]"
     - "debug_name": "即兴宣奏大于90长按普攻"
-      "interrupt_states": "[卡芙卡-即兴宣奏]{0, 90}"
+      "interrupt_states": "[卡芙卡-即兴宣奏]{0, 79} | ([自定义-卡芙卡-长按普攻中, -5, 0] & ![角色切换-冷却中])"
       "operations":
       - "op_name": "设置状态"
         "seconds": 6
@@ -20314,7 +20317,10 @@
       "operations":
       - "op_name": "设置状态"
         "state": "自定义-合轴时间"
-      "states": "[自定义-卡芙卡-长按普攻中, -10, 0]"
+      - "op_name": "清除状态"
+        "state_list":
+        - "自定义-卡芙卡-长按普攻中"
+      "states": "[自定义-卡芙卡-长按普攻中, -5, 0] & ![角色切换-冷却中]"
     - "debug_name": "有终结技就放"
       "operations":
       - "op_name": "设置状态"
@@ -20330,7 +20336,7 @@
         "seconds": 1
       "states": "[按键可用-终结技]"
     - "debug_name": "即兴宣奏大于90长按普攻"
-      "interrupt_states": "[卡芙卡-即兴宣奏]{0, 90}"
+      "interrupt_states": "[卡芙卡-即兴宣奏]{0, 79} | ([自定义-卡芙卡-长按普攻中, -5, 0] & ![角色切换-冷却中])"
       "operations":
       - "op_name": "设置状态"
         "seconds": 6
