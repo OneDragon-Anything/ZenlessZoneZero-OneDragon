@@ -6,6 +6,7 @@ if not getattr(sys, 'frozen', False):
     import atexit
     import base64
     import builtins
+    import certifi
     import contextlib
     import copy
     import csv
@@ -50,6 +51,7 @@ if not getattr(sys, 'frozen', False):
     import signal
     import smtplib
     import soundcard
+    import ssl
     import stat
     import string
     import subprocess
