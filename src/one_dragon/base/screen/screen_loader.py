@@ -105,7 +105,6 @@ class ScreenContext:
             return True
 
         log.info('加载画面配置，分档模式: %s', from_separated_files, stacklevel=2)
-        self._base_loaded = False
         try:
             if from_separated_files or not self.merge_yml_file_path.exists():
                 data = [
@@ -132,7 +131,7 @@ class ScreenContext:
 
     def load_extra_screen_dir(self, dir_path: str, default_app_id: str = '') -> bool:
         """兼容未通过应用注册表提供画面的插件。"""
-        self._manual_dirs[Path(dir_path)] = default_app_id
+        self._manual_dirs[Path(dir_path).resolve()] = default_app_id
         return self.reload_extra_screens()
 
     def reload_extra_screens(self) -> bool:
@@ -149,7 +148,7 @@ class ScreenContext:
         """基础画面优先，插件之间按目录和文件名顺序保留第一个匹配。"""
         sources = self._manual_dirs.copy()
         if self._extra_screen_source:
-            sources.update(self._extra_screen_source())
+            sources.update((directory.resolve(), app_id) for directory, app_id in self._extra_screen_source())
         paths: dict[str, Path] = {}
         for directory, app_id in sorted(sources.items()):
             for path in sorted(directory.glob('*.yml')):
@@ -223,10 +222,15 @@ class ScreenContext:
                 del screens[old_id]
             screens[key] = ScreenInfo(deepcopy(data))
             self._write_yaml(path, data)
+            if old_path and path != old_path:
+                try:
+                    old_path.unlink(missing_ok=True)
+                except OSError:
+                    # 旧分档被占用时，不能让新分档挡住下次改名。
+                    path.unlink(missing_ok=True)
+                    raise
             if not plugin_path:
                 self._write_cache(screens)
-            if old_path and path != old_path:
-                old_path.unlink(missing_ok=True)
         except (OSError, ValueError, yaml.YAMLError):
             log.exception('保存画面失败: %s', key)
             return False
