@@ -1,0 +1,19 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+python="$PWD/.install/macos/env/bin/python"
+if [[ ! -x "$python" ]]; then
+    echo "请先运行 tools/macos/setup.sh" >&2
+    exit 1
+fi
+unset PYTHONHOME
+export PYTHONNOUSERSITE=1 PYTHONPATH="$PWD/src" PYTHONDONTWRITEBYTECODE=1
+if [[ "${1:-}" == test ]]; then
+    [[ -d zzz-od-test/test ]] || { echo '请先按部署指南检出 zzz-od-test 测试库' >&2; exit 1; }
+    "$python" -c 'import pytest' 2>/dev/null || { echo '请先运行 tools/macos/setup.sh --dev' >&2; exit 1; }
+    shift
+    export QT_QPA_PLATFORM=offscreen QT_PLUGIN_PATH="$PWD/.install/macos/qt-plugins"
+    export RUN_INTEGRATION_TESTS=1
+    exec "$python" -m pytest zzz-od-test/test "$@"
+fi
+exec "$python" tools/macos/service.py "$@"

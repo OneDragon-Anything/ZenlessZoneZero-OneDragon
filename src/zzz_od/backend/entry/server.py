@@ -7,22 +7,24 @@
 
 import argparse
 import asyncio
+import sys
 from typing import TYPE_CHECKING
 
 import uvicorn
 
 from one_dragon.utils.log_utils import log
 from zzz_od.backend.backend_context import ZzzBackendContext
+from zzz_od.backend.entry import DEFAULT_HOST, DEFAULT_PORT
 from zzz_od.backend.http.routes import register_http_routes
 from zzz_od.backend.mcp.app import create_mcp_server
-from zzz_od.context.zzz_context import ZContext
+
+if sys.platform == 'darwin':
+    from zzz_od.macos.context import MacCloudContext as ZContext
+else:
+    from zzz_od.context.zzz_context import ZContext
 
 if TYPE_CHECKING:
     from starlette.applications import Starlette
-
-DEFAULT_HOST = "127.0.0.1"
-DEFAULT_PORT = 23001
-
 
 def create_app(backend: ZzzBackendContext) -> "Starlette":
     """装配应用：同一 MCPServer 同时挂 MCP tool 与 ``/game/*`` custom_route。
@@ -79,6 +81,8 @@ def main() -> None:
     parser.add_argument("--host", default=DEFAULT_HOST, help="监听地址")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="监听端口")
     args = parser.parse_args()
+    if sys.platform == 'darwin' and args.host not in ('127.0.0.1', 'localhost', '::1'):
+        parser.error('macOS 云游戏服务只支持本机回环地址')
     asyncio.run(_serve(args.host, args.port))
 
 

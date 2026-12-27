@@ -13,7 +13,6 @@ try:
     from one_dragon.base.operation.one_dragon_context import ContextInstanceEventEnum
     from one_dragon.utils import app_utils, os_utils
     from one_dragon.utils.i18_utils import gt
-    from one_dragon_qt.overlay.overlay_manager import OverlayManager
     from one_dragon_qt.services.styles_manager import OdQtStyleSheet
     from one_dragon_qt.view.context_event_signal import ContextEventSignal
     from one_dragon_qt.windows.main_app_window_base import MainAppWindowBase
@@ -24,17 +23,17 @@ try:
 
 
     class CtxInitRunner(QThread):
-        finished = Signal()
+        initialized = Signal()
 
         def __init__(self, ctx: ZContext, window: MainAppWindowBase, parent=None):
             super().__init__(parent)
             self.ctx = ctx
-            self._window = window
+            # 插件扫描在后台执行，设置缓存和导航栈由窗口线程更新。
+            self.initialized.connect(window.app_setting_manager.discover_async)
 
         def run(self):
             self.ctx.init()
-            self._window.on_ctx_ready()
-            self.finished.emit()
+            self.initialized.emit()
 
 
     class CheckVersionRunner(QThread):
@@ -91,9 +90,12 @@ try:
             self._launch_timer.timeout.connect(self._after_app_launch)
             self._launch_timer.start(2000)  # 2秒后发送，确保UI完全渲染
 
-            self.overlay_manager = OverlayManager.create(self.ctx, parent=self)
-            if self.overlay_manager is not None:
-                self.overlay_manager.start()
+            if sys.platform == 'win32':
+                from one_dragon_qt.overlay.overlay_manager import OverlayManager
+
+                self.overlay_manager = OverlayManager.create(self.ctx, parent=self)
+                if self.overlay_manager is not None:
+                    self.overlay_manager.start()
 
         # 继承初始化函数
         def init_window(self):
@@ -149,9 +151,10 @@ try:
             self.add_sub_interface(ZStandaloneAppInterface(self.ctx, parent=self))
 
             # 画中画
-            from one_dragon_qt.widgets.pip_button import PipButton
-            self.pip_btn = PipButton(self.ctx, parent=self)
-            self.add_nav_widget(self.pip_btn)
+            if sys.platform == 'win32':
+                from one_dragon_qt.widgets.pip_button import PipButton
+                self.pip_btn = PipButton(self.ctx, parent=self)
+                self.add_nav_widget(self.pip_btn)
 
             # 点赞
             from one_dragon_qt.view.like_interface import LikeInterface
@@ -294,6 +297,8 @@ except Exception:
 # 初始化应用程序，并启动主窗口
 def main() -> None:
     if _init_error is not None:
+        if sys.platform != 'win32':
+            sys.exit(_init_error)
         # 显示错误弹窗，询问用户是否打开排障文档
         error_message = f"启动一条龙失败,报错信息如下:\n{stack_trace}\n\n是否打开排障文档查看解决方案?"
         # MB_ICONERROR | MB_OKCANCEL = 0x10 | 0x01 = 0x11
@@ -312,7 +317,13 @@ def main() -> None:
     app = QApplication(sys.argv)
     app.setAttribute(Qt.ApplicationAttribute.AA_DontCreateNativeWidgetSiblings)
 
-    _ctx = ZContext()
+    if sys.platform == 'darwin':
+        from zzz_od.macos.desktop import MacDesktopContext
+
+        _ctx = MacDesktopContext()
+        app.setApplicationName('绝区零一条龙')
+    else:
+        _ctx = ZContext()
 
     # 设置主题
     setTheme(Theme[_ctx.custom_config.theme.upper()])

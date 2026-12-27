@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import sys
+
 from pynput import keyboard
 from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtGui import QKeyEvent
@@ -12,6 +14,10 @@ from qfluentwidgets import (
     SubtitleLabel,
 )
 
+from one_dragon.base.controller.pc_button.pc_button_utils import (
+    KeyboardListener,
+    shortcut_key_names,
+)
 from one_dragon.utils.i18_utils import gt
 from zzz_od.gui.view.devtools.agent_template_widgets import ShortcutButton
 
@@ -50,21 +56,20 @@ def hotkey_keys(value: str) -> list[str]:
     """显示用的按键列表，例如 'ctrl+f8' -> ['Ctrl', 'F8']。"""
     if not value:
         return []
-    return [p.capitalize() if p in MODIFIER_ORDER or len(p) > 3 else p.upper() for p in value.split('+')]
+    parts = value.split('+')
+    labels = {'win': 'Cmd', 'alt': 'Option'} if sys.platform == 'darwin' else {}
+    return [labels.get(p, p.capitalize() if p in MODIFIER_ORDER or len(p) > 3 else p.upper()) for p in parts]
 
 
-def key_to_name(key: keyboard.Key | keyboard.KeyCode | None) -> str | None:
-    """按键转为名称。字母和数字优先用虚拟键码，按住 Ctrl 时 char 会变成控制字符。"""
+def key_to_name(key: keyboard.Key | keyboard.KeyCode | None, names: dict[int, str]) -> str | None:
+    """组合键使用当前平台的基础键名，不受 Shift、Ctrl 等修饰键影响。"""
     if key is None:
         return None
     if isinstance(key, keyboard.Key):
         return key.name.lower()
     vk = getattr(key, 'vk', None)
-    if vk is not None:
-        if 0x30 <= vk <= 0x39 or 0x41 <= vk <= 0x5A:
-            return chr(vk).lower()
-        if 0x60 <= vk <= 0x69:
-            return f'numpad_{vk - 0x60}'
+    if vk in names:
+        return names[vk]
     if key.char and key.char.isprintable():
         return key.char.lower()
     return f'vk_{vk}' if vk is not None else None
@@ -84,6 +89,7 @@ class HotkeyListener(QObject):
         self._modifiers: set[str] = set()
         self._pressed: set[str] = set()
         self._listener: keyboard.Listener | None = None
+        self._key_names: dict[int, str] = {}
 
     @property
     def is_running(self) -> bool:
@@ -94,7 +100,8 @@ class HotkeyListener(QObject):
             return
         self._modifiers.clear()
         self._pressed.clear()
-        self._listener = keyboard.Listener(on_press=self._on_press, on_release=self._on_release)
+        self._key_names = shortcut_key_names()
+        self._listener = KeyboardListener(on_press=self._on_press, on_release=self._on_release)
         self._listener.start()
 
     def stop(self) -> None:
@@ -114,7 +121,7 @@ class HotkeyListener(QObject):
                 self.combo_changed.emit('+'.join(self._current_modifiers()))
             return
 
-        name = key_to_name(key)
+        name = key_to_name(key, self._key_names)
         if name is None or name in self._pressed:  # 长按会重复触发 只处理第一次
             return
         self._pressed.add(name)
@@ -131,7 +138,7 @@ class HotkeyListener(QObject):
         if modifier is not None:
             self._modifiers.discard(modifier)
             return
-        name = key_to_name(key)
+        name = key_to_name(key, self._key_names)
         if name is not None:
             self._pressed.discard(name)
 

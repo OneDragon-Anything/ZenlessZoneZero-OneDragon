@@ -1,0 +1,19 @@
+screen_id: cloud_shiyu_preparation
+screen_name: 云绝区零-式舆防线准备
+pc_alt: false
+area_list:
+- area_name: 交换配队
+  text: 交换配队
+  pc_rect: [1200, 992, 1520, 1060]
+  id_mark: true
+  lcs_percent: 1.0
+- area_name: 挑战目标
+  text: 挑战目标
+  pc_rect: [100, 555, 345, 660]
+  id_mark: true
+  lcs_percent: 1.0
+- area_name: 返回
+  template_sub_dir: menu
+  template_id: back
+  pc_rect: [62, 10, 163, 97]
+  goto_list: [大世界-普通]

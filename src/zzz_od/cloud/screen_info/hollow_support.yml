@@ -1,0 +1,15 @@
+screen_id: cloud_hollow_support
+screen_name: 云绝区零-代理人加入队伍
+pc_alt: false
+area_list:
+- area_name: 加入队伍
+  text: 加入队伍
+  pc_rect: [670, 465, 1250, 575]
+  id_mark: true
+  lcs_percent: 1.0
+- area_name: 返回
+  text: 确认
+  pc_rect: [870, 584, 1050, 675]
+  id_mark: true
+  lcs_percent: 1.0
+  goto_list: [零号空洞-事件]

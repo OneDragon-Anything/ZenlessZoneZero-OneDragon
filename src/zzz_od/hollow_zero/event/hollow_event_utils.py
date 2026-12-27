@@ -1,6 +1,8 @@
+from __future__ import annotations
+
 import difflib
 import time
-from typing import List, Optional
+from typing import TYPE_CHECKING, List, Optional
 
 import cv2
 from cv2.typing import MatLike
@@ -14,13 +16,15 @@ from one_dragon.base.screen.screen_utils import FindAreaResultEnum
 from one_dragon.utils import cv2_utils, str_utils
 from one_dragon.utils.i18_utils import gt
 from one_dragon.utils.log_utils import log
-from zzz_od.context.zzz_context import ZContext
 from zzz_od.hollow_zero.event.event_ocr_result_handler import EventOcrResultHandler
 from zzz_od.hollow_zero.game_data.hollow_zero_event import (
     HallowZeroEvent,
     HollowZeroSpecialEvent,
 )
-from zzz_od.operation.zzz_operation import ZOperation
+
+if TYPE_CHECKING:
+    from zzz_od.context.zzz_context import ZContext
+    from zzz_od.operation.zzz_operation import ZOperation
 
 
 def check_event_at_right(ctx: ZContext, screen: MatLike, ignore_events: set[str]) -> str | None:

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import importlib
 import sys
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from types import ModuleType
 from typing import TYPE_CHECKING, Any
 
@@ -602,9 +602,9 @@ class ApplicationFactoryManager:
         key_sim_dir = getattr(const_module, 'KEY_SIM_DIR', '')
         if not isinstance(key_sim_dir, str):
             raise ImportError(f"插件 {factory.app_id} 的 KEY_SIM_DIR 必须是字符串")
-        key_sim_path = Path(key_sim_dir)
-        # anchor 非空代表带盘符或盘根前缀（如 C:outside、\outside），拼接时会逃出 plugin_dir
-        if key_sim_path.is_absolute() or key_sim_path.anchor != '' or '..' in key_sim_path.parts:
+        # 插件可跨平台分发；同时识别两种分隔符、盘符和 POSIX 根目录。
+        key_sim_path = PureWindowsPath(key_sim_dir)
+        if key_sim_path.anchor or '..' in key_sim_path.parts:
             raise ImportError(f"插件 {factory.app_id} 的 KEY_SIM_DIR 必须是相对路径")
         plugin_info.key_sim_dir = key_sim_dir
 

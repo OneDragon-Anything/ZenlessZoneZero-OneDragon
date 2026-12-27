@@ -1,11 +1,24 @@
 from __future__ import annotations
 
 from functools import cached_property
+from typing import TYPE_CHECKING
 
 from one_dragon.base.operation.one_dragon_context import OneDragonContext
+from zzz_od.cloud.client import configure_cloud_client, get_cloud_session
+
+if TYPE_CHECKING:
+    from zzz_od.controller.zzz_pc_controller import ZPcController
 
 
 class ZContext(OneDragonContext):
+    fixed_cloud_client = False
+
+    @property
+    def is_game_window_ready(self) -> bool:
+        if not super().is_game_window_ready:
+            return False
+        session = get_cloud_session(self)
+        return session is None or session.is_ready()
 
     def __init__(self,):
 
@@ -114,22 +127,31 @@ class ZContext(OneDragonContext):
 
         new_win_title = self._get_win_title()
         controller.set_window_title(new_win_title)
+        screens_changed = configure_cloud_client(self, controller)
         controller.sync_game_config(self.game_config)
+        if screens_changed:
+            self.auto_battle_context.init_screen_area()
 
     def init_controller(self) -> None:
         from one_dragon.base.config.game_account_config import GamePlatformEnum
         if self.game_account_config.platform == GamePlatformEnum.PC.value.value:
             if self.controller is not None:
                 self.controller.cleanup_after_app_shutdown()
-            from zzz_od.controller.zzz_pc_controller import ZPcController
-            self.controller: ZPcController = ZPcController(
-                game_config=self.game_config,
-                screenshot_method=self.env_config.screenshot_method,
-                standard_width=self.project_config.screen_standard_width,
-                standard_height=self.project_config.screen_standard_height
-            )
+            self.controller = self.create_pc_controller()
             # 初始化窗口标题
             self.controller.set_window_title(self._get_win_title())
+            if configure_cloud_client(self, self.controller) and self.ready_for_application:
+                self.auto_battle_context.init_screen_area()
+
+    def create_pc_controller(self) -> ZPcController:
+        """创建设备，初始化窗口、识别服务与实例配置由调用方统一完成。"""
+        from zzz_od.controller.zzz_pc_controller import ZPcController
+        return ZPcController(
+            game_config=self.game_config,
+            screenshot_method=self.env_config.screenshot_method,
+            standard_width=self.project_config.screen_standard_width,
+            standard_height=self.project_config.screen_standard_height,
+        )
 
     def init_for_application(self) -> None:
         self.map_service.reload()  # 传送需要用的数据

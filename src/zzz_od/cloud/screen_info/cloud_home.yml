@@ -1,0 +1,24 @@
+screen_id: cloud_home
+screen_name: 云绝区零-首页
+pc_alt: false
+area_list:
+- area_name: 开始游戏
+  area_type: text
+  id_mark: true
+  pc_rect:
+  - 1480
+  - 935
+  - 1870
+  - 1050
+  text: 开始游戏
+  lcs_percent: 1.0
+- area_name: 免费时长
+  area_type: text
+  id_mark: true
+  pc_rect:
+  - 490
+  - 912
+  - 718
+  - 1058
+  text: 免费时长
+  lcs_percent: 1.0

@@ -1,6 +1,23 @@
+import sys
 from functools import lru_cache
 
 from pynput import keyboard, mouse
+
+if sys.platform == 'darwin':
+    from one_dragon.base.controller.pc_button.macos_keyboard import (
+        NUMPAD_NAMES,
+        KeyboardListener,
+        shortcut_key_names,
+    )
+else:
+    KeyboardListener = keyboard.Listener
+    NUMPAD_NAMES = {96 + i: f'numpad_{i}' for i in range(10)}
+
+    def shortcut_key_names() -> dict[int, str]:
+        # Ctrl 组合键可能只产生控制字符。Windows 的数字和字母键码与 ASCII 一致。
+        return {ord(c): c.lower() for c in '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'} | NUMPAD_NAMES
+
+_NUMPAD_CODES = {name: vk for vk, name in NUMPAD_NAMES.items()}
 
 
 @lru_cache
@@ -49,10 +66,14 @@ def get_mouse_button(key: str) -> mouse.Button:
 
 @lru_cache
 def get_keyboard_button(key: str) -> keyboard.KeyCode | keyboard.Key | str:
-    # 处理小键盘数字键: numpad_0 到 numpad_9
-    if key.startswith('numpad_') and len(key) == 8 and key[-1].isdigit():
-        vk_code = 96 + int(key[-1])  # 小键盘0的虚拟键码是96
-        return keyboard.KeyCode.from_vk(vk_code)
+    if key in _NUMPAD_CODES:
+        return keyboard.KeyCode.from_vk(_NUMPAD_CODES[key])
+
+    # PcButtonListener 遇到无字符、无枚举名的物理键时以 vk_N 保存。
+    if key.startswith('vk_') and len(key) <= 6 and key[3:].isdecimal():
+        vk = int(key[3:])
+        if vk < (128 if sys.platform == 'darwin' else 256):
+            return keyboard.KeyCode.from_vk(vk)
 
     if key in keyboard.Key.__members__:
         return keyboard.Key[key]

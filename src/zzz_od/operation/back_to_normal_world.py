@@ -5,10 +5,12 @@ from one_dragon.base.operation.operation_node import operation_node
 from one_dragon.base.operation.operation_round_result import OperationRoundResult
 from one_dragon.utils import str_utils
 from one_dragon.utils.i18_utils import gt
+from zzz_od.cloud.client import get_cloud_session
 from zzz_od.context.zzz_context import ZContext
 from zzz_od.game_data.agent import AgentEnum
 from zzz_od.hollow_zero.event import hollow_event_utils
 from zzz_od.hollow_zero.hollow_exit_by_menu import HollowExitByMenu
+from zzz_od.operation.compendium.close_compendium import try_close_compendium
 from zzz_od.operation.map_transport import MapTransport
 from zzz_od.operation.zzz_operation import ZOperation
 
@@ -59,6 +61,12 @@ class BackToNormalWorld(ZOperation):
                     return self.round_success('传送到录像店')
 
             return self.round_success(status=current_screen)
+
+        session = get_cloud_session(self.ctx)
+        if session is not None:
+            recovery = session.recover_to_world(self, current_screen)
+            if recovery is not None:
+                return recovery
 
         result = self.round_by_goto_screen(screen=self.last_screenshot, screen_name='大世界-普通', retry_wait=None)
         if result.is_success:
@@ -225,28 +233,7 @@ class BackToNormalWorld(ZOperation):
         return None
 
     def check_compendium(self, screen: MatLike) -> OperationRoundResult | None:
-        """
-        判断是否在快捷手册
-        """
-        area = self.ctx.screen_loader.get_area('快捷手册', 'TAB列表')
-
-        tab_list = self.ctx.compendium_service.data.tab_list
-        target_word_list = [gt(i.tab_name, 'game') for i in tab_list]
-        tab_num: int = 0
-
-        ocr_result_list = self.ctx.ocr_service.get_ocr_result_list(
-            image=screen,
-            rect=area.rect,
-        )
-        for mr in ocr_result_list:
-            idx = str_utils.find_best_match_by_difflib(mr.data, target_word_list)
-            if idx is not None and idx >= 0:
-                tab_num += 1
-
-        if tab_num >= 2:  # 找到了多个tab
-            return self.round_by_click_area('快捷手册', '按钮-退出')
-
-        return None
+        return try_close_compendium(self, screen)
 
 
 def _debug() -> None:

@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import TYPE_CHECKING
 
 from cv2.typing import MatLike
@@ -11,6 +14,31 @@ if TYPE_CHECKING:
     from one_dragon.base.controller.drag_timing import DragTiming
 
 
+class ScreenshotUnavailable(RuntimeError):
+    """当前游戏节点需要新画面，但窗口暂时无法提供。"""
+
+
+# 入场、开发工具或其他线程仍可独立查询窗口是否有画面。
+_required_frame_controller: ContextVar[ControllerBase | None] = ContextVar('required_frame_controller', default=None)
+
+
+def retries_missing_frames(controller: ControllerBase | None) -> bool:
+    """兼容未声明截图策略的控制器或旧插件，只有明确启用才等待新帧。"""
+    return getattr(controller, 'retry_on_missing_frame', False) is True
+
+
+@contextmanager
+def game_frame_scope(controller: ControllerBase | None, *, check_game_window: bool) -> Iterator[bool]:
+    """游戏节点可要求同一控制器在本轮（包括节点内再次截图）提供有效帧。"""
+    required = check_game_window and retries_missing_frames(controller)
+    # 入场等子节点允许暂时没有画面，即使外层游戏节点要求新帧。
+    token = _required_frame_controller.set(controller if required else None)
+    try:
+        yield required
+    finally:
+        _required_frame_controller.reset(token)
+
+
 class ScreenshotWithTime:
 
     def __init__(self, screenshot: MatLike, create_time: float):
@@ -19,6 +47,8 @@ class ScreenshotWithTime:
 
 
 class ControllerBase:
+
+    retry_on_missing_frame: bool = False
 
     def __init__(self,
                  screenshot_alive_seconds: float = 5,
@@ -70,6 +100,8 @@ class ControllerBase:
         screenshot_time = time.time()
         screen = self.get_screenshot(independent)
         if screen is None:
+            if _required_frame_controller.get() is self:
+                raise ScreenshotUnavailable
             return screenshot_time, None
         fix_screen = self.fill_uid_black(screen)
 

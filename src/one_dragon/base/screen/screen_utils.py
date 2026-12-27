@@ -288,7 +288,9 @@ def find_and_click_area(
         else:
             return OcrClickResultEnum.OCR_CLICK_FAIL
     else:
-        ctx.controller.click(area.center, pc_alt=area.pc_alt, gamepad_key=area.gamepad_key)
+        clicked = ctx.controller.click(area.center, pc_alt=area.pc_alt, gamepad_key=area.gamepad_key)
+        if clicked is False:
+            return OcrClickResultEnum.OCR_CLICK_FAIL
         return OcrClickResultEnum.OCR_CLICK_SUCCESS
 
 

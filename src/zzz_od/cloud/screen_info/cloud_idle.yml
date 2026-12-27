@@ -1,0 +1,34 @@
+screen_id: cloud_idle
+screen_name: 云绝区零-闲置断开
+pc_alt: false
+area_list:
+- area_name: 连接中断
+  area_type: text
+  id_mark: true
+  pc_rect:
+  - 850
+  - 412
+  - 1070
+  - 484
+  text: 连接中断
+  lcs_percent: 1.0
+- area_name: 闲置提示
+  area_type: text
+  id_mark: true
+  pc_rect:
+  - 751
+  - 480
+  - 1165
+  - 569
+  text: 长时间未操作游戏
+  lcs_percent: 1.0
+- area_name: 退出游戏
+  area_type: text
+  id_mark: true
+  pc_rect:
+  - 740
+  - 573
+  - 1180
+  - 659
+  text: 退出游戏
+  lcs_percent: 1.0
