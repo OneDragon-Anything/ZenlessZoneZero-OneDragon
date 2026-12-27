@@ -633,14 +633,20 @@ class DevtoolsScreenManageInterface(VerticalScrollInterface, HistoryMixin):
         if self.chosen_screen is None:
             return
 
-        self.ctx.screen_loader.save_screen(self.chosen_screen)
+        if not self.ctx.screen_loader.save_screen(self.chosen_screen):
+            self.show_info_bar('保存失败', '请检查画面 ID、名称和写入权限', icon=InfoBarIcon.ERROR)
+            return
         self._existed_yml_update.signal.emit()
 
     def _on_delete_clicked(self) -> None:
         """删除。"""
         if self.chosen_screen is None:
             return
-        self.ctx.screen_loader.delete_screen(self.chosen_screen.screen_id)
+        # 编辑框里的 ID 可能还未保存，新建草稿只需结束编辑。
+        original_id = self.chosen_screen.old_screen_id
+        if original_id and not self.ctx.screen_loader.delete_screen(original_id):
+            self.show_info_bar('删除失败', '请检查画面配置和写入权限', icon=InfoBarIcon.ERROR)
+            return
         self.chosen_screen = None
         self._whole_update.signal.emit()
         self._existed_yml_update.signal.emit()
@@ -1237,6 +1243,8 @@ class DevtoolsScreenManageInterface(VerticalScrollInterface, HistoryMixin):
             self._update_area_param_display()
 
     def _on_merge_clicked(self) -> None:
-        self.ctx.screen_loader.reload(from_separated_files=True)
-        self.ctx.screen_loader.save(reload_after_save=False)
+        loader = self.ctx.screen_loader
+        if not loader.reload(from_separated_files=True) or not loader.save(reload_after_save=False):
+            self.show_info_bar('更新失败', '请检查画面配置和写入权限', icon=InfoBarIcon.ERROR)
+            return
         self._existed_yml_update.signal.emit()

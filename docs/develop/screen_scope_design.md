@@ -44,7 +44,7 @@
 
 ### 自动推导机制
 
-1. **`reload()`** 后自动计算全局集合：`_global_screen_names = {无 app_id 的 screen}`
+1. 加载或刷新画面后自动计算全局集合：`_global_screen_names = {无 app_id 的 screen}`
 2. **应用启动** 时 `enter_scope(app_id)`，自动收集 `app_id` 匹配的局部 screen
 3. **应用停止** 时 `exit_scope()`，恢复全量匹配
 
@@ -136,7 +136,7 @@ class Application(Operation):
 
 ### 路由不变
 
-全局路由表（Floyd）仅在 `reload()` 时计算一次，scope 不影响。
+全局路由表（Floyd）在画面集合变化时重算，scope 不影响。
 `round_by_goto_screen` 使用全局路由表查找路径，scope 仅影响 screen 识别的搜索范围。
 
 ## 6. 向后兼容性
@@ -175,23 +175,12 @@ class Application(Operation):
 
 ## 8. 插件 Screen 加载
 
-### 加载机制
+### 加载与编辑
 
-插件的 screen 通过 `OneDragonContext._load_plugin_screens()` 自动加载：
-
-```
-OneDragonContext.init()
-├── register_application_factory()    ← 扫描插件，填充 plugin_infos
-├── screen_loader.reload()            ← 加载主 screen YAML
-└── _load_plugin_screens()            ← 遍历 plugin_infos → load_extra_screen_dir()
-    └── 对每个插件的 screen_info/ 目录加载 YAML
-        └── 未设 app_id 的 screen 自动使用插件的 app_id
-
-refresh_application_registration()    ← 运行时刷新插件
-├── clear_applications + discover_factories    ← 重新扫描
-├── screen_loader.reload()            ← 重新加载主 YAML
-└── _load_plugin_screens()            ← 重新加载插件 screen
-```
+- 插件可在常量模块声明 `SCREEN_INFO_DIR`，默认是插件下的 `screen_info` 子目录，空串表示不附带画面。
+- 初始化和从分档更新时，先加载基础画面，再从当前注册表取得插件目录。安装、更新或卸载插件时只重建插件画面，沿用已加载的基础画面。
+- `reload(from_memory=True)` 只重算索引、路由和识别范围，保留现有画面和顺序，不访问磁盘。
+- 开发工具和后端编辑副本，保存成功后才更新识别数据。基础画面写入 `<screen_id>.yml` 和合并缓存，插件画面只写所属插件目录。首次成功加载基础画面前禁止写入，后续重载失败仍可编辑和保存上次加载的画面。
 
 ### 插件目录结构
 
@@ -226,16 +215,6 @@ area_list:
 
 ### 冲突处理
 
-- 插件 screen_name 与主 YAML 或其他插件冲突时，跳过并输出警告日志
-- `default_app_id` 仅在 YAML 未显式设置 `app_id` 时使用
-插件的 screen 加载到 `ScreenContext` 后，通过 `app_id` 自动归入局部命名空间，不污染其他应用。
-
-## 9. 文件变更清单
-
-| 文件 | 变更 |
-|------|------|
-| `src/one_dragon/base/screen/screen_info.py` | `ScreenInfo` 新增 `app_id` 字段 |
-| `src/one_dragon/base/screen/screen_loader.py` | `ScreenContext` 新增 scope 管理 API 和 `load_extra_screen_dir` |
-| `src/one_dragon/base/screen/screen_utils.py` | BFS 匹配适配活跃范围 |
-| `src/one_dragon/base/operation/application_base.py` | `Application` 生命周期自动 enter/exit scope |
-| `src/one_dragon/base/operation/one_dragon_context.py` | 新增 `_load_plugin_screens()`，init 和 refresh 时加载插件 screen |
+- 基础画面优先。插件按目录和文件名顺序加载，跳过无效文件和 ID 或名称重复的画面。
+- 插件画面没有显式指定 `app_id` 时，使用所属插件的 `app_id`。
+- 新建或改名不能占用其它画面的 ID、名称或分档。
