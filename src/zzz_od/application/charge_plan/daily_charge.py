@@ -12,13 +12,25 @@ Resources = tuple[int, int, int]
 RESOURCE_CENTERS = (173, 348, 485)
 
 
+def _plain(text: str) -> str:
+    return ''.join(unicodedata.normalize('NFKC', text).split())
+
+
 def has_payment_or_exchange(labels: set[str], *, main_popup: bool = False) -> bool:
     """主弹窗有未选中的菲林选项。购买、支付和合成提示在任一弹窗都不能确认。"""
+    restore = main_popup or bool(labels & {'恢复电量', '快捷使用', '兑换数量', '获得'})
     for raw in labels:
-        text = ''.join(unicodedata.normalize('NFKC', raw).split())
+        text = _plain(raw)
         if main_popup and text == '菲林':
             continue
-        if re.search(r'菲林|底片|丁尼|付|(?<!免)费|扣款|现金|货币|代币|购|价格|金额|充值|合成|道具处理|[¥$]|\d元', text):
+        if text == '兑换数量' or re.fullmatch(r'消耗储蓄电量,可获得等额数量的电量[。.]?', text):
+            continue
+        # OCR 可能只保留金额或“是否消耗”，不能依赖识别到具体货币名。
+        if re.search(r'消耗\d|\d兑换|扣[取减除]|支出|加价|补差|差价|追加|还需|另需', text):
+            return True
+        if restore and re.search(r'消耗|消费|额外|兑换|是否|花销|需花|扣掉', text):
+            return True
+        if re.search(r'菲林|底片|丁尼|水晶|晶体|钻石|结晶|晶石|付|(?<!免)费|扣款|现金|货币|代币|购|价格|金额|充值|合成|道具处理|[¥$]|\d元', text):
             return True
     return False
 
@@ -88,6 +100,8 @@ def daily_charge_left(ocr: dict[str, MatchResultList], *, activity: int | None =
         return None
     if activity == 400:
         return 0
+    if any(re.search(r'(?<!已)领取|可领(?:取)?|待领(?:取)?', text) for text in ocr):
+        return None  # 先领取可得的奖励，再以刷新后的活跃度判断是否需要补电。
     done = _near_number(ocr, '今日消耗60点电量', r'进度[：:]\s*([0-9]{1,2})\s*/\s*60', above=True)
     return 60 - done if done is not None and done <= 60 else None
 
@@ -150,6 +164,12 @@ class DailyCharge:
             return False
         if _near_number(ocr, self.source, r'([0-9]+)', above=True) != self.stock:
             return False
+        # 三件物品各有一行库存。多出没有对应物品的独立数字时不确认。
+        counts = [_near_number(ocr, item, r'([0-9]+)', above=True) for item in ('储蓄电量', '以太电池', '菲林')]
+        if sum(len(boxes) for text, boxes in ocr.items() if _plain(text).isdecimal()) != sum(
+            n is not None for n in counts
+        ):
+            return False
         description = r'取出等量储[蓄备]电量?' if self.source == '储蓄电量' else r'使用后(?:获得|恢复)60点?电量'
         descriptions = [box for text, boxes in ocr.items() if re.fullmatch(description, text) for box in boxes]
         if len(descriptions) != 1 or not .9 <= descriptions[0].confidence <= 1:
@@ -166,9 +186,22 @@ class DailyCharge:
 
     def quick_use(self, labels: set[str], stock: int | None, quantity: int | None) -> bool:
         """快捷使用的物品、库存及游戏建议数量必须与独立估算完全相同。"""
+        item = f'{self.source}×{self.stock}'
+        limits = {'1', str(self.quantity), str(min(self.stock, 240))}
+        # 物品说明有固定数值，OCR 可按行切开。其他数字只能来自数量和滑条端点。
+        description = '当电量达到或超过240点时,每18分钟恢复1点储蓄电量;储蓄电量最多2400点。'
+        for raw in labels:
+            text = _plain(raw)
+            if text == item or raw in limits or not re.search(r'\d', text):
+                continue
+            if self.source == '储蓄电量' and text in description and re.search(r'[\u4e00-\u9fff]', text):
+                continue
+            if self.source == '以太电池' and re.fullmatch(r'使用后(?:获得|恢复)60点?电量[。.]?', text):
+                continue
+            return False
         return (
             stock == self.stock and quantity == self.quantity
-            and {'快捷使用', '兑换数量', f'{self.source}×{self.stock}'} <= labels
+            and {'快捷使用', '兑换数量', item} <= labels
             and not has_payment_or_exchange(labels)
             and sum('×' in text for text in labels) == 1
         )

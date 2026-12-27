@@ -31,6 +31,7 @@ from zzz_od.operation.challenge_mission.check_next_after_battle import (
 from zzz_od.operation.challenge_mission.exit_in_battle import ExitInBattle
 from zzz_od.operation.choose_predefined_team import ChoosePredefinedTeam
 from zzz_od.operation.compendium.notorious_hunt_move import NotoriousHuntMove
+from zzz_od.operation.deploy import click_deploy
 from zzz_od.operation.restore_charge import RestoreCharge
 from zzz_od.operation.zzz_operation import ZOperation
 from zzz_od.screen_area.screen_normal_world import ScreenNormalWorldEnum
@@ -309,6 +310,8 @@ class NotoriousHunt(ZOperation):
     @node_from(from_name='选择预备编队')
     @operation_node(name='出战')
     def click_start(self) -> OperationRoundResult:
+        if self.use_charge_power:
+            return click_deploy(self, '实战模拟室', '出战', success_wait=1, retry_wait_round=1)
         return self.round_by_find_and_click_area(
             self.last_screenshot, '实战模拟室', '出战',
             success_wait=1, retry_wait_round=1

@@ -20,15 +20,49 @@ class ChargePlanRunRecord(AppRunRecord):
         self.daily_dt: str = ''
         self.challenge_config: ChargePlanConfig | None = None
         self.daily_challenge: bool = False
+        self.daily_cost: int = 0
+        self.daily_resources: Resources | None = None
+
+    def accepts_daily_progress(self, left: int) -> bool:
+        """出战前写入本场结算后的剩余目标上限，重启后仍须等到进度更新。"""
+        last = self.get('daily_deploy', {})
+        return last.get('dt') != self.daily_dt or left <= last.get('max_left', 0)
+
+    @staticmethod
+    def _resources_match(expected: list[int] | None, actual: Resources) -> bool:
+        return bool(expected and len(expected) == 3 and tuple(expected[1:]) == actual[1:]
+                    and actual[0] in (expected[0], expected[0] + 1))
+
+    def begin_daily_deploy(self) -> None:
+        charge, reserve, batteries = self.daily_resources
+        previous = self.get('daily_deploy', {})
+        current = {
+            'dt': self.daily_dt, 'left': self.daily_left, 'max_left': max(0, self.daily_left - self.daily_cost),
+            'expected': [charge - self.daily_cost, reserve, batteries],
+        }
+        # 新日仍可使用现有电量，但不能用新一场覆盖未核实的旧消耗。
+        if previous.get('unresolved') or (previous and not previous.get('settled')):
+            current['unresolved'] = previous.get('unresolved', previous)
+        self.update('daily_deploy', current)
+
+    def verify_daily_deploy(self, resources: Resources) -> None:
+        previous = self.get('daily_deploy', {})
+        if (previous and not previous.get('settled') and self.daily_dt == self.get_current_dt()
+                and self.accepts_daily_progress(self.daily_left)
+                and self._resources_match(previous.get('expected'), resources)):
+            self.update('daily_deploy', {**previous, 'settled': True})
 
     def can_plan_daily_charge(self, instance_idx: int) -> bool:
         """同一账号同一日常进度只能确认一次。等待核对上次消耗时不再补电。"""
         previous = self.get('daily_restore', {})
+        deploy = self.get('daily_deploy', {})
         return (
             instance_idx == self.instance_idx and self.daily_dt == self.get_current_dt()
             and 0 < self.daily_left <= 60 and self.get('daily_charge_done_dt') != self.daily_dt
-            and (previous.get('dt') != self.daily_dt
-                 or ('expected' not in previous and self.daily_left < previous.get('left', 0)))
+            and self.accepts_daily_progress(self.daily_left)
+            and (not deploy or (deploy.get('settled') is True and not deploy.get('unresolved')))
+            and 'expected' not in previous
+            and (previous.get('dt') != self.daily_dt or self.daily_left < previous.get('left', 0))
         )
 
     def begin_daily_restore(self, instance_idx: int) -> bool:
@@ -46,13 +80,12 @@ class ChargePlanRunRecord(AppRunRecord):
         previous = self.get('daily_restore', {})
         if self.daily_dt != self.get_current_dt():
             return False
-        if previous.get('dt') != self.daily_dt or 'expected' not in previous:
+        if 'expected' not in previous:
             return True
-        charge, reserve, cells = previous['expected']
         # 核对两项库存，切回手册期间可能自然恢复 1 点电量。
-        if resources[1:] != (reserve, cells) or resources[0] not in (charge, charge + 1):
+        if not self._resources_match(previous['expected'], resources):
             return False
-        self.update('daily_restore', {'dt': previous['dt'], 'left': previous['left']})
+        self.update('daily_restore', {'dt': previous['dt'], 'left': previous['left'], 'settled': True})
         return True
 
     def check_and_update_status(self) -> None:  # 每次都运行

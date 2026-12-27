@@ -1,5 +1,7 @@
 from typing import ClassVar
 
+from cv2.typing import MatLike
+
 from one_dragon.base.geometry.point import Point
 from one_dragon.base.matcher.match_result import MatchResultList
 from one_dragon.base.operation.application import application_const
@@ -15,7 +17,10 @@ from zzz_od.application.charge_plan.charge_plan_config import (
     RestoreChargeEnum,
 )
 from zzz_od.application.charge_plan.charge_plan_run_record import ChargePlanRunRecord
-from zzz_od.application.charge_plan.daily_charge import has_payment_or_exchange
+from zzz_od.application.charge_plan.daily_charge import (
+    DailyCharge,
+    has_payment_or_exchange,
+)
 from zzz_od.context.zzz_context import ZContext
 from zzz_od.operation.zzz_operation import ZOperation
 
@@ -77,12 +82,36 @@ class RestoreCharge(ZOperation):
             and self.record.daily_charge is not None
         )
 
-    def _quick_use_matches(self, ocr: dict[str, MatchResultList], stock: int | None, quantity: int | None) -> bool:
-        if not self._can_confirm_daily():
+    def _quick_use_matches(
+        self, ocr: dict[str, MatchResultList], stock: int | None, quantity: int | None, *, reserved: bool = False,
+    ) -> bool:
+        if not (self._same_daily_session() if reserved else self._can_confirm_daily()):
             return False
         order = self.record.daily_charge
         if not order.quick_use(set(ocr), stock, quantity):
             return False
+        # 多出的金额即使恰好等于库存或兑换数量，也不能落在按钮或说明区。
+        field = self.ctx.screen_loader.get_area('恢复电量', '兑换数量-数字输入框').rect
+        plus = self.ctx.screen_loader.get_area('恢复电量', '兑换数量-加').rect
+        row = self.ctx.screen_loader.get_area('恢复电量', '类型').rect
+        seen = set()
+        for text, boxes in ocr.items():
+            if not text.isdecimal():
+                continue
+            for hit in boxes:
+                point = hit.center
+                if field.x1 <= point.x <= field.x2 and field.y1 <= point.y <= field.y2 and int(text) == quantity:
+                    tag = '数量'
+                elif plus.y1 <= point.y <= plus.y2 and row.x2 < point.x < plus.x1 and int(text) == min(240, stock):
+                    tag = '上限'
+                elif (plus.y1 <= point.y <= plus.y2 and 2 * row.center.x - plus.x1 < point.x < row.x1
+                      and int(text) == 1):
+                    tag = '下限'
+                else:
+                    return False
+                if tag in seen:
+                    return False
+                seen.add(tag)
         return all(
             len(ocr[label]) == 1 and .9 <= ocr[label][0].confidence <= 1
             for label in ('快捷使用', '兑换数量', f'{order.source}×{order.stock}')
@@ -98,6 +127,36 @@ class RestoreCharge(ZOperation):
             return None
         return button
 
+    def check_reserved_confirmation(
+        self, button: Point, order: DailyCharge, pause: float, *, consume: bool = True,
+    ) -> bool:
+        """确认前重新截取同一物品、库存、数量和按钮。此前的坐标不能单独授权。"""
+        def active() -> bool:
+            if not consume:
+                return (self._can_confirm_daily() and self.pause_start_time == pause
+                        and self.record.daily_charge is order)
+            pending = self.record.get('daily_restore', {})
+            return (
+                self._same_daily_session() and self.pause_start_time == pause and not self.is_after_battle_retry
+                and self.record.daily_charge is order and pending.get('dt') == self.record.daily_dt
+                and pending.get('left') == self.record.daily_left and pending.get('expected') == list(order.after)
+                and self.record.get('daily_charge_done_dt') != self.record.daily_dt
+            )
+        if not active():
+            return False
+        _, frame = self.ctx.controller.screenshot(independent=True)
+        if frame is None or frame.shape != self.last_screenshot.shape:
+            return False
+        ocr = self.ctx.ocr.run_ocr(frame)
+        seen = self._daily_button(ocr)
+        if not seen or (seen.x, seen.y) != (button.x, button.y):
+            return False
+        if not consume:
+            return order.selected(frame, ocr) and active()
+        return (self._quick_use_matches(ocr, self._get_amount_by_area('当前数量', frame),
+                                        self._get_amount_by_area('兑换数量-数字输入框', frame), reserved=True)
+                and active())
+
     def _confirm_daily(self, ocr: dict[str, MatchResultList], *, consume: bool) -> OperationRoundResult:
         """仅点击当前弹窗的确认文字。未识别到按钮时不写入待核对的消耗记录。"""
         button = self._daily_button(ocr)
@@ -105,10 +164,22 @@ class RestoreCharge(ZOperation):
             return self.round_retry('未找到唯一确认按钮', wait=0.5)
         if not self._can_confirm_daily():
             return self.round_fail('日常补电条件已变化')
+        previous = self.record.get('daily_restore', {})
+        order, pause = self.record.daily_charge, self.pause_start_time
         if consume and not self.record.begin_daily_restore(self.ctx.current_instance_idx):
             return self.round_fail('已有待核对的日常补电')
+        verified = False
+        try:
+            verified = self.check_reserved_confirmation(button, order, pause, consume=consume)
+        finally:
+            if consume and not verified:
+                self.record.update('daily_restore', previous)
+        if not verified:
+            return self.round_fail('日常补电确认画面已变化')
         area = self.ctx.screen_loader.get_area('恢复电量', '确认')
         if not self.ctx.controller.click(button, pc_alt=area.pc_alt, gamepad_key=area.gamepad_key):
+            if consume:
+                self.record.update('daily_restore', previous)
             return self.round_fail('无法确认日常补电结果')
         return self.round_success(self.record.daily_charge.source, wait=1)
 
@@ -123,9 +194,9 @@ class RestoreCharge(ZOperation):
             and self.config.restore_charge == RestoreChargeEnum.BOTH.value.value
         )
 
-    def _get_amount_by_area(self, area_name: str) -> int | None:
+    def _get_amount_by_area(self, area_name: str, screen: MatLike | None = None) -> int | None:
         amount_area = self.ctx.screen_loader.get_area('恢复电量', area_name)
-        part = cv2_utils.crop_image_only(self.last_screenshot, amount_area.rect)
+        part = cv2_utils.crop_image_only(self.last_screenshot if screen is None else screen, amount_area.rect)
         ocr_result = self.ctx.ocr.run_ocr_single_line(part)
         if self.record is not None:
             return int(ocr_result) if ocr_result and ocr_result.isascii() and ocr_result.isdecimal() else None
@@ -290,7 +361,8 @@ class RestoreCharge(ZOperation):
             if '快捷使用' in labels:
                 return self.round_retry('等待日常补电结果', wait=0.5)
             if {'获得', '电量', '确认', str(self.record.daily_charge.gained)} <= labels:
-                if self._daily_button(ocr) is None:
+                counters = [t for t, hits in ocr.items() if t.isdecimal() for _ in hits]
+                if counters != [str(self.record.daily_charge.gained)] or self._daily_button(ocr) is None:
                     return self.round_fail('恢复结果确认按钮不明确')
                 self._daily_receipt_closed = True
                 self.round_by_find_and_click_area(self.last_screenshot, '恢复电量', '确认', success_wait=0.5)

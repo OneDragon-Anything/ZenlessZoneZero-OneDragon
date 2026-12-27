@@ -126,11 +126,19 @@ class ChargePlanApp(ZApplication):
             self._last_daily = None if remaining is None else (points, remaining)
             return self.round_retry('复核耗电日常进度', wait=0.5)
         if remaining == 0:
+            if ('expected' in record.get('daily_restore', {})
+                    or (record.get('daily_deploy') and not record.get('daily_deploy').get('settled'))):
+                pipeline = self.ctx.cv_service.run_pipeline('电量检测', self.last_screenshot)
+                resources = read_resources(pipeline.ocr_result or {})
+                if resources is not None:
+                    record.verify_daily_restore(resources)
+                    record.verify_daily_deploy(resources)
             record.update('daily_charge_done_dt', record.daily_dt)
             return self.round_success('日常无需补电')
         if record.get('daily_charge_done_dt') == record.daily_dt:
             return self.round_retry('日常进度与已完成记录不符', wait=0.5)
-        if self._last_fought_left is not None and remaining >= self._last_fought_left:
+        if (not record.accepts_daily_progress(remaining)
+                or (self._last_fought_left is not None and remaining >= self._last_fought_left)):
             return self.round_retry('无法确认耗电日常进度', wait=0.5)
         record.daily_left = remaining
         return self.round_success()
@@ -356,12 +364,13 @@ class ChargePlanApp(ZApplication):
         self._daily_charge = None
         self._daily_plan = None
         self._daily_cost = 0
-        if (record.get('daily_charge_done_dt') == record.daily_dt
+        if (record.get('daily_charge_done_dt') == record.daily_dt or not record.accepts_daily_progress(record.daily_left)
                 or plan.is_agent_plan or plan.category_name not in ('实战模拟室', '专业挑战室', '区域巡防', '恶名狩猎')
                 or not 0 < record.daily_left <= 60 or record.daily_dt != record.get_current_dt()
                 or record.instance_idx != self.ctx.current_instance_idx or self._last_resources is None):
             return False
-        charge, reserve, _ = self._last_resources
+        charge = self._last_resources[0]
+        record.verify_daily_deploy(self._last_resources)
         once = replace(plan, plan_id=None, run_times=0, plan_times=1)
         if plan.category_name == '实战模拟室':
             cards = (record.daily_left + 19) // 20
@@ -370,10 +379,8 @@ class ChargePlanApp(ZApplication):
                     return False
                 cards = min(cards, int(plan.card_num))
             # 先打能用现有电量完成的卡片，再看日常是否还需要消耗电量。
-            affordable = charge // 20 or (charge + reserve) // 20
-            if affordable:
-                cards = min(cards, affordable)
-            once.card_num = str(cards)
+            # 连一张也不够时，只按一张的实际报价补电，不为凑满一场多取储蓄。
+            once.card_num = str(min(cards, max(1, charge // 20)))
         cost = once.estimated_charge_power
         if charge < cost:
             if not record.can_plan_daily_charge(self.ctx.current_instance_idx):
@@ -456,6 +463,7 @@ class ChargePlanApp(ZApplication):
             self.run_record.instance_idx != self.ctx.current_instance_idx
             or self.run_record.daily_dt != self.run_record.get_current_dt()
             or self.run_record.get('daily_charge_done_dt') == self.run_record.daily_dt
+            or not self.run_record.accepts_daily_progress(self.run_record.daily_left)
             or not 0 < self.run_record.daily_left <= 60
             or op.plan is not self._daily_plan
             or self._daily_plan.uid != self.current_plan.uid
@@ -466,6 +474,7 @@ class ChargePlanApp(ZApplication):
             or (self._daily_charge is None and self._last_resources[0] < self._daily_cost)
             or (self._daily_charge is not None and (
                 not self.run_record.can_plan_daily_charge(self.ctx.current_instance_idx)
+                or (self._daily_plan.category_name == '实战模拟室' and self._daily_plan.card_num != '1')
                 or self._daily_charge != DailyCharge.plan(self._last_resources, self._daily_cost)
             ))
         ):
@@ -477,6 +486,8 @@ class ChargePlanApp(ZApplication):
             op.config = self.config
         self.run_record.challenge_config = self.config
         self.run_record.daily_challenge = self._daily_plan is not None
+        self.run_record.daily_cost = self._daily_cost
+        self.run_record.daily_resources = self._last_resources
         self.run_record.daily_charge = self._daily_charge
         try:
             result = op.execute()
@@ -484,6 +495,8 @@ class ChargePlanApp(ZApplication):
             self.run_record.daily_charge = None
             self.run_record.challenge_config = None
             self.run_record.daily_challenge = False
+            self.run_record.daily_cost = 0
+            self.run_record.daily_resources = None
         if self._daily_plan is not None and self._daily_plan.run_times > 0:
             self.config.add_plan_run_times(self.current_plan)
             self._last_fought_left = self.run_record.daily_left

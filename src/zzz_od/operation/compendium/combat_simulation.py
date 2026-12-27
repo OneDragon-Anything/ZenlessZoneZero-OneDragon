@@ -1,5 +1,9 @@
+import re
 import time
 from typing import ClassVar
+
+import cv2
+from cv2.typing import MatLike
 
 from one_dragon.base.geometry.point import Point
 from one_dragon.base.operation.application import application_const
@@ -16,6 +20,10 @@ from zzz_od.application.charge_plan.charge_plan_config import (
     CardNumEnum,
     ChargePlanConfig,
     ChargePlanItem,
+)
+from zzz_od.application.charge_plan.daily_charge import (
+    DailyCharge,
+    has_payment_or_exchange,
 )
 from zzz_od.context.zzz_context import ZContext
 from zzz_od.operation.challenge_mission.check_next_after_battle import (
@@ -58,6 +66,47 @@ class CombatSimulation(ZOperation):
 
         self.plan: ChargePlanItem = plan
         self.scroll_count: int = 0  # 滑动次数计数器
+        self._daily_offer: DailyCharge | None = None
+
+    def _single_card_offer(self, frame: MatLike, charge: int) -> bool:
+        """仅补一张卡。验证选中副本、卡槽、下一步、当前余额及报价。"""
+        if frame is None or frame.shape[:2] != (1080, 1920) or self.plan.card_num != '1' or not 0 <= charge < 20:
+            return False
+        ocr = self.ctx.ocr.run_ocr
+        labels = set(ocr(frame))
+        if has_payment_or_exchange(labels) or labels.intersection({'确认', '取消', '领取', '切换账号', '登录'}):
+            return False
+
+        def single(image: MatLike) -> str | None:
+            hits = [text if .94 <= hit.confidence <= 1 else None
+                    for text, boxes in ocr(image).items() for hit in boxes]
+            return hits[0] if len(hits) == 1 else None
+
+        # 选中框右边与底边必须完整，避免把相邻的非选中副本当成目标。
+        screen = cv2.resize(frame, (1280, 720), interpolation=cv2.INTER_AREA)
+        grid = screen[482:588, 85:1198]
+        mask = cv2.inRange(cv2.cvtColor(grid, cv2.COLOR_RGB2HSV), (15, 155, 160), (38, 255, 255))
+        contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        boxes = [(x, y, w, h) for x, y, w, h in map(cv2.boundingRect, contours) if w > 30 and h > 25]
+        if len(boxes) != 1:
+            return False
+        x, y, w, h = boxes[0]
+        cards = [(text, hit) for text, hits in ocr(screen[148:224, 80:1198]).items() for hit in hits]
+        if len(cards) != 1:
+            return False
+        label, card = cards[0]
+        if not (y < 6 and 202 <= w <= 215 and 97 <= h <= 106
+                and mask[95:105, x + 15:x + 180].any(axis=0).mean() >= .94
+                and mask[14:86, x + w - 8:x + w].any(axis=1).mean() >= .94
+                and single(grid[:36, x:x + w]) == gt(self.plan.mission_name, 'game')
+                and label == 'RANDOM' and .94 <= card.confidence <= 1
+                and abs(card.center.x - 108) <= 10 and abs(card.center.y - 38) <= 9
+                and single(screen[666:696, 1120:1200]) == gt('下一步', 'game')):
+            return False
+        # 读取整组数字，防止把截断的 40/100 当作 40/1。
+        price = cv2.resize(screen[656:706, 943:1097], (308, 100), interpolation=cv2.INTER_CUBIC)
+        match = re.fullmatch(r'([0-9]{1,3})\s*/\s*20', single(price) or '')
+        return match is not None and int(match[1]) == charge
 
     @operation_node(name='等待入口加载', is_start_node=True, node_max_retry_times=60)
     def wait_entry_load(self) -> OperationRoundResult:
@@ -219,8 +268,20 @@ class CombatSimulation(ZOperation):
         if result.is_success:
             return self.round_success(result.status)
 
+        quote = None
+        if self.config.daily_charge_only:
+            record = self.ctx.run_context.get_run_record(charge_plan_const.APP_ID, self.ctx.current_instance_idx)
+            quote = record.daily_charge
+            if quote is not None:
+                if self._daily_offer is not None:
+                    return self.round_retry('等待补电窗口', wait=0.5)
+                if not (record.daily_challenge and record.daily_cost == 20 and record.daily_resources == quote.before
+                        and record.can_plan_daily_charge(self.ctx.current_instance_idx)
+                        and self._single_card_offer(self.last_screenshot, quote.before[0])):
+                    return self.round_fail('未确认单卡副本和电量')
         result = self.round_by_find_and_click_area(self.last_screenshot, '实战模拟室', '下一步')
         if result.is_success:
+            self._daily_offer = quote
             time.sleep(0.5)
             self.ctx.controller.mouse_move(ScreenNormalWorldEnum.UID.value.center)  # 点击后 移开鼠标 防止识别不到出战
             return self.round_wait(result.status, wait=0.5)
@@ -232,6 +293,12 @@ class CombatSimulation(ZOperation):
     def restore_charge(self) -> OperationRoundResult:
         if not self.config.is_restore_charge_enabled:
             return self.round_success(CombatSimulation.STATUS_CHARGE_NOT_ENOUGH)
+        if self.config.daily_charge_only:
+            record = self.ctx.run_context.get_run_record(charge_plan_const.APP_ID, self.ctx.current_instance_idx)
+            if (self._daily_offer is None or record.daily_charge is not self._daily_offer
+                    or self.plan.card_num != '1' or record.daily_cost != 20 or not record.daily_challenge):
+                return self.round_fail('未核对实战模拟室单卡报价')
+            self._daily_offer = None
         op = RestoreCharge(self.ctx)
         return self.round_by_op_result(op.execute())
 
