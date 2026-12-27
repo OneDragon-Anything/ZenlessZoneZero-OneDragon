@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QLocale, Qt, Signal
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QSizePolicy,
@@ -145,6 +145,9 @@ class BattleAssistantInterface(AppRunInterface):
             content='一般默认0.02，除非电脑很卡。优先通过设置游戏30帧和低画质给AI留算力',
             minimum=0.02, maximum=0.1,
         )
+        # Windows 简体中文（香港）以「〇」为零，Qt 会把截图间隔显示成苏州码子。
+        if self.screenshot_opt.locale().zeroDigit() == '〇':
+            self.screenshot_opt.setLocale(QLocale.c())
         top.add_widget(self.screenshot_opt)
 
         self.background_mode_opt = SwitchSettingCard(
