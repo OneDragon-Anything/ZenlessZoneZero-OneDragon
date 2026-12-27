@@ -193,7 +193,8 @@ class ScreenContext:
 
     @staticmethod
     def _write_yaml(path: Path, data: dict | list) -> None:
-        path.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding='utf-8')
+        content = yaml.safe_dump(data, allow_unicode=True, default_flow_style=False, sort_keys=False)
+        path.write_text(content, encoding='utf-8')
 
     def _write_cache(self, screens: dict[str, ScreenInfo]) -> None:
         data = [s.to_dict() for key, s in screens.items() if key not in self._extra_paths]
