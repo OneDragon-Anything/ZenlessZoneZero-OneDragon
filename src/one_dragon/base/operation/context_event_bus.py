@@ -1,12 +1,11 @@
 from collections.abc import Callable
-from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import suppress
 from dataclasses import dataclass
 from typing import Any
 
 from one_dragon.utils import thread_utils
 
-_od_event_bus_executor = ThreadPoolExecutor(thread_name_prefix='od_event_bus', max_workers=32)
+_od_event_bus_executor = thread_utils.RunContextExecutor(thread_name_prefix='od_event_bus', max_workers=32)
 
 
 @dataclass
@@ -30,8 +29,8 @@ class ContextEventBus:
         if event_id not in self.callbacks:
             return
         for callback in self.callbacks[event_id]:
-            future: Future = _od_event_bus_executor.submit(callback, ContextEventItem(event_id, event_obj))
-            future.add_done_callback(thread_utils.handle_future_result)
+            future = _od_event_bus_executor.submit(callback, ContextEventItem(event_id, event_obj))
+            thread_utils.observe_result(future)
 
     def has_event_listener(self, event_id: str) -> bool:
         """

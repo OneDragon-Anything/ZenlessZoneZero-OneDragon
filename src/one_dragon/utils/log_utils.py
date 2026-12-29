@@ -4,10 +4,56 @@ from dataclasses import dataclass
 from logging.handlers import TimedRotatingFileHandler
 from pathlib import Path
 
+from one_dragon.base.debug import fault_records
 from one_dragon.utils import os_utils
 
 LOGGER_NAME = 'OneDragon'
 _HANDLER_OWNER_ATTR = '_one_dragon_logger_owner'
+
+
+class _FaultCaptureFilter(logging.Filter):
+    """挂在 logger 上的采集与展示门限 filter。
+
+    logger 门限保持 DEBUG 才能收到完整 DEBUG 供故障归档；这里先采集，
+    再按展示级别返回 bool，把低于展示级别的记录挡在所有 handler 之前，
+    避免 NOTSET 的外部 GUI/overlay handler 把 DEBUG 一并显示出来。
+    """
+
+    def __init__(self, display_level: int) -> None:
+        super().__init__()
+        self.display_level: int = display_level
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        fault_records.on_log_record(record)
+        return record.levelno >= self.display_level
+
+
+def _set_fault_filter(logger: logging.Logger, display_level: int) -> None:
+    """替换该 logger 上的采集 filter 并设置展示级别；logger 门限固定 DEBUG。"""
+    for existing in [f for f in logger.filters if isinstance(f, _FaultCaptureFilter)]:
+        logger.removeFilter(existing)
+    logger.addFilter(_FaultCaptureFilter(display_level))
+    logger.setLevel(logging.DEBUG)
+
+
+def _ensure_fault_capture(
+    logger: logging.Logger,
+    display_level: int | None = None,
+) -> None:
+    """确保 logger 上已挂采集 filter；已有 filter 时只更新展示级别。"""
+    existing = next(
+        (f for f in logger.filters if isinstance(f, _FaultCaptureFilter)),
+        None,
+    )
+    if existing is None:
+        _set_fault_filter(
+            logger,
+            logging.INFO if display_level is None else display_level,
+        )
+        return
+    if display_level is not None:
+        existing.display_level = display_level
+    logger.setLevel(logging.DEBUG)
 
 
 @dataclass(slots=True)
@@ -43,11 +89,13 @@ def configure_logger(logger: logging.Logger, config: LoggerConfig) -> logging.Lo
     仅会替换框架自己创建的 handler，不会移除外部追加的 handler。
     """
     _close_managed_handlers(logger)
-    logger.setLevel(config.level)
+    # logger 门限保持 DEBUG 供采集；展示级别由下方 handler 的 level 控制
+    logger.setLevel(logging.DEBUG)
     logger.propagate = config.propagate
     logger.addHandler(_build_file_handler(logger, config))
     if config.add_console_handler:
         logger.addHandler(_prepare_handler(logging.StreamHandler(), logger, config))
+    _set_fault_filter(logger, config.level)
     return logger
 
 
@@ -60,6 +108,7 @@ def get_or_create_logger(name: str, config: LoggerConfig | None = None) -> loggi
     """
     logger = logging.getLogger(name)
     if any(_handler_belongs_to_logger(handler, logger) for handler in logger.handlers):
+        _ensure_fault_capture(logger)
         return logger
     return configure_logger(logger, config or LoggerConfig())
 
@@ -155,12 +204,18 @@ def get_logger() -> logging.Logger:
 
 def set_log_level(level: int, logger: logging.Logger | None = None) -> None:
     """
-    显示日志等级
+    设置展示日志等级。
+
+    采集门限固定为 DEBUG（见 _ensure_fault_capture），这里只调整展示 handler，
+    避免把展示级别误当成采集级别而丢掉完整 DEBUG 日志。
     :param level:
     :return:
     """
     target = logger or log
-    target.setLevel(level)
+    _ensure_fault_capture(target)
+    for existing in target.filters:
+        if isinstance(existing, _FaultCaptureFilter):
+            existing.display_level = level
     for handler in target.handlers:
         if not _handler_belongs_to_logger(handler, target):
             continue

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
 from functools import cached_property
 from typing import TYPE_CHECKING
 
@@ -49,7 +48,7 @@ class PushService:
     def __init__(self, ctx: OneDragonContext):
         self.ctx: OneDragonContext = ctx
 
-        self._executor = ThreadPoolExecutor(
+        self._executor = thread_utils.RunContextExecutor(
             thread_name_prefix="one_dragon_push_service", max_workers=1
         )
 
@@ -245,7 +244,7 @@ class PushService:
             image,
             channel_id,
         )
-        future.add_done_callback(thread_utils.handle_future_result)
+        thread_utils.observe_result(future)
 
     def push_merged(
         self,
@@ -332,7 +331,7 @@ class PushService:
             items[:],
             channel_id,
         )
-        future.add_done_callback(thread_utils.handle_future_result)
+        thread_utils.observe_result(future)
 
     def get_proxy(self) -> str | None:
         """

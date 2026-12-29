@@ -1,17 +1,20 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from concurrent.futures import ThreadPoolExecutor, Future
+from concurrent.futures import Future
 from typing import TYPE_CHECKING
 
-from one_dragon.base.conditional_operation.state_recorder import StateRecorder, StateRecord
+from one_dragon.base.conditional_operation.state_recorder import (
+    StateRecord,
+    StateRecorder,
+)
 from one_dragon.utils import thread_utils
 
 if TYPE_CHECKING:
     from one_dragon.base.conditional_operation.operator import ConditionalOperator
 
 
-_state_record_service_executor = ThreadPoolExecutor(thread_name_prefix='od_state_record_service', max_workers=16)
+_state_record_service_executor = thread_utils.RunContextExecutor(thread_name_prefix='od_state_record_service', max_workers=16)
 
 
 class StateRecordService(ABC):
@@ -68,7 +71,7 @@ class StateRecordService(ABC):
 
         for op in self.op_list:
             f: Future = _state_record_service_executor.submit(op.batch_update_states, state_records)
-            f.add_done_callback(thread_utils.handle_future_result)
+            thread_utils.observe_result(f)
 
     def _update_state_recorder(self, new_record: StateRecord) -> StateRecorder | None:
         """

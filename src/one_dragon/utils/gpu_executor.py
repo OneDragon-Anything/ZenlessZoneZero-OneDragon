@@ -1,6 +1,6 @@
 import threading
 from collections.abc import Callable, Sequence
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import Future
 from typing import TypeVar
 
 from one_dragon.utils import thread_utils
@@ -17,7 +17,7 @@ def _mark_executor_thread() -> None:
 
 
 # 限制只能有一个方法访问 DirectML GPU 避免多 session 并发崩溃
-_executor = ThreadPoolExecutor(
+_executor = thread_utils.RunContextExecutor(
     thread_name_prefix=_THREAD_PREFIX,
     max_workers=1,
     initializer=_mark_executor_thread,
@@ -30,7 +30,7 @@ def is_executor_thread() -> bool:
 
 def submit(fn: Callable[..., T], /, *args, **kwargs) -> Future[T]:
     f = _executor.submit(fn, *args, **kwargs)
-    f.add_done_callback(thread_utils.handle_future_result)
+    thread_utils.observe_result(f)
     return f
 
 

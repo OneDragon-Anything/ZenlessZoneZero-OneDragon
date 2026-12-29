@@ -3,7 +3,7 @@ from __future__ import annotations
 import threading
 import warnings
 from collections.abc import Callable
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import Future
 from enum import Enum, IntEnum
 from math import gcd
 from pathlib import Path
@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 
 
 # 创建一个线程池执行器，用于异步执行任务
-_dodge_check_executor = ThreadPoolExecutor(thread_name_prefix='od_dodge_check', max_workers=16)
+_dodge_check_executor = thread_utils.RunContextExecutor(thread_name_prefix='od_dodge_check', max_workers=16)
 
 class AudioRecorder:
     """
@@ -81,7 +81,7 @@ class AudioRecorder:
 
         self.latest_audio = np.zeros(self._sample_rate // 2)  # 初始化音频数据缓冲区，长度为0.5秒
         future = _dodge_check_executor.submit(self._record_loop)
-        future.add_done_callback(thread_utils.handle_future_result)
+        thread_utils.observe_result(future)
 
     def _record_loop(self) -> None:
         """
