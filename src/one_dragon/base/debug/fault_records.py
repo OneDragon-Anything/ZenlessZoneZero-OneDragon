@@ -142,7 +142,7 @@ _SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     ),
     (
         re.compile(
-            r'(?i)\b(token|password|passwd|secret|api[_-]?key|access[_-]?key|'
+            r'(?i)\b(token|access_token|corpsecret|password|passwd|secret|api[_-]?key|access[_-]?key|'
             r'cookie|session[_-]?id)\b\s*([:=])\s*[^\s,;]+'
         ),
         r'\1\2***',

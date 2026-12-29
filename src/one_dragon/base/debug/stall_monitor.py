@@ -29,11 +29,14 @@ DEFAULT_LOOP_TIMEOUT_SECONDS: float = 300.0
 NODE_TIMEOUT_GRACE_SECONDS: float = 5.0
 """节点自身超时由框架先处理，监控阈值在其上留出的宽限（秒）。"""
 
-LOOP_HISTORY_LENGTH: int = 12
-"""循环判据保留的最近轮次数。"""
+LOOP_MAX_PERIOD: int = 6
+"""循环判据支持的最长节点周期。"""
 
 LOOP_MIN_REPEAT_COUNT: int = 3
 """同一环形节点序列连续出现的最少次数，避免仅凭偶发重复节点判死。"""
+
+LOOP_HISTORY_LENGTH: int = LOOP_MAX_PERIOD * LOOP_MIN_REPEAT_COUNT
+"""保留最长周期达到判定次数所需的完整历史。"""
 
 CATEGORY_THREAD_BLOCKED: str = '线程阻塞'
 CATEGORY_LONG_WAIT: str = '长 WAIT'
@@ -432,7 +435,7 @@ def _detect_node_cycle(
     """
     names = tuple(node for node, _ in rounds)
     length = len(names)
-    max_period = min(6, length // LOOP_MIN_REPEAT_COUNT)
+    max_period = min(LOOP_MAX_PERIOD, length // LOOP_MIN_REPEAT_COUNT)
     for period in range(1, max_period + 1):
         tail = names[-period:]
         repeats = 0
