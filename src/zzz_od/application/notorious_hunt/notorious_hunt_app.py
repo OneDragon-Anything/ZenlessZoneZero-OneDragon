@@ -95,10 +95,15 @@ class NotoriousHuntApp(ZApplication):
     @node_from(from_name='前往大世界')
     @operation_node(name='传送')
     def transport(self) -> OperationRoundResult:
-        op = TransportByCompendium(self.ctx,
-                                   self.next_plan.tab_name,
-                                   self.next_plan.category_name,
-                                   self.next_plan.mission_type_name)
+        # 周本计划沿用原有配置，剧透授权只读本次运行的应用组。
+        config: NotoriousHuntConfig = self.ctx.run_context.get_config(
+            app_id=self.app_id, instance_idx=self.ctx.current_instance_idx,
+            group_id=self.ctx.run_context.current_group_id or application_const.DEFAULT_GROUP_ID,
+        )
+        op = TransportByCompendium(
+            self.ctx, self.next_plan.tab_name, self.next_plan.category_name, self.next_plan.mission_type_name,
+            auto_confirm_story_warning=config.auto_confirm_story_warning,
+        )
         return self.round_by_op_result(op.execute())
 
     @node_from(from_name='传送', success=False, status='找不到 代理人方案培养')

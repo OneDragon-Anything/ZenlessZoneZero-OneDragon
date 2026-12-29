@@ -245,6 +245,13 @@ class NotoriousHuntSettingInterface(VerticalScrollInterface, GroupIdMixin):
             HorizontalSettingCardGroup([self.weekly_challenge_start_weekday_opt, self.loop_opt], spacing=6)
         )
 
+        self.auto_confirm_story_warning_opt = SwitchSettingCard(
+            icon=FluentIcon.INFO,
+            title='自动确认剧透提醒',
+            content='开启后可能提前看到剧情。仅确认恶名狩猎周本的当次提醒，不勾选「不再提示」',
+        )
+        self.content_widget.add_widget(self.auto_confirm_story_warning_opt)
+
         self.drag_list = DraggableList()
         drag_list_layout = self.drag_list.layout()
         if drag_list_layout is not None:
@@ -293,6 +300,9 @@ class NotoriousHuntSettingInterface(VerticalScrollInterface, GroupIdMixin):
             get_prop_adapter(self.config, 'weekly_challenge_start_weekday')
         )
         self.loop_opt.init_with_adapter(get_prop_adapter(self.config, 'loop'))
+        self.auto_confirm_story_warning_opt.init_with_adapter(
+            get_prop_adapter(self.config, 'auto_confirm_story_warning')
+        )
         self.update_plan_list_display()
 
     def on_interface_hidden(self) -> None:

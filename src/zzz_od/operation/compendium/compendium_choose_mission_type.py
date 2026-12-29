@@ -21,7 +21,10 @@ class MissionTypeTargetWrapper:
 
 class CompendiumChooseMissionType(ZOperation):
 
-    def __init__(self, ctx: ZContext, mission_type: CompendiumMissionType):
+    def __init__(
+        self, ctx: ZContext, mission_type: CompendiumMissionType,
+        *, auto_confirm_story_warning: bool = False,
+    ):
         """
         已经打开了快捷手册了 选择了 Tab 和 分类
         目标是 选择一个关卡传送 点击传送后 不会等待画面加载
@@ -37,6 +40,7 @@ class CompendiumChooseMissionType(ZOperation):
         )
 
         self.mission_type: CompendiumMissionType = mission_type
+        self.auto_confirm_story_warning = auto_confirm_story_warning
 
     @operation_node(name='选择副本', is_start_node=True, node_max_retry_times=20)
     def choose_mission_type(self) -> OperationRoundResult:
@@ -166,8 +170,40 @@ class CompendiumChooseMissionType(ZOperation):
     @node_from(from_name='选择代理人方案')
     @operation_node(name='确认')
     def confirm(self) -> OperationRoundResult:
+        # 恶名狩猎可能先提示剧透，此时尚未出现传送确认。
+        category = self.mission_type.category
+        if category.category_name == '恶名狩猎' and category.tab.tab_name == '训练':
+            # 文本按最长公共子序列匹配，「是否消耗…立即传送」也可能命中传送提示。
+            if self.round_by_find_area(self.last_screenshot, '快捷手册', '恶名狩猎-消耗提示').is_success:
+                return self.round_fail('恶名狩猎出现消耗提示，请手动确认')
+            story = self.round_by_find_area(self.last_screenshot, '快捷手册', '恶名狩猎-剧情提醒').is_success
+            teleport = self.round_by_find_area(self.last_screenshot, '快捷手册', '传送提示').is_success
+            if story and teleport:
+                return self.round_retry('等待弹窗稳定', wait=1)
+            if story:
+                return self._confirm_story_warning()
+            if not teleport:
+                return self.round_retry('等待传送提示', wait=1)
+
         return self.round_by_find_and_click_area(self.last_screenshot, '快捷手册', '传送确认',
                                                  success_wait=5, retry_wait=1)
+
+    def _confirm_story_warning(self) -> OperationRoundResult:
+        if self.auto_confirm_story_warning is not True:
+            return self.round_fail('恶名狩猎有剧透提醒，请在游戏中手动处理后重试')
+        if self.node_clicked:
+            return self.round_retry('等待剧透提醒关闭', wait=1)
+
+        # 「不再提示」只作识别依据，不修改玩家的游戏设置。
+        for name in ('恶名狩猎-进入关卡', '恶名狩猎-不再提示', '恶名狩猎-剧情确认'):
+            if not self.round_by_find_area(self.last_screenshot, '快捷手册', name).is_success:
+                return self.round_retry('等待完整的剧透提醒', wait=1)
+        result = self.round_by_find_and_click_area(
+            self.last_screenshot, '快捷手册', '恶名狩猎-剧情确认',
+        )
+        if not result.is_success:
+            return self.round_fail('未能确认剧透提醒，请手动检查')
+        return self.round_wait('已确认本次剧透提醒，等待传送提示', wait=1)
 
 
 def __debug():

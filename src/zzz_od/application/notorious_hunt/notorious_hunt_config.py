@@ -87,6 +87,15 @@ class NotoriousHuntConfig(ApplicationConfig):
     def loop(self, new_value: bool) -> None:
         self.update('loop', new_value)
 
+    @property
+    def auto_confirm_story_warning(self) -> bool:
+        # 只有明确开启才视为接受剧透，旧配置和异常值都保留手动选择。
+        return self.get('auto_confirm_story_warning', False) is True
+
+    @auto_confirm_story_warning.setter
+    def auto_confirm_story_warning(self, new_value: bool) -> None:
+        self.update('auto_confirm_story_warning', new_value)
+
     def save(self) -> None:
         plan_list = []
         for plan_item in self.plan_list:
