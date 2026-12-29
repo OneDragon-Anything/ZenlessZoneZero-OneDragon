@@ -96,6 +96,14 @@ class NotoriousHuntConfig(ApplicationConfig):
     def auto_confirm_story_warning(self, new_value: bool) -> None:
         self.update('auto_confirm_story_warning', new_value)
 
+    def update(self, key: str, value: object, save: bool = True) -> None:
+        # 设置页适配器直接调用 update。先移除异常旧值，避免 1 == True 使公共写入器跳过保存。
+        if key == 'auto_confirm_story_warning' and isinstance(self.data, dict):
+            value = value is True
+            if not isinstance(self.data.get(key, False), bool):
+                self.data.pop(key, None)
+        super().update(key, value, save=save)
+
     def save(self) -> None:
         plan_list = []
         for plan_item in self.plan_list:
