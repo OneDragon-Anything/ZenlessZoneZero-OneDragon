@@ -118,7 +118,7 @@ class _FaultSnapshot:
     cutoff_seq: int
     logs: list[str]
     exception_text: str
-    screenshot: Future[Any] | None
+    screenshot: Future[tuple[Path, int, int]] | None
     run_temp_dir: Path | None
     warnings: list[str] = field(default_factory=list)
     source_exception: BaseException | None = field(default=None, repr=False)
@@ -517,17 +517,28 @@ def _capture_fault_screen(fault_id: str) -> None:
         target = snapshot.screenshot
         if target.done() or target.running() or not target.set_running_or_notify_cancel():
             return
-        provider = _runs[snapshot.run_id].screenshot_provider
+        run = _runs[snapshot.run_id]
+        provider = run.screenshot_provider
+        path = run.temp_dir / f'{fault_id}.png'
     token = _context_run_id.set(None)
     try:
         image = provider() if provider is not None else None
         if image is None:
             raise RuntimeError('现场截图不可用')
-        target.set_result(image.copy())
+        # 运行目录只在开始时创建，迟到的截图不能重建已丢弃的运行。
+        width, height = _save_screen(image, path)
+        target.set_result((path, width, height))
     except Exception as exc:
         target.set_exception(RuntimeError(sanitize_text(str(exc))))
     finally:
         _context_run_id.reset(token)
+        with _lock:
+            discarded = fault_id not in _snapshots
+        if discarded:
+            # Windows 写文件期间可能阻止目录清理，关闭句柄后再回收。
+            with suppress(OSError):
+                path.unlink(missing_ok=True)
+                path.parent.rmdir()
 
 
 # ---------------------- 故障冻结与打包 ----------------------
@@ -758,17 +769,18 @@ def _submit_archive_locked(ids: tuple[str, ...]) -> None:
         _pack_futures[fid] = future
 
 
-def _encode_screen(event: _FaultSnapshot) -> tuple[bytes, int, int]:
+def _save_screen(image: Any, path: Path) -> tuple[int, int]:
+    """将已遮罩的 RGB(A) 现场保存为 PNG，避免运行期间累计原始像素。"""
     import cv2
 
-    image = event.screenshot.result(timeout=_FRAME_WAIT_SECONDS)
     if image.ndim == 3:
         color = cv2.COLOR_RGBA2BGRA if image.shape[2] == 4 else cv2.COLOR_RGB2BGR
         image = cv2.cvtColor(image, color)
     ok, encoded = cv2.imencode('.png', image)
     if not ok:
         raise RuntimeError('现场截图编码失败')
-    return encoded.tobytes(), image.shape[1], image.shape[0]
+    path.write_bytes(encoded.tobytes())
+    return image.shape[1], image.shape[0]
 
 
 def _pack_fault(ids: tuple[str, ...]) -> None:
@@ -782,7 +794,7 @@ def _pack_fault(ids: tuple[str, ...]) -> None:
         material_dir.mkdir(parents=True, exist_ok=True)
         missing: list[dict[str, str]] = []
         frame_index: list[dict[str, Any]] = []
-        images: dict[str, bytes] = {}
+        images: dict[str, Path] = {}
         errors: list[dict[str, Any]] = []
         for index, event in enumerate(events, start=1):
             frame_id = 'error' if index == 1 else f'error_{index:03d}'
@@ -795,7 +807,10 @@ def _pack_fault(ids: tuple[str, ...]) -> None:
                 continue
             try:
                 filename = f'images/{frame_id}.png'
-                images[filename], width, height = _encode_screen(event)
+                path, width, height = event.screenshot.result(timeout=_FRAME_WAIT_SECONDS)
+                if not path.is_file():
+                    raise FileNotFoundError('现场截图文件丢失')
+                images[filename] = path
                 frame_index.append({'frame_id': frame_id, 'file': filename, 'missing': False,
                                     'width': width, 'height': height})
             except Exception as exc:
@@ -870,7 +885,7 @@ def _pack_fault(ids: tuple[str, ...]) -> None:
                 zf.write(missing_path, 'MISSING_FRAMES.txt')
             # PNG 已压缩，ZIP 再压缩只耗 CPU；文本条目仍按默认 DEFLATED
             for filename, png in images.items():
-                zf.writestr(filename, png, compress_type=zipfile.ZIP_STORED)
+                zf.write(png, filename, compress_type=zipfile.ZIP_STORED)
 
         with zipfile.ZipFile(part_path) as zf:
             bad_name = zf.testzip()

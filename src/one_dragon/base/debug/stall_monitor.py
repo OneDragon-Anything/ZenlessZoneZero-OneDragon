@@ -116,6 +116,9 @@ class OperationActivity:
     round_count: int
     """已完成的轮次数。"""
 
+    pending_wait_seconds: float = 0.0
+    """本轮已登记的显式等待时长，切换操作时一并清零。"""
+
     session_id: int = 0
     """所属监测会话标识，用于并发写入时定位栈内条目，避免误改其它会话的栈顶。"""
 
@@ -206,6 +209,7 @@ class OperationProbe:
             'wait_started_at': None,
             'wait_status': None,
             'wait_rounds': 0,
+            'pending_wait_seconds': 0.0,
         }
         if progress_at is not None:
             replacements['progress_at'] = progress_at
@@ -233,12 +237,11 @@ class OperationStallSession:
         self._session_id: int = id(self)
         self._visited_nodes: set[str] = set()
         self._node_last_status: dict[str, str] = {}
-        self._pending_wait_seconds: float = 0.0
         self._ended: bool = False
         self._owned_monitor: StallMonitor | None = None
 
         now = clock()
-        self._activity: OperationActivity = OperationActivity(
+        initial = OperationActivity(
             operation_name=operation_name,
             run_id=self._run_id,
             node='初始化',
@@ -254,19 +257,25 @@ class OperationStallSession:
             round_count=0,
             session_id=self._session_id,
         )
-        self._probe.push(self._activity, now)
+        self._probe.push(initial, now)
+
+    @property
+    def _activity(self) -> OperationActivity:
+        """写锁内读取栈中最新快照，保留子操作切换时重置的计时和进展。"""
+        return next(
+            item for item in reversed(self._probe._stack)  # noqa: SLF001
+            if item.session_id == self._session_id
+        )
 
     def _publish(self, activity: OperationActivity) -> None:
         """发布会话最新快照；会话已结束后忽略，避免迟到回调把旧快照重新压回栈内。"""
         with self._probe._writer_lock:  # noqa: SLF001 - 同模块共享写入串行化
             if self._ended:
                 return
-            self._activity = activity
             self._probe.replace_session(activity)
 
     def _reset_baselines(self, now: float) -> OperationActivity:
         """暂停恢复或重新布防时重置全部计时基线，避免把排除区间算进阈值。"""
-        self._pending_wait_seconds = 0.0
         return replace(
             self._activity,
             paused=False,
@@ -277,6 +286,7 @@ class OperationStallSession:
             wait_rounds=0,
             progress_at=now,
             recent_rounds=(),
+            pending_wait_seconds=0.0,
         )
 
     def begin_round(self, node: str, timeout_seconds: float | None, *, paused: bool = False) -> None:
@@ -324,7 +334,7 @@ class OperationStallSession:
             if result_name == 'WAIT':
                 if wait_started_at is None:
                     # 首轮 WAIT 之前的显式等待也属于本轮，起点回拨并计入已等待时长
-                    wait_started_at = now - self._pending_wait_seconds
+                    wait_started_at = now - activity.pending_wait_seconds
                     wait_rounds = 0
                 wait_rounds += 1
                 wait_status = status
@@ -337,7 +347,6 @@ class OperationStallSession:
                     # 同一节点观察到的状态发生变化，说明情况在推进，计为业务进展
                     progress_at = now
                 self._node_last_status[node] = status
-            self._pending_wait_seconds = 0.0
 
             recent = activity.recent_rounds + ((node, f'{result_name}|{status}'),)
             if len(recent) > LOOP_HISTORY_LENGTH:
@@ -345,7 +354,8 @@ class OperationStallSession:
 
             self._publish(
                 replace(
-                    self._activity,
+                    activity,
+                    pending_wait_seconds=0.0,
                     wait_started_at=wait_started_at,
                     wait_rounds=wait_rounds,
                     wait_status=wait_status,
@@ -363,11 +373,12 @@ class OperationStallSession:
         with self._probe._writer_lock:  # noqa: SLF001 - 同模块共享写入串行化
             if self._ended:
                 return
-            self._pending_wait_seconds += seconds
+            activity = self._activity
             self._publish(
                 replace(
-                    self._activity,
-                    expected_wait_until=max(self._activity.expected_wait_until, now + seconds),
+                    activity,
+                    pending_wait_seconds=activity.pending_wait_seconds + seconds,
+                    expected_wait_until=max(activity.expected_wait_until, now + seconds),
                 )
             )
 
