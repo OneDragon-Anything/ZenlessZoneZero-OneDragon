@@ -197,10 +197,17 @@ class ChargePlanRunRecord(AppRunRecord):
             current['unresolved'] = previous.get('unresolved', previous)
         return self._commit_daily('daily_deploy', current)
 
-    def verify_daily_deploy(self, resources: Resources) -> None:
-        if not self.accepts_daily_progress(self.daily_left):
+    def verify_daily_deploy(
+        self, resources: Resources, *, task_left: int | None = None, receipt: str | None = None,
+    ) -> None:
+        if task_left is not None:
+            if not receipt or not self.refresh_daily() or self.daily_receipt != receipt:
+                return
+        elif not self.daily_left or not self.accepts_daily_progress(self.daily_left):
             return
         previous = self.get('daily_deploy', {})
+        if task_left is not None and (previous.get('dt') != self.daily_dt or previous.get('max_left') != task_left):
+            return
         if (previous and not previous.get('settled') and self.daily_dt == self.get_current_dt()
                 and self._resources_match(previous.get('expected'), resources)):
             self.update('daily_deploy', {**previous, 'settled': True})

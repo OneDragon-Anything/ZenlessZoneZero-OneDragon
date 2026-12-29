@@ -102,6 +102,11 @@ def daily_charge_left(ocr: dict[str, MatchResultList], *, activity: int | None =
         return 0
     if any(re.search(r'(?<!已)领取|可领(?:取)?|待领(?:取)?', text) for text in ocr):
         return None  # 先领取可得的奖励，再以刷新后的活跃度判断是否需要补电。
+    return daily_charge_task_left(ocr)
+
+
+def daily_charge_task_left(ocr: dict[str, MatchResultList]) -> int | None:
+    """只读耗电任务卡。活跃度满档可以停止挑战，但不能据此认定本场已扣电。"""
     done = _near_number(ocr, '今日消耗60点电量', r'进度[：:]\s*([0-9]{1,2})\s*/\s*60', above=True)
     return 60 - done if done is not None and done <= 60 else None
 

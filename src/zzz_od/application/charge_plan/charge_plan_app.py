@@ -22,6 +22,7 @@ from zzz_od.application.charge_plan.daily_charge import (
     Resources,
     activity_points,
     daily_charge_left,
+    daily_charge_task_left,
     read_resources,
 )
 from zzz_od.application.zzz_application import ZApplication
@@ -73,6 +74,8 @@ class ChargePlanApp(ZApplication):
         self._daily_charge: DailyCharge | None = None
         self._daily_cost = 0
         self._last_daily: tuple[int, int] | None = None
+        self._last_task_left: int | None = None
+        self._last_receipt: str | None = None
         self._last_resources: Resources | None = None
         self._last_fought_left: int | None = None
 
@@ -115,28 +118,38 @@ class ChargePlanApp(ZApplication):
         record = self.run_record
         if record.instance_idx != self.ctx.current_instance_idx or record.daily_dt != record.get_current_dt():
             return self.round_fail('账号或游戏日已变化')
+        receipt = record.daily_receipt
         area = self.ctx.screen_loader.get_area('快捷手册', '活跃度奖励-4')
         points = activity_points(self.last_screenshot, area.rect)
         record.daily_left = 0
         if points is None:
             self._last_daily = None
             return self.round_retry('无法确认今日活跃度', wait=0.5)
-        remaining = daily_charge_left(self.ctx.ocr.run_ocr(self.last_screenshot), activity=points)
+        labels = self.ctx.ocr.run_ocr(self.last_screenshot)
+        remaining = daily_charge_left(labels, activity=points)
+        task_left = daily_charge_task_left(labels) if points == 400 else remaining
         if remaining is None or (points, remaining) != self._last_daily:
             self._last_daily = None if remaining is None else (points, remaining)
+            self._last_task_left = task_left
+            self._last_receipt = receipt
             return self.round_retry('复核耗电日常进度', wait=0.5)
+        stable_task = task_left is not None and task_left == self._last_task_left
         if not record.refresh_daily():
             if remaining == 0:
                 return self.round_success('日常无需补电')
             return self.round_fail('日常消耗记录不完整，等待核对')
         if remaining == 0:
-            if ('expected' in record.get('daily_restore', {})
-                    or (record.get('daily_deploy') and not record.get('daily_deploy').get('settled'))):
+            deploy = record.get('daily_deploy')
+            restore = 'expected' in record.get('daily_restore', {})
+            same_receipt = receipt is not None and receipt == self._last_receipt == record.daily_receipt
+            if same_receipt and (restore or (stable_task and deploy and not deploy.get('settled'))):
                 pipeline = self.ctx.cv_service.run_pipeline('电量检测', self.last_screenshot)
                 resources = read_resources(pipeline.ocr_result or {})
-                if resources is not None:
-                    record.verify_daily_restore(resources)
-                    record.verify_daily_deploy(resources)
+                if resources is not None and record.instance_idx == self.ctx.current_instance_idx:
+                    if stable_task:
+                        record.verify_daily_deploy(resources, task_left=task_left, receipt=receipt)
+                    if restore and record.daily_receipt_current(receipt):
+                        record.verify_daily_restore(resources)
             record.update('daily_charge_done_dt', record.daily_dt)
             return self.round_success('日常无需补电')
         if record.get('daily_charge_done_dt') == record.daily_dt:
