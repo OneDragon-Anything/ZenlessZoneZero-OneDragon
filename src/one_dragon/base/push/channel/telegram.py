@@ -263,7 +263,10 @@ class Telegram(PushChannel):
         if api_host:
             base_url = api_host.rstrip('/')
             has_invalid_chars = any(ch.isspace() or ord(ch) < 32 for ch in base_url)
-            parsed = urllib.parse.urlsplit(base_url)
+            try:
+                parsed = urllib.parse.urlsplit(base_url)
+            except ValueError:
+                return False, 'API_HOST 格式无效，需以 http:// 或 https:// 开头'
             if (
                 has_invalid_chars
                 or parsed.scheme not in ('http', 'https')
