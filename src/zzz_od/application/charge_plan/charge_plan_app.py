@@ -125,6 +125,10 @@ class ChargePlanApp(ZApplication):
         if remaining is None or (points, remaining) != self._last_daily:
             self._last_daily = None if remaining is None else (points, remaining)
             return self.round_retry('复核耗电日常进度', wait=0.5)
+        if not record.refresh_daily():
+            if remaining == 0:
+                return self.round_success('日常无需补电')
+            return self.round_fail('日常消耗记录不完整，等待核对')
         if remaining == 0:
             if ('expected' in record.get('daily_restore', {})
                     or (record.get('daily_deploy') and not record.get('daily_deploy').get('settled'))):
@@ -364,7 +368,7 @@ class ChargePlanApp(ZApplication):
         self._daily_charge = None
         self._daily_plan = None
         self._daily_cost = 0
-        if (record.get('daily_charge_done_dt') == record.daily_dt or not record.accepts_daily_progress(record.daily_left)
+        if (not record.accepts_daily_progress(record.daily_left)
                 or plan.is_agent_plan or plan.category_name not in ('实战模拟室', '专业挑战室', '区域巡防', '恶名狩猎')
                 or not 0 < record.daily_left <= 60 or record.daily_dt != record.get_current_dt()
                 or record.instance_idx != self.ctx.current_instance_idx or self._last_resources is None):
@@ -462,7 +466,6 @@ class ChargePlanApp(ZApplication):
         if self._daily_plan is not None and (
             self.run_record.instance_idx != self.ctx.current_instance_idx
             or self.run_record.daily_dt != self.run_record.get_current_dt()
-            or self.run_record.get('daily_charge_done_dt') == self.run_record.daily_dt
             or not self.run_record.accepts_daily_progress(self.run_record.daily_left)
             or not 0 < self.run_record.daily_left <= 60
             or op.plan is not self._daily_plan

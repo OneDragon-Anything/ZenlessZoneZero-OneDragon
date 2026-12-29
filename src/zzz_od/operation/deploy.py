@@ -47,12 +47,13 @@ def click_deploy(op: ZOperation, screen: str, area: str, **kwargs) -> OperationR
     pause, cost, left = op.pause_start_time, record.daily_cost, record.daily_left
     position = daily_deploy_position(op, op.last_screenshot, screen, area)
 
-    def active() -> bool:
+    def active(expected: str | None = None) -> bool:
         return (
             not run.is_context_stop and not run.is_context_pause and op.pause_start_time == pause
             and run.current_app_id == charge_plan_const.APP_ID and record.daily_challenge
             and run.current_instance_idx == ctx.current_instance_idx == record.instance_idx
             and record.daily_dt == record.get_current_dt() and record.get('daily_charge_done_dt') != record.daily_dt
+            and record.daily_receipt_current(expected)
             and record.daily_charge is None and record.daily_cost == cost and record.daily_left == left
             and record.challenge_config is not None and record.challenge_config.daily_charge_only
         )
@@ -62,21 +63,27 @@ def click_deploy(op: ZOperation, screen: str, area: str, **kwargs) -> OperationR
             or not 0 < left <= 60 or not record.accepts_daily_progress(left)):
         return op.round_fail('等待核对日常出战进度')
     previous = record.get('daily_deploy', {})
-    record.begin_daily_deploy()
+    if not record.begin_daily_deploy():
+        return op.round_fail('无法核实日常出战记录')
+    receipt = record.daily_receipt
     verified = False
     try:
         _, frame = ctx.controller.screenshot(independent=True)
         verified = (frame is not None and frame.shape == op.last_screenshot.shape
-                    and daily_deploy_position(op, frame, screen, area) == position and active())
+                    and daily_deploy_position(op, frame, screen, area) == position and active(receipt))
     finally:
-        if not verified:
+        if not verified and record.daily_receipt == receipt:
             record.update('daily_deploy', previous)
     if not verified:
         return op.round_fail('日常出战画面已变化')
+    background = getattr(ctx.controller, 'background_mode', False)
     result = op.round_by_find_and_click_area(frame, screen, area, pre_delay=0, **kwargs)
     if not op.node_clicked and not result.is_success:
-        # 控制器明确拒绝了本次输入。发出后异常或进程中断时保留记录。
-        record.update('daily_deploy', previous)
+        # 后台按下成功、抬起失败也会返回失败。不能据此认定未出战。
+        if background:
+            return op.round_fail('等待核对后台出战结果')
+        if record.daily_receipt == receipt:
+            record.update('daily_deploy', previous)
     return result
 
 

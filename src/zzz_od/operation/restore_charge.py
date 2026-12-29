@@ -168,17 +168,21 @@ class RestoreCharge(ZOperation):
         order, pause = self.record.daily_charge, self.pause_start_time
         if consume and not self.record.begin_daily_restore(self.ctx.current_instance_idx):
             return self.round_fail('已有待核对的日常补电')
+        receipt = self.record.daily_receipt
         verified = False
         try:
-            verified = self.check_reserved_confirmation(button, order, pause, consume=consume)
+            verified = (self.check_reserved_confirmation(button, order, pause, consume=consume)
+                        and (not consume or self.record.daily_receipt_current(receipt)))
         finally:
-            if consume and not verified:
+            if consume and not verified and self.record.daily_receipt == receipt:
                 self.record.update('daily_restore', previous)
         if not verified:
             return self.round_fail('日常补电确认画面已变化')
         area = self.ctx.screen_loader.get_area('恢复电量', '确认')
+        background = getattr(self.ctx.controller, 'background_mode', False)
         if not self.ctx.controller.click(button, pc_alt=area.pc_alt, gamepad_key=area.gamepad_key):
-            if consume:
+            # 后台鼠标或手柄可能只送达部分按键，等电量和库存核对后再决定。
+            if consume and not background and self.record.daily_receipt == receipt:
                 self.record.update('daily_restore', previous)
             return self.round_fail('无法确认日常补电结果')
         return self.round_success(self.record.daily_charge.source, wait=1)
