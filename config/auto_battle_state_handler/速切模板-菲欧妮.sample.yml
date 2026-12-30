@@ -56,6 +56,26 @@ handlers:
         operations:
           - operation_template: "通用-终结技"
 
+      - states: "![后台-蕾米埃尔] & ![后台-维琳娜]"
+        debug_name: "菲欧妮站场-蕾米埃尔和维琳娜都不在队伍"
+        sub_handlers:
+          - states: "[菲欧妮-燔焰]{90, 120}"
+            interrupt_states: "[菲欧妮-燔焰]{0, 30}"
+            debug_name: "燔焰90以上-长按普攻焚罪"
+            operations:
+              - operation_template: "菲欧妮-长按普攻-焚罪"
+
+          - states: "[菲欧妮-特殊技可用] | [菲欧妮-升变]{1, 99}"
+            debug_name: "强化特殊技或升变-特殊技"
+            operations:
+              - operation_template: "菲欧妮-特殊技"
+
+          - states: ""
+            interrupt_states: "[菲欧妮-燔焰]{90, 120} | [菲欧妮-特殊技可用] | [菲欧妮-升变]{1, 99}"
+            debug_name: "普攻攒燔焰"
+            operations:
+              - operation_template: "通用-普通攻击"
+
       # ---- 燔焰到 90 以上：打标记 -> 长按普攻，焚罪结算异放 ----
       # 标记在动作开始前就设，长按期间条会往下掉，掉到 30 以下就打断，避免长按空转。
       - states: "[菲欧妮-燔焰]{90, 120}"
