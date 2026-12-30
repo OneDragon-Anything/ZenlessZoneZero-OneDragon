@@ -25,10 +25,10 @@ class ExeLauncher(LauncherBase):
         print(f"{self.description} {self.version}")
         sys.exit(0)
 
-    def build_launch_args(self, args) -> list[str]:
+    def build_launch_args(self, args: argparse.Namespace) -> list[str]:
         """构建启动参数列表"""
         launch_args = []
-        if args.instance:
+        if args.instance or (args.result is not None and args.instance is not None):
             launch_args.extend(["--instance", args.instance])
         if args.close_game:
             launch_args.append("--close-game")
@@ -38,10 +38,12 @@ class ExeLauncher(LauncherBase):
             launch_args.append("--hibernate")
         if args.sleep:
             launch_args.append("--sleep")
+        if args.result is not None:
+            launch_args.extend(["--result", str(args.result.absolute())])
 
         return launch_args
 
-    def run_onedragon_mode(self, launch_args) -> None:
+    def run_onedragon_mode(self, launch_args: list[str]) -> None:
         """运行一条龙模式，子类实现"""
         pass
 
@@ -49,21 +51,32 @@ class ExeLauncher(LauncherBase):
         """运行GUI模式，子类实现"""
         pass
 
-    def main(self, args) -> None:
+    def main(self, args: argparse.Namespace) -> None:
         """执行主要逻辑"""
         if args.version:
             self.show_version()
 
-        if not args.onedragon and (args.close_game or args.shutdown or args.hibernate or args.sleep or args.instance):
-            print("错误：参数 --close-game, --shutdown, --hibernate, --sleep, --instance 只能在指定 --onedragon 时使用")
+        if not args.onedragon and (
+            args.close_game or args.shutdown or args.hibernate or args.sleep or args.instance or args.result is not None
+        ):
+            print("错误：参数 --close-game, --shutdown, --hibernate, --sleep, --instance, --result 只能在指定 --onedragon 时使用")
             sys.exit(1)
 
+        launch_args = self.build_launch_args(args) if args.onedragon else []
         if not pyuac.isUserAdmin():
-            pyuac.runAsAdmin(sys.argv, wait=False)
+            command = sys.argv
+            if args.result is not None:
+                # 提权后的工作目录可能不同，沿用首个进程解析出的绝对报告路径。
+                command = [sys.executable]
+                if not getattr(sys, 'frozen', False):
+                    # 保留原来的 Python 调用方式，包括 -m 和模块名。
+                    launcher_arg_count = len(sys.argv) - 1
+                    command.extend(sys.orig_argv[1:-launcher_arg_count])
+                command.extend(['--onedragon', *launch_args])
+            pyuac.runAsAdmin(command, wait=False)
             sys.exit(0)
         else:
             if args.onedragon:
-                launch_args = self.build_launch_args(args)
                 self.run_onedragon_mode(launch_args)
             else:
                 self.run_gui_mode()

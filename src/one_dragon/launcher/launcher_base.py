@@ -1,4 +1,5 @@
 import argparse
+from pathlib import Path
 
 
 class LauncherBase:
@@ -29,6 +30,7 @@ class LauncherBase:
         power_group.add_argument("--hibernate", action="store_true", help="运行后休眠电脑")
         power_group.add_argument("--sleep", action="store_true", help="运行后让电脑进入睡眠状态")
         parser.add_argument("-i", "--instance", type=str, help="指定运行的账号实例，多个用英文逗号分隔，如：1,2")
+        parser.add_argument("--result", type=Path, metavar="文件", help="将一条龙运行结果写入指定的 JSON 文件")
 
     def run(self) -> None:
         """运行启动器"""

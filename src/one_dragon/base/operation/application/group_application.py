@@ -49,6 +49,13 @@ class GroupApplication(Application):
         if self._group_config is None:
             return self.round_fail(status=f"未找到应用组 {self._group_id}")
 
+        report = self.ctx.run_context.run_report
+        if report is not None:
+            report.add_instance(
+                self.ctx.one_dragon_config.current_active_instance,
+                [(item.app_id, item.app_name) for item in self._group_config.app_list if item.enabled],
+            )
+
         self._current_app_idx = 0
         return self.round_success()
 
@@ -75,6 +82,7 @@ class GroupApplication(Application):
             return self.round_fail(status=f"未找到应用 {config_item.app_id}")
         if not config_item.enabled:
             return self.round_success(status=f'应用未启用 {app.op_name}')
+        report = self.ctx.run_context.run_report
         run_record = self.ctx.run_context.get_run_record(
             app_id=app.app_id,
             instance_idx=self.ctx.current_instance_idx,
@@ -83,6 +91,8 @@ class GroupApplication(Application):
         if run_record is not None:
             run_record.check_and_update_status()
             if run_record.is_done:
+                if report is not None:
+                    report.set_app_status(config_item.app_id, 'already_done')
                 return self.round_success(status=f'应用已完成 {app.op_name}')
 
         old_group_id = self.ctx.run_context.current_group_id
@@ -90,7 +100,22 @@ class GroupApplication(Application):
         self.ctx.run_context.current_group_id = self._group_id
         self.ctx.run_context.current_app_id = app.app_id
 
-        app_result = app.execute()
+        if report is not None:
+            report.set_app_status(config_item.app_id, 'running')
+        app_result = None
+        interrupted = False
+        try:
+            app_result = app.execute()
+        except KeyboardInterrupt:
+            interrupted = True
+            raise
+        finally:
+            if report is not None:
+                status = 'success' if app_result is not None and app_result.success else 'failed'
+                if interrupted or self.ctx.run_context.is_context_stop:
+                    status = 'stopped'
+                message = app_result.status if app_result is not None and not app_result.success else None
+                report.set_app_status(config_item.app_id, status, message)
 
         self.ctx.run_context.current_group_id = old_group_id
         self.ctx.run_context.current_app_id = old_app_id
