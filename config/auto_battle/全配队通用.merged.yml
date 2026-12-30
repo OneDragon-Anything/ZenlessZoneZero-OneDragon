@@ -1770,23 +1770,6 @@
 - "handlers":
   - "states": "![自定义-终结技被强制释放, 0, 1] & ![角色切换-冷却中]"
     "sub_handlers":
-    - "debug_name": "菲欧妮站场-蕾米埃尔和维琳娜都不在队伍"
-      "states": "[前台-菲欧妮] & ![后台-蕾米埃尔] & ![后台-维琳娜]"
-      "sub_handlers":
-      - "debug_name": "薇薇安补护羽"
-        "operations":
-        - "agent_name": "薇薇安"
-          "op_name": "按键-切换角色"
-        - "op_name": "清除状态"
-          "state_list":
-          - "自定义-合轴时间"
-          - "自定义-动作不打断"
-        "states": "[薇薇安-护羽]{0, 1} & [薇薇安-特殊技可用]"
-      - "debug_name": "菲欧妮继续站场"
-        "operations":
-        - "op_name": "清除状态"
-          "state": "自定义-合轴时间"
-        "states": ""
     - "debug_name": "速切结束"
       "states": ""
       "sub_handlers":
@@ -11997,8 +11980,6 @@
           - "op_name": "按键-普通攻击"
             "post_delay": 0.1
             "repeat": 19
-          - "op_name": "设置状态"
-            "state": "自定义-合轴时间"
           - "op_name": "清除状态"
             "state": "自定义-动作不打断"
           "states": "[自定义-红光闪避, 0, 1]"
@@ -12041,69 +12022,6 @@
           - "op_name": "等待秒数"
             "seconds": 1
           "states": "[菲欧妮-终结技可用]"
-        - "debug_name": "菲欧妮站场-蕾米埃尔和维琳娜都不在队伍"
-          "states": "![后台-蕾米埃尔] & ![后台-维琳娜]"
-          "sub_handlers":
-          - "debug_name": "燔焰90以上-长按普攻焚罪"
-            "interrupt_states": "[菲欧妮-燔焰]{0, 30}"
-            "operations":
-            - "op_name": "设置状态"
-              "seconds": 4.5
-              "state": "自定义-动作不打断"
-            - "op_name": "设置状态"
-              "seconds": 4.5
-              "state": "自定义-无视闪光"
-            - "op_name": "按键-普通攻击-松开"
-            - "op_name": "等待秒数"
-              "seconds": 0.1
-            - "op_name": "按键-普通攻击-按下"
-            - "op_name": "等待秒数"
-              "seconds": 0.5
-            - "op_name": "按键-普通攻击-按下"
-            - "op_name": "等待秒数"
-              "seconds": 0.5
-            - "op_name": "按键-普通攻击-按下"
-            - "op_name": "等待秒数"
-              "seconds": 0.5
-            - "op_name": "按键-普通攻击-按下"
-            - "op_name": "等待秒数"
-              "seconds": 0.5
-            - "op_name": "按键-普通攻击-按下"
-            - "op_name": "等待秒数"
-              "seconds": 0.5
-            - "op_name": "按键-普通攻击-按下"
-            - "op_name": "等待秒数"
-              "seconds": 0.5
-            - "op_name": "按键-普通攻击-按下"
-            - "op_name": "等待秒数"
-              "seconds": 0.5
-            - "op_name": "按键-普通攻击-松开"
-            - "op_name": "清除状态"
-              "state": "自定义-动作不打断"
-            "states": "[菲欧妮-燔焰]{90, 120}"
-          - "debug_name": "强化特殊技或升变-特殊技"
-            "operations":
-            - "op_name": "设置状态"
-              "seconds": 1.5
-              "state": "自定义-动作不打断"
-            - "op_name": "按键-特殊攻击"
-              "post_delay": 0.1
-              "repeat": 6
-            - "op_name": "按键-普通攻击"
-              "post_delay": 0.1
-              "repeat": 19
-            - "op_name": "设置状态"
-              "state": "自定义-合轴时间"
-            - "op_name": "清除状态"
-              "state": "自定义-动作不打断"
-            "states": "[菲欧妮-特殊技可用] | [菲欧妮-升变]{1, 99}"
-          - "debug_name": "普攻攒燔焰"
-            "interrupt_states": "[菲欧妮-燔焰]{90, 120} | [菲欧妮-特殊技可用] | [菲欧妮-升变]{1, 99}"
-            "operations":
-            - "op_name": "按键-普通攻击"
-              "post_delay": 0.1
-              "repeat": 50
-            "states": ""
         - "debug_name": "燔焰90以上-长按普攻焚罪"
           "interrupt_states": "[菲欧妮-燔焰]{0, 30}"
           "operations":
@@ -12161,8 +12079,6 @@
           - "op_name": "按键-普通攻击"
             "post_delay": 0.1
             "repeat": 19
-          - "op_name": "设置状态"
-            "state": "自定义-合轴时间"
           - "op_name": "清除状态"
             "state": "自定义-动作不打断"
           "states": "[菲欧妮-特殊技可用] | [菲欧妮-升变]{1, 99}"
@@ -23965,8 +23881,6 @@
         - "op_name": "按键-普通攻击"
           "post_delay": 0.1
           "repeat": 19
-        - "op_name": "设置状态"
-          "state": "自定义-合轴时间"
         - "op_name": "清除状态"
           "state": "自定义-动作不打断"
         "states": "[自定义-红光闪避, 0, 1]"
@@ -24009,69 +23923,6 @@
         - "op_name": "等待秒数"
           "seconds": 1
         "states": "[菲欧妮-终结技可用]"
-      - "debug_name": "菲欧妮站场-蕾米埃尔和维琳娜都不在队伍"
-        "states": "![后台-蕾米埃尔] & ![后台-维琳娜]"
-        "sub_handlers":
-        - "debug_name": "燔焰90以上-长按普攻焚罪"
-          "interrupt_states": "[菲欧妮-燔焰]{0, 30}"
-          "operations":
-          - "op_name": "设置状态"
-            "seconds": 4.5
-            "state": "自定义-动作不打断"
-          - "op_name": "设置状态"
-            "seconds": 4.5
-            "state": "自定义-无视闪光"
-          - "op_name": "按键-普通攻击-松开"
-          - "op_name": "等待秒数"
-            "seconds": 0.1
-          - "op_name": "按键-普通攻击-按下"
-          - "op_name": "等待秒数"
-            "seconds": 0.5
-          - "op_name": "按键-普通攻击-按下"
-          - "op_name": "等待秒数"
-            "seconds": 0.5
-          - "op_name": "按键-普通攻击-按下"
-          - "op_name": "等待秒数"
-            "seconds": 0.5
-          - "op_name": "按键-普通攻击-按下"
-          - "op_name": "等待秒数"
-            "seconds": 0.5
-          - "op_name": "按键-普通攻击-按下"
-          - "op_name": "等待秒数"
-            "seconds": 0.5
-          - "op_name": "按键-普通攻击-按下"
-          - "op_name": "等待秒数"
-            "seconds": 0.5
-          - "op_name": "按键-普通攻击-按下"
-          - "op_name": "等待秒数"
-            "seconds": 0.5
-          - "op_name": "按键-普通攻击-松开"
-          - "op_name": "清除状态"
-            "state": "自定义-动作不打断"
-          "states": "[菲欧妮-燔焰]{90, 120}"
-        - "debug_name": "强化特殊技或升变-特殊技"
-          "operations":
-          - "op_name": "设置状态"
-            "seconds": 1.5
-            "state": "自定义-动作不打断"
-          - "op_name": "按键-特殊攻击"
-            "post_delay": 0.1
-            "repeat": 6
-          - "op_name": "按键-普通攻击"
-            "post_delay": 0.1
-            "repeat": 19
-          - "op_name": "设置状态"
-            "state": "自定义-合轴时间"
-          - "op_name": "清除状态"
-            "state": "自定义-动作不打断"
-          "states": "[菲欧妮-特殊技可用] | [菲欧妮-升变]{1, 99}"
-        - "debug_name": "普攻攒燔焰"
-          "interrupt_states": "[菲欧妮-燔焰]{90, 120} | [菲欧妮-特殊技可用] | [菲欧妮-升变]{1, 99}"
-          "operations":
-          - "op_name": "按键-普通攻击"
-            "post_delay": 0.1
-            "repeat": 50
-          "states": ""
       - "debug_name": "燔焰90以上-长按普攻焚罪"
         "interrupt_states": "[菲欧妮-燔焰]{0, 30}"
         "operations":
@@ -24129,8 +23980,6 @@
         - "op_name": "按键-普通攻击"
           "post_delay": 0.1
           "repeat": 19
-        - "op_name": "设置状态"
-          "state": "自定义-合轴时间"
         - "op_name": "清除状态"
           "state": "自定义-动作不打断"
         "states": "[菲欧妮-特殊技可用] | [菲欧妮-升变]{1, 99}"
