@@ -78,12 +78,18 @@ class AutoBattleApp(ZApplication):
         return self.round_success()
 
     @node_from(from_name='加载自动战斗指令')
-    @operation_node(name='画面识别', mute=True)
+    @operation_node(name='画面识别', mute=True, screenshot_before_round=False)
     def check_screen(self) -> OperationRoundResult:
         """
         识别当前画面 并进行点击
         :return:
         """
+        # 只在此节点使用战斗截图，其他节点与不支持宽屏的控制器沿用标准截图。
+        controller = self.ctx.controller
+        capture = getattr(controller, 'battle_screenshot', controller.screenshot)
+        self.last_screenshot_time, self.last_screenshot = capture()
+        if self.last_screenshot is None:
+            return self.round_retry('战斗截图失败', wait_round_time=self.ctx.battle_assistant_config.screenshot_interval)
         self.ctx.auto_battle_context.check_battle_state(self.last_screenshot, self.last_screenshot_time)
         return self.round_wait(wait_round_time=self.ctx.battle_assistant_config.screenshot_interval)
 

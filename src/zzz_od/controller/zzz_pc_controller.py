@@ -5,6 +5,12 @@ from cv2.typing import MatLike
 
 from one_dragon.base.controller.pc_controller_base import PcControllerBase
 from one_dragon.utils import cv2_utils
+from zzz_od.auto_battle.battle_frame import (
+    EXTRA_WIDTH,
+    STANDARD_SIZE,
+    is_wide_frame,
+    normalize_battle_frame,
+)
 from zzz_od.config.game_config import GameConfig
 from zzz_od.const import game_const
 from zzz_od.screen_area.screen_normal_world import ScreenNormalWorldEnum
@@ -51,15 +57,27 @@ class ZPcController(PcControllerBase):
         """从当前实例配置获取闪切键鼠模式时的单步等待时长"""
         return self.game_config.mouse_flash_duration
 
+    def battle_screenshot(self) -> tuple[float, MatLike | None]:
+        """独立自动战斗按客户区原始尺寸选择缩放方式。"""
+        return self.screenshot(capture=self._get_battle_frame)
+
+    def _get_battle_frame(self, independent: bool) -> MatLike | None:
+        image = self.get_screenshot(independent, resize=False)
+        if image is None:
+            return None
+        return normalize_battle_frame(image, (self.standard_width, self.standard_height))
+
     def fill_uid_black(self, screen: MatLike) -> MatLike:
         """
         遮挡UID 由子类实现
         """
         rect = ScreenNormalWorldEnum.UID.value.rect
+        wide = (self.standard_width, self.standard_height) == STANDARD_SIZE and is_wide_frame(screen)
+        x = rect.x1 + EXTRA_WIDTH if wide else rect.x1
 
         return cv2_utils.mark_area_as_color(
             screen,
-            pos=[rect.x1, rect.y1, rect.width, rect.height],
+            pos=[x, rect.y1, rect.width, rect.height],
             color=game_const.YOLO_DEFAULT_COLOR,
             new_image=True
         )
