@@ -30,6 +30,17 @@ class RuntimeLauncher(ExeLauncher):
         env_context = OneDragonEnvContext()
         env_config = env_context.env_config
         git_service = env_context.git_service
+
+        def check_interrupted_update() -> None:
+            # 冻结启动器可能加载旧版源码，旧服务没有中断检查接口。
+            check = getattr(git_service, 'is_mirrorchyan_update_pending', None)
+            root = Path(getattr(git_service, 'repo_dir', Path(sys.executable).parent))
+            pending = check() if check else (root / '.git/mirrorchyan.pending').exists()
+            if pending:
+                log.error(gt('Mirror 酱更新未结束，已停止启动，请检查 .git/mirrorchyan.pending 后修复'))
+                sys.exit(1)
+
+        check_interrupted_update()
         first_run = git_service.is_initial_checkout_pending()
 
         if not first_run and not env_config.auto_update_code:
@@ -55,6 +66,7 @@ class RuntimeLauncher(ExeLauncher):
         log.info(gt('首次运行，正在同步代码仓库...') if first_run else gt('正在检查代码更新...'))
         initial_tag = __version__ if first_run and __version__.startswith('v') and __version__ != 'v0.0.0' else None
         status, message = git_service.fetch_latest_code(log_progress, initial_tag=initial_tag)
+        check_interrupted_update()
 
         if status is GitSyncStatus.SUCCESS:
             log.info(message)

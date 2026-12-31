@@ -5,6 +5,7 @@ from enum import Enum
 
 from one_dragon.base.config.config_item import ConfigItem
 from one_dragon.base.config.yaml_config import YamlConfig
+from one_dragon.envs import mirrorchyan_credentials
 from one_dragon.envs.repo_config import RepoConfig
 from one_dragon.utils import i18_utils, os_utils
 
@@ -137,6 +138,64 @@ class EnvConfig(YamlConfig):
         :return:
         """
         self.update('personal_proxy', new_value)
+
+    @property
+    def download_source(self) -> str:
+        """统一下载源入口；Mirror 酱只接管源码更新，不改变模型等普通资源的下载策略。"""
+        return 'mirrorchyan' if self.code_update_source == 'mirrorchyan' else self.resource_source
+
+    @download_source.setter
+    def download_source(self, new_value: str) -> None:
+        self.update('download_source', new_value)
+
+    def update(self, key: str, value: object, save: bool = True) -> None:
+        # YamlConfigAdapter 直接调用 update，虚拟字段不能作为独立配置项写入 YAML。
+        if key in ('mirrorchyan_cdk', 'mirrorchyan_cdk_expires_at'):
+            raise ValueError('Mirror 酱凭据及有效期只能通过专用凭据接口保存')
+        if key != 'download_source':
+            super().update(key, value, save)
+            return
+        if value == 'mirrorchyan':
+            super().update('code_update_source', 'mirrorchyan', save)
+            return
+        super().update('resource_source', value, save=False)
+        super().update('code_update_source', 'git', save=False)
+        if save:
+            self.save()
+
+    @property
+    def code_update_source(self) -> str:
+        """旧配置和未知值沿用 Git；切换更新方式不覆盖 Git 仓库选择。"""
+        return 'mirrorchyan' if self.get('code_update_source', 'git') == 'mirrorchyan' else 'git'
+
+    @code_update_source.setter
+    def code_update_source(self, new_value: str) -> None:
+        if new_value not in ('git', 'mirrorchyan'):
+            raise ValueError('不支持的代码更新方式')
+        self.update('code_update_source', new_value)
+
+    @property
+    def mirrorchyan_cdk(self) -> str:
+        """凭据不进入通用配置，避免随 YAML 导出。"""
+        return mirrorchyan_credentials.read_cdk()
+
+    @mirrorchyan_cdk.setter
+    def mirrorchyan_cdk(self, new_value: str) -> None:
+        self.save_mirrorchyan_cdk(new_value, None)
+
+    def save_mirrorchyan_cdk(self, cdk: str, expires_at: int | None) -> None:
+        """验证结果与凭据一起保存，避免替换凭据后沿用旧的有效期。"""
+        mirrorchyan_credentials.write_cdk(cdk.strip(), expires_at)
+
+    def get_mirrorchyan_cdk_status(self) -> tuple[bool, int | None]:
+        """一次解密取得同一份凭据的状态，界面无需持有明文。"""
+        cdk, expires_at = mirrorchyan_credentials.read_credentials()
+        return bool(cdk), expires_at
+
+    @property
+    def mirrorchyan_cdk_expires_at(self) -> int | None:
+        """到期时间为 Unix 秒，未验证或未提供时为 None。"""
+        return mirrorchyan_credentials.read_credentials()[1]
 
     @property
     def repository_url(self) -> str:

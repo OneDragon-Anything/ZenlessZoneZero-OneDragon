@@ -29,7 +29,13 @@ from pygit2 import (
     init_repository,
     settings,
 )
-from pygit2.enums import CheckoutStrategy, ConfigLevel, ResetMode, SortMode
+from pygit2.enums import (
+    CheckoutStrategy,
+    ConfigLevel,
+    RepositoryState,
+    ResetMode,
+    SortMode,
+)
 
 from one_dragon.base.config.config_item import ConfigItem
 from one_dragon.envs.env_config import EnvConfig
@@ -580,6 +586,7 @@ class GitService:
 
         self._repo: Repository | None = None
         self._rebuilding_repository: bool = False
+        self.pending_mirrorchyan_rollback: tuple[str, str] | None = None
         self._ensure_config_search_path()
 
     # ================== 私有辅助方法 ==================
@@ -839,6 +846,7 @@ class GitService:
         import_primary_branch: bool = False,
         original_shallow_snapshot: bytes | None = None,
         shallow_authoritative: bool = True,
+        staging_ref: str | None = None,
     ) -> None:
         """将临时仓库导入正式仓库，并同步整仓 shallow 状态。"""
         repo = self._open_repo()
@@ -853,7 +861,7 @@ class GitService:
         remote_branch_ref = f'refs/remotes/{self.env_config.git_remote}/{branch_name}'
         if tag_name is None:
             source_ref = f'refs/heads/{branch_name}'
-            target_ref = remote_branch_ref
+            target_ref = staging_ref or remote_branch_ref
         else:
             source_ref = f'refs/tags/{tag_name}'
             target_ref = source_ref
@@ -1688,6 +1696,10 @@ class GitService:
         """检查本地仓库是否存在。"""
         return discover_repository(self.repo_dir) is not None
 
+    def is_mirrorchyan_update_pending(self) -> bool:
+        """中断标记独立于所选更新源和自动更新开关。"""
+        return (Path(self.repo_dir) / '.git' / 'mirrorchyan.pending').exists()
+
     def is_initial_checkout_pending(self) -> bool:
         """检查目标本地分支是否尚未建立。"""
         if not self.check_repo_exists():
@@ -1695,7 +1707,14 @@ class GitService:
 
         local_ref = f'refs/heads/{self.get_target_branch()}'
         try:
-            return local_ref not in self._open_repo().references
+            repo = self._open_repo()
+            # 孤立分支的 HEAD 也可能尚无提交，不能将已有分支或暂存内容当作空仓强制检出。
+            if getattr(self.env_config, 'code_update_source', 'git') == 'mirrorchyan':
+                return (
+                    repo.head_is_unborn and not list(repo.branches.local)
+                    and repo.state() == RepositoryState.NONE and not repo.status()
+                )
+            return local_ref not in repo.references
         except Exception:
             log.warning('无法判断首次 checkout 是否完成，按已有仓库更新处理', exc_info=True)
             return False
@@ -1704,10 +1723,25 @@ class GitService:
         self,
         progress_callback: Callable[[float, str], None] | None = None,
         initial_tag: str | None = None,
+        confirmed_rollback: tuple[str, str] | None = None,
     ) -> tuple[GitSyncStatus, str]:
         """更新最新代码，并返回明确的同步状态和中性结果文案。"""
+        self.pending_mirrorchyan_rollback = None
         try:
-            if self.is_initial_checkout_pending():
+            if self.is_mirrorchyan_update_pending():
+                return GitSyncStatus.LOCAL_UPDATE_FAILED, gt('Mirror 酱更新未结束，请检查 .git/mirrorchyan.pending 后修复')
+            initial = self.is_initial_checkout_pending()
+            mirror = (
+                not initial and initial_tag is None
+                and getattr(self.env_config, 'code_update_source', 'git') == 'mirrorchyan'
+            )
+            if confirmed_rollback is not None and not mirror:
+                return GitSyncStatus.LOCAL_CHANGES, gt('更新方式或工作区已变化，已取消回退')
+            if mirror:
+                from one_dragon.envs.mirrorchyan_sync import sync
+
+                return sync(self, progress_callback, confirmed_rollback)
+            if initial:
                 status, _ = self._clone_repository(progress_callback, initial_tag)
             else:
                 status, _ = self._fetch_and_checkout_latest_branch(progress_callback)
@@ -1715,6 +1749,12 @@ class GitService:
             log.error('更新代码时发生未处理异常', exc_info=True)
             status = GitSyncStatus.FAILED
         return status, gt(status.value)
+
+    def check_mirrorchyan_update(self) -> tuple[bool, str]:
+        """只查询 Mirror 酱版本，不下载包或改动 Git 远端。"""
+        from one_dragon.envs.mirrorchyan_sync import check_update
+
+        return check_update(self)
 
     def get_current_branch(self) -> str | None:
         """

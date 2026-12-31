@@ -352,6 +352,16 @@ def fetch_latest_code(ctx: OneDragonEnvContext) -> None:
     """
     获取最新代码
     """
+    def check_interrupted_update() -> None:
+        # 冻结启动器可能加载旧版源码，旧服务没有中断检查接口。
+        check = getattr(ctx.git_service, 'is_mirrorchyan_update_pending', None)
+        root = Path(getattr(ctx.git_service, 'repo_dir', Path.cwd()))
+        pending = check() if check else (root / '.git/mirrorchyan.pending').exists()
+        if pending:
+            print_message(gt('Mirror 酱更新未结束，已停止启动，请检查 .git/mirrorchyan.pending 后修复'), 'ERROR')
+            sys.exit(1)
+
+    check_interrupted_update()
     if not ctx.env_config.auto_update_code:
         print_message(gt('未开启代码自动更新，跳过'), "INFO")
         return
@@ -360,6 +370,7 @@ def fetch_latest_code(ctx: OneDragonEnvContext) -> None:
 
     progress_callback = create_git_progress_callback()
     status, message = ctx.git_service.fetch_latest_code(progress_callback=progress_callback)
+    check_interrupted_update()
     if status in (GitSyncStatus.SUCCESS, GitSyncStatus.UP_TO_DATE):
         level = 'PASS'
     elif status is GitSyncStatus.RUNTIME_INCOMPATIBLE:
