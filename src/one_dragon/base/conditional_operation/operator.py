@@ -1,8 +1,8 @@
+import threading
 import time
 from abc import abstractmethod
 from concurrent.futures import Future
 from functools import cached_property
-from threading import RLock
 
 from one_dragon.base.conditional_operation.atomic_op import AtomicOp
 from one_dragon.base.conditional_operation.execution_info import ExecutionInfo
@@ -62,7 +62,7 @@ class ConditionalOperator(ConditionalOperatorLoader):
 
         self._inited: bool = False
         # 任务可能在注册回调前完成，add_done_callback 会在持锁的提交线程内同步调用 _on_task_done。
-        self._task_lock = RLock()
+        self._task_lock = threading.RLock()
 
     def init(self) -> None:
         """
