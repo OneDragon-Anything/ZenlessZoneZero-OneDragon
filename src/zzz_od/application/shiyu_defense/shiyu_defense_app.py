@@ -271,7 +271,7 @@ class ShiyuDefenseApp(ZApplication):
         return self.round_by_find_and_click_area(self.last_screenshot, '式舆防卫战-三间选择', f'前往{ROOM_NAMES[self.current_room_idx]}', success_wait=1, retry_wait=1)
 
     @node_from(from_name='多间-选择房间')
-    @operation_node(name='多间-等待预备编队')
+    @operation_node(name='多间-等待预备编队', node_max_retry_times=30)
     def multi_room_wait_prepare(self) -> OperationRoundResult:
         result = self.round_by_find_area(self.last_screenshot, '实战模拟室', '预备编队')
         if result.is_success:
