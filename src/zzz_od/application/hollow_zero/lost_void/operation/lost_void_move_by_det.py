@@ -171,6 +171,7 @@ class LostVoidMoveByDet(ZOperation):
         self.turn_settle_frames: int = 0  # 过冲后的稳定帧数
 
         self._last_attack_btn_check_time: float = 0  # 上一次检查普攻按钮的时间
+        self._last_encounter_frame: float | None = None
 
         self._reset_turn_calibration_status()
 
@@ -215,10 +216,25 @@ class LostVoidMoveByDet(ZOperation):
         else:
             return self.round_retry('未在大世界画面')
 
+    def _interrupt_for_encounter(self) -> OperationRoundResult | None:
+        """转向与移动共用当前帧的检测间隔，不在寻路中额外截图或等待。"""
+        stamp = self.last_screenshot_time
+        if self._last_encounter_frame is not None and 0 <= stamp - self._last_encounter_frame < 0.5:
+            return None
+        self._last_encounter_frame = stamp
+        # 「战斗-鸣徽」「战斗结束」也含有「战斗」，不能仅凭这两个字中断移动。
+        if not self.ctx.lost_void.check_battle_encounter(self.last_screenshot, stamp, text_lcs_percent=0.75):
+            return None
+        self.ctx.controller.stop_moving_forward()
+        return self.round_success(self.STATUS_IN_BATTLE)
+
     @node_from(from_name='脱困', status=STATUS_CONTINUE)
     @node_from(from_name='无目标处理', status=STATUS_CONTINUE)
     @operation_node(name='移动前转向', node_max_retry_times=20, is_start_node=True)
     def turn_at_first(self) -> OperationRoundResult:
+        encounter = self._interrupt_for_encounter()
+        if encounter is not None:
+            return encounter
         in_world = self.ctx.lost_void.in_normal_world(self.last_screenshot)
         if not in_world:
             return self.handle_not_in_world(self.last_screenshot)
@@ -272,6 +288,9 @@ class LostVoidMoveByDet(ZOperation):
     @node_from(from_name='移动前转向', status='开始移动')
     @operation_node(name='移动')
     def move_towards(self) -> OperationRoundResult:
+        encounter = self._interrupt_for_encounter()
+        if encounter is not None:
+            return encounter
         frame_result: DetectFrameResult = self.ctx.lost_void.detect_to_go(
             self.last_screenshot, screenshot_time=self.last_screenshot_time,
             ignore_list=self.ignore_entry_list)
