@@ -7,25 +7,21 @@ op 边界:等战斗画面(shadow,wait_battle 控制)→ 开始自动战斗 → �
 移动(进下一区域)/ 失败链 / 结束后操作交外层。
 设计依据:docs/superpowers/specs/2026-07-21-battle-op-boundary-design.md。
 """
-from typing import TYPE_CHECKING
-
 from one_dragon.base.operation.operation_edge import node_from
 from one_dragon.base.operation.operation_node import operation_node
 from one_dragon.base.operation.operation_round_result import OperationRoundResult
 from one_dragon.base.screen import screen_utils
 from one_dragon.base.screen.screen_utils import FindAreaResultEnum
 from one_dragon.utils.log_utils import log
+from zzz_od.application.hollow_zero.lost_void.context.lost_void_detector import (
+    LostVoidDetector,
+    detect_battle_targets,
+)
 from zzz_od.application.hollow_zero.lost_void.lost_void_challenge_config import (
     LostVoidRegionType,
 )
 from zzz_od.context.zzz_context import ZContext
 from zzz_od.operation.battle.base import BattleOpBase
-
-if TYPE_CHECKING:
-    from one_dragon.yolo.detect_utils import DetectFrameResult
-    from zzz_od.application.hollow_zero.lost_void.context.lost_void_detector import (
-        LostVoidDetector,
-    )
 
 
 class LostVoidBattleOp(BattleOpBase):
@@ -132,20 +128,15 @@ class LostVoidBattleOp(BattleOpBase):
                     or (self._no_in_battle_times > 0 and now - self._last_det_time >= 0.1)):  # 之前也识别到脱离战斗 0.1秒识别一次
                 self._last_det_time = now  # 门条件后统一更新 ELITE/BOSS 同样节流
                 no_in_battle = False
+                event_marker = False
                 found_next_region_hint = False
 
                 # 尝试识别下层入口 (道中危机 和 终结之役 不需要识别)
                 if self.region_type not in (LostVoidRegionType.ELITE, LostVoidRegionType.BOSS):
                     try:
-                        # 为了不随意打断战斗 这里的识别阈值要高一点
-                        frame_result: DetectFrameResult = self.detector.run(
-                            image=self.last_screenshot,
-                            conf=0.9,
-                            run_time=now,
+                        no_in_battle, event_marker = detect_battle_targets(
+                            self.ctx, self.detector, self.region_type, self.last_screenshot, now,
                         )
-                        with_interact, with_distance, with_entry = self.detector.is_frame_with_all(frame_result)
-                        if with_interact or with_distance or with_entry:
-                            no_in_battle = True
                     except Exception as e:
                         # 刚开始可能有一段时间识别报错 有可能是一张图同时在两个onnx里面跑 加入第二次截图观察
                         log.error('战斗中识别交互出现异常', exc_info=e)
@@ -177,12 +168,13 @@ class LostVoidBattleOp(BattleOpBase):
                     self._no_in_battle_times = 0
                     return BattleOpBase.STATUS_NEED_MOVE
 
-                if no_in_battle:
+                if no_in_battle or event_marker:
                     self._no_in_battle_times += 1
                 else:
                     self._no_in_battle_times = 0
 
                 if self._no_in_battle_times >= 10:
+                    self._no_in_battle_times = 0
                     return BattleOpBase.STATUS_NEED_MOVE
 
             return None
