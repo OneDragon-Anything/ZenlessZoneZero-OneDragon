@@ -132,6 +132,10 @@ class HollowRunner(ZOperation):
             if self._confirming_world:
                 return self.round_fail(self.STATUS_UNEXPECTED_WORLD)
             self._confirming_world = True
+            # 只为本轮复核保留一次机会。下一轮框架会重新读取节点上限；
+            # 直接 WAIT 会清空重试计数，画面交替闪现时可能一直等下去。
+            if self.node_retry_times == self.node_max_retry_times:
+                self.node_max_retry_times += 1
             return self.round_retry('确认是否已返回大世界', wait=1)
         self._confirming_world = False
         if result is not None and result not in [
