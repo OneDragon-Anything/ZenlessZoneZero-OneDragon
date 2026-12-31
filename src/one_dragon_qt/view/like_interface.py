@@ -1,5 +1,3 @@
-import os
-
 from PySide6.QtGui import QImage, Qt
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 from qfluentwidgets import FluentIcon, HyperlinkCard, ImageLabel
@@ -67,7 +65,8 @@ class LikeInterface(VerticalScrollInterface):
         left_content_layout.addWidget(img_label, alignment=Qt.AlignmentFlag.AlignHCenter)
 
         # 添加遥测说明文字
-        telemetry_label = QLabel(gt('我们匿名收集你的信息用于改进我们的产品，感谢您的参与！'))
+        telemetry_label = QLabel(gt('使用统计默认关闭，可在「设置 → 脚本环境」中更改。'))
+        telemetry_label.setWordWrap(True)
         telemetry_label.setAlignment(Qt.AlignmentFlag.AlignVCenter)
         telemetry_label.setStyleSheet("""
             QLabel {

@@ -744,3 +744,24 @@ msgstr "Custom Homepage Background"
 
 msgid "设置后重启脚本生效"
 msgstr "Restart script for changes to take effect"
+
+msgid "使用统计（可选）"
+msgstr "Usage statistics (optional)"
+
+msgid "分享随机标识、版本、平台和使用时长。关闭后立即停止。"
+msgstr "Shares random IDs, versions, platform and duration. Turn off to stop."
+
+msgid "使用统计默认关闭，可在「设置 → 脚本环境」中更改。"
+msgstr "Usage statistics are off by default. Change this in Settings → Script Environment."
+
+msgid "使用统计默认关闭。若愿意分享随机安装和会话标识、版本、平台、启动和关闭时间及运行时长，可在「设置 → 脚本环境」中开启。"
+msgstr "Usage statistics are off by default. In Settings → Script Environment you can choose to share random installation and session IDs, versions, platform, start and stop times, and session duration."
+
+msgid "无法保存使用统计设置"
+msgstr "Could not save your usage statistics preference"
+
+msgid "请检查配置文件的写入权限。"
+msgstr "Check that the configuration file is writable."
+
+msgid "脚本环境"
+msgstr "Script Environment"
