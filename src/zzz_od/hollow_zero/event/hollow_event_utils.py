@@ -69,6 +69,23 @@ def check_event_at_right(ctx: ZContext, screen: MatLike, ignore_events: set[str]
     if event_idx is not None:
         return event_name_list[event_idx]
 
+    if '全自动医疗仓' in event_name_list:
+        if is_medical_pod_departure(ocr_result_map):
+            return '全自动医疗仓'
+        # 重复走到医疗仓仍未识别出事件时，缩放后的白字可能已被过滤掉。
+        if ctx.withered_domain.had_been_entry('全自动医疗仓'):
+            raw = ctx.ocr.run_ocr(part)
+            if gt('全自动医疗仓', 'game') in raw or is_medical_pod_departure(raw):
+                return '全自动医疗仓'
+    return None
+
+
+def is_medical_pod_departure(text: dict[str, MatchResultList]) -> bool:
+    """离开后的标题只有「离开」，必须同时核对医疗仓专属正文。"""
+    return gt('离开', 'game') in text and any(
+        line.startswith(gt('智能医疗仓弃置已久', 'game')) for line in text
+    )
+
 
 def check_entry_opt_at_right(ctx: ZContext, screen: MatLike, ignore_events: set[str]) -> str | None:
     """
