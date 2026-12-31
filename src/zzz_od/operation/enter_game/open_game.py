@@ -93,14 +93,16 @@ class OpenGame(Operation):
     def _restore_hdr_if_needed(self) -> None:
         if not self._hdr_pending:
             return
-        self._hdr_pending = False
         restore = EnableAutoHDR(self.ctx)
-        # 人工停止后框架不再调度新节点，此时只还原本次保存的配置。
-        if self.ctx.run_context.is_context_stop:
-            restored = restore.enable_auto_hdr().is_success
-        else:
+        restored = False
+        if not self.ctx.run_context.is_context_stop:
             restored = restore.execute().success
-        if not restored:
+        # 停止信号也可能在检查后、首个节点执行前到达，此时框架会跳过恢复。
+        if not restored and self.ctx.run_context.is_context_stop:
+            restored = restore.enable_auto_hdr().is_success
+        if restored:
+            self._hdr_pending = False
+        else:
             log.warning('恢复自动 HDR 失败，请检查「游戏设置 → 游戏基础 → 切换 HDR 状态」')
 
     def after_operation_done(self, result: OperationResult) -> None:
