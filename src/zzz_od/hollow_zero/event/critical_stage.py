@@ -1,10 +1,7 @@
-from typing import List, Optional
-
 from one_dragon.base.operation.operation_edge import node_from
 from one_dragon.base.operation.operation_node import operation_node
 from one_dragon.base.operation.operation_round_result import OperationRoundResult
 from one_dragon.utils.i18_utils import gt
-from zzz_od.application.hollow_zero.withered_domain.withered_domain_run_record import WitheredDomainRunRecord
 from zzz_od.context.zzz_context import ZContext
 from zzz_od.hollow_zero.event import hollow_event_utils
 from zzz_od.hollow_zero.event.event_ocr_result_handler import EventOcrResultHandler
@@ -25,12 +22,7 @@ class CriticalStage(ZOperation):
             op_name=gt('关键进展', 'game')
         )
 
-        self.run_record: Optional[WitheredDomainRunRecord] = self.ctx.run_context.get_run_record(
-            instance_idx=self.ctx.current_instance_idx,
-            app_id=self.ctx.withered_domain.app_id,
-        )
-
-        self._handlers: List[EventOcrResultHandler] = [
+        self._handlers: list[EventOcrResultHandler] = [
             EventOcrResultHandler(HollowZeroSpecialEvent.CRITICAL_STAGE_ENTRY.value.event_name),
             EventOcrResultHandler(HollowZeroSpecialEvent.CRITICAL_STAGE_ENTRY_2.value.event_name),
         ]
@@ -45,9 +37,3 @@ class CriticalStage(ZOperation):
     def load_auto_op(self) -> OperationRoundResult:
         op = HollowBattle(self.ctx, is_critical_stage=True)
         return self.round_by_op_result(op.execute())
-
-    @node_from(from_name='自动战斗', status='普通战斗-完成')
-    @operation_node(name='通关次数')
-    def add_times(self) -> OperationRoundResult:
-        self.run_record.add_times()
-        return self.round_success()

@@ -231,6 +231,8 @@ class HollowBattle(ZOperation):
             # 防止因为动画效果 奖励还没有出现 就出现了按钮
             self.run_record.period_reward_complete = False
 
+        # 直接接管战斗时也会通关，周次数以最终战斗结果为准。
+        self.run_record.add_times()
         return self.round_success(status='普通战斗-完成')
 
     @node_from(from_name='战斗结果-确定')
