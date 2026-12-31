@@ -6,6 +6,7 @@ from one_dragon.base.operation.operation_edge import node_from
 from one_dragon.base.operation.operation_node import operation_node
 from one_dragon.base.operation.operation_notify import NotifyTiming, node_notify
 from one_dragon.base.operation.operation_round_result import OperationRoundResult
+from one_dragon.base.screen import screen_utils
 from one_dragon.utils.log_utils import log
 from zzz_od.application.hollow_zero.withered_domain import withered_domain_const
 from zzz_od.application.hollow_zero.withered_domain.withered_domain_config import (
@@ -79,6 +80,7 @@ class WitheredDomainApp(ZApplication):
             challenge_config=self._get_challenge_config(),
             speed_run=self.SPEED_RUN,
         )
+        self._world_reentry_used = False
         mission_name = self.config.mission_name
         idx = mission_name.find('-')
         if idx != -1:
@@ -114,8 +116,19 @@ class WitheredDomainApp(ZApplication):
 
     @node_from(from_name='初始画面识别', status='可前往快捷手册')
     @node_from(from_name='初始画面识别', status='未识别初始画面')
+    @node_from(from_name='自动运行', success=False, status=HollowRunner.STATUS_UNEXPECTED_WORLD)
     @operation_node(name='前往零号空洞-入口')
     def tp(self) -> OperationRoundResult:
+        if self.previous_node.status == HollowRunner.STATUS_UNEXPECTED_WORLD:
+            # 整次应用最多重进一次。重新截图确认，避免在迟到的局内画面上打开手册。
+            if self._world_reentry_used or not screen_utils.is_target_screen(
+                self.ctx, self.last_screenshot, '大世界-普通',
+            ):
+                return self.round_fail(HollowRunner.STATUS_UNEXPECTED_WORLD)
+            self._world_reentry_used = True
+            self.level = 1
+            self.phase = 1
+
         op = TransportByCompendium(self.ctx,
                                    '作战',
                                    '周期征讨',
