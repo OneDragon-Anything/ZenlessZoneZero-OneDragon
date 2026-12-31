@@ -1,6 +1,7 @@
 coffee_list:
   - coffee_name: "新艾利都特调"
   - coffee_name: "汀曼特调"
+  - coffee_name: "鲜萃红茶"
   - coffee_name: "沙罗特调"
     extra: true
   - coffee_name: "沙罗特调（淡）"
