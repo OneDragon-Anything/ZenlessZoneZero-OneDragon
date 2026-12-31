@@ -11,11 +11,16 @@ from pathlib import Path
 from one_dragon.utils import os_utils
 
 RESTART_ENV = 'ONE_DRAGON_RESTART'
-_RESTART_WAIT_SECONDS = 5.0
+# 退出清理会等待正在发送的推送。单个 Webhook 请求的超时为 15 秒。
+_RESTART_WAIT_SECONDS = 20.0
 
 
 class InstanceLockError(RuntimeError):
     """启动前无法独占当前工作目录。"""
+
+
+class RestartTimeoutError(InstanceLockError):
+    """主动重启时旧进程仍在清理，允许用户继续等待。"""
 
 
 def _try_lock(fd: int) -> bool:
@@ -50,6 +55,8 @@ def single_instance() -> Iterator[None]:
             deadline = time.monotonic() + wait
             while not _try_lock(file.fileno()):
                 if time.monotonic() >= deadline:
+                    if wait:
+                        raise RestartTimeoutError('上一次运行尚未结束。请稍后重试，或取消本次重启。')
                     raise InstanceLockError('此目录的一条龙已在运行，请先退出再试。')
                 time.sleep(0.1)
         except OSError as exc:
