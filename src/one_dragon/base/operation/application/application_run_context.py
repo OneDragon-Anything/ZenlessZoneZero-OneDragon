@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, TypeVar
 
+from one_dragon.base.debug.fault_records import record_system_fault
 from one_dragon.base.operation.context_event_bus import ContextEventBus
 from one_dragon.base.operation.notify_pool import NotifyPool
 from one_dragon.base.operation.operation_base import OperationResult
@@ -42,6 +43,7 @@ class ApplicationRunResult:
     app_id: str
     instance_idx: int | None
     group_id: str | None
+    stopped_by_user: bool = False
 
 
 class ApplicationRunContextStateEnum(StrEnum):
@@ -416,7 +418,7 @@ class ApplicationRunContext:
             log.error("运行前初始化失败")
             return False
 
-    def stop_running(self) -> ApplicationRunResult:
+    def stop_running(self, *, by_user: bool = False) -> ApplicationRunResult:
         """
         停止运行。
 
@@ -424,6 +426,7 @@ class ApplicationRunContext:
         已经停止时返回首次收口结果，不重复发送停止事件或覆盖结束原因。
         """
         result = self._create_run_result(RunFinishReason.STOPPED)
+        result.stopped_by_user = by_user
         return self._finish_running(result)
 
     def switch_context_pause_and_run(self):
@@ -482,6 +485,10 @@ class ApplicationRunContext:
             now = time.time()
             if now - start_time >= init_timeout:
                 log.error("等待应用 %s 初始化超时", app_id)
+                record_system_fault(
+                    reason=f'等待应用 {app_id} 初始化超时（{init_timeout}s）',
+                    node='run_application',
+                )
                 return self._create_run_result(
                     RunFinishReason.NOT_STARTED, app_id, instance_idx, group_id
                 )
@@ -490,11 +497,19 @@ class ApplicationRunContext:
 
         if not self.is_app_registered(app_id):
             log.error("应用 %s 未注册", app_id)
+            record_system_fault(
+                reason=f'应用 {app_id} 未注册',
+                node='run_application',
+            )
             return self._create_run_result(
                 RunFinishReason.NOT_STARTED, app_id, instance_idx, group_id
             )
 
         if not self.start_running():
+            record_system_fault(
+                reason=f'应用 {app_id} 启动失败（控制器未就绪或当前非空闲状态）',
+                node='run_application',
+            )
             return self._create_run_result(
                 RunFinishReason.NOT_STARTED, app_id, instance_idx, group_id
             )
@@ -503,6 +518,10 @@ class ApplicationRunContext:
         try:
             app = self.get_application(app_id, instance_idx, group_id)
         except Exception:
+            record_system_fault(
+                reason=f'创建应用 {app_id} 失败',
+                node='run_application',
+            )
             log.error("创建应用 %s 失败", app_id, exc_info=True)
             return self._finish_running(
                 self._create_run_result(

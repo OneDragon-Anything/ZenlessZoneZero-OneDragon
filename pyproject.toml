@@ -17,6 +17,9 @@ dependencies = [
     "soundcard==0.4.6",
     "scipy==1.17.1",
     "requests==2.34.2",
+    "cryptography==50.0.0",
+    "mcp==2.0.0",
+    "uvicorn==0.52.1",
     "gensim==4.4.0",
     "pygit2==1.19.3",
     "psutil==7.2.2",
@@ -36,10 +39,9 @@ dev = [
     "pyinstaller==6.21.0",
     "pytest>=8.4.1",
     "pytest-asyncio>=1.4.0",
+    "pytest-timeout==2.4.0",
     "ruff>=0.15.18",
     "pyuac==0.0.3",
-    "mcp>=2.0.0,<3",
-    "uvicorn>=0.30.0",
     "pyright>=1.1.411",
 ]
 
@@ -114,3 +116,12 @@ typeCheckingMode = "off"
 # (取代 CI 的 PYTHONPATH=src env 和测试文件里手动的 sys.path.insert)
 [tool.pytest.ini_options]
 pythonpath = ["src"]
+# 缓存目录放 .temp/：pytest 自己的记录和测试基建的识别结果缓存都落在这里，不落在仓库根目录。
+# 整个 .temp/ 已被忽略，随时可以整个删掉，删了的代价只是第一次跑要重新识别一遍。
+cache_dir = ".temp/pytest_cache"
+# 单条用例最大耗时（秒）：超时视为死循环。thread 方法 = 打印全部线程的调用栈之后结束整个测试进程
+# （Windows 没有 SIGALRM，只能用 thread）。
+# 60 秒只用来兜死循环，不卡正常的长用例。个别确实要长跑的用例用 @pytest.mark.timeout(N)
+# 单独放宽；临时调整用命令行 --timeout。
+timeout = 60
+timeout_method = "thread"

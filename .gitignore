@@ -12,9 +12,12 @@ deploy/dist/
 recording.jsonl
 QWEN.md
 GEMINI.md
-CLAUDE.local.md
+AGENTS.local.md
 .lingma/
 .qwen/
+.zcode/
+# .agents/ 通用 AI agents 目录（skill 挂载兼容位，本地 junction 不入库）
+.agents/*
 .claude/*
 .pai/
 !.claude/CLAUDE.md
@@ -68,10 +71,12 @@ config/temp/
 *.exe
 
 # 用户运行时产生的文件
+.dsh/
 .log/
 .install/
 .temp_clone/
 .temp_clone**/
+.temp/
 .debug/
 .conda/
 .venv/

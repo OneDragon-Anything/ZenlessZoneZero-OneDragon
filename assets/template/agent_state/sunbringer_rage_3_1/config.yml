@@ -1,0 +1,8 @@
+sub_dir: agent_state
+template_id: sunbringer_rage_3_1
+template_name: 角色状态-挽昼怨火-31
+template_shape: rectangle
+auto_mask: true
+point_list:
+- 134, 126
+- 199, 127

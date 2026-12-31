@@ -5,7 +5,7 @@
 
 ## 定位与边界
 - 管:新增或修改应用、操作、设置页、画面区域配置时的**写法与验证**,以及评审时的检查表。
-- 不管:应用的文件结构与命名(归 `zzz-od-dev-plugin`)、新画面的拍摄与建档(归 `zzz-od-dev-screen-onboarding`)、实机问题的排查方法(归 `zzz-od-dev-debug-automation`)。这些在 SKILL.md 开头引用,不重复。
+- 不管:应用的文件结构与命名(归 `zzz-od-dev-plugin`)、新画面的拍摄与建档(归 `od-dev-screen-onboarding`)。这些在 SKILL.md 开头引用,不重复。
 - 游戏事实(具体按钮、坐标、玩法)不进 SKILL.md,按 skill 规范归 doc。本文件可以举例,因为它只给维护者看。
 
 ## 规范与来源对照

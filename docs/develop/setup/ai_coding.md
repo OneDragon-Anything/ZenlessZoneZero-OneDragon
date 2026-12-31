@@ -62,7 +62,7 @@ New-Item -ItemType HardLink -Path "CLAUDE.md" -Target "AGENTS.md"
 ## MCP
 
 - **推荐**：[context7](https://github.com/upstash/context7) — 查询库文档；已在本项目 `.claude/settings.json` 启用（Claude Code 场景）。
-- **项目自有 MCP（感知/操作 tool 已实现）**：把游戏感知/操作（窗口状态 / 截图 / OCR / 进游戏 + 运行态查/停）经 MCP 暴露给 agent，辅助开发与调试。传输 streamable-http（端点 `/mcp`，默认端口 23001）。先起服务（`uv run --env-file .env python -m zzz_od.backend.entry.server`），再 `claude mcp add --transport http zzz_od http://127.0.0.1:23001/mcp`。**工具清单见 [zzz/backend/mcp.md](../zzz/backend/mcp.md)**（不在此列举，避免随实现演进过时）；整体设计见 [zzz/backend/](../zzz/backend/)，路线图见 [harness/README.md](../harness/README.md)。
+- **项目自有 MCP（感知/操作 tool 已实现）**：把游戏感知/操作（窗口状态 / 截图 / OCR / 进游戏 + 运行态查/停）经 MCP 暴露给 agent，辅助开发与调试。传输 streamable-http（端点 `/mcp`，默认端口 23001）。先起服务（`uv run --env-file .env python -m zzz_od.backend.entry.server`），再 `claude mcp add --transport http zzz_od http://127.0.0.1:23001/mcp`。工具清单在 MCP 客户端连上后实时可见（各 tool 自带描述与参数 schema），不单独维护清单文档；整体设计见 [zzz/backend/](../zzz/backend/)，路线图见 [harness/README.md](../harness/README.md)。
 - **浏览器（chrome-devtools-mcp）**：让 agent 经 CDP 驱动本机浏览器，读/操作 WebSearch 搜不到或抓不到的页面（米游社攻略、需登录活动页等）。connect 模式 + 调试 Edge，装法与会话坑见 [chrome-devtools-mcp.md](chrome-devtools-mcp.md)。
 
 ## 测试仓
@@ -77,22 +77,13 @@ New-Item -ItemType HardLink -Path "CLAUDE.md" -Target "AGENTS.md"
 
 Skill 是 Claude Code（及 Codex 等少数工具）的可调用能力。要点：**每个工具只读自己目录下的 skill**——Claude Code 读 `.claude/skills/`，**不读根目录 `skills/`**；且 skill 没有 `@import` 之类的引入逃逸口。
 
-### 推荐安装 superpowers
+### 依赖 superpowers
 
-**项目已统一采用 [superpowers](https://github.com/anthropics/superpowers)**（团队共识）—— 它是一整套**开发流程方法论**，指导从需求探索（`brainstorming`）、写计划（`writing-plans`）、TDD 实现（`test-driven-development`）、调试（`systematic-debugging`）、code review、到分支收尾合并（`finishing-a-development-branch`）的全链路；本项目按这套流程开发。
+[superpowers](https://github.com/anthropics/superpowers)（需求探索 / 计划 / TDD / 调试 / review / 收尾全链路方法论）是 Claude Code 侧插件，装不装随个人；**项目开发流程的权威方法论是公共仓 `od-dev-*` skills**（跨工具，经各工具的 skill 目录加载），不依赖 superpowers。
 
-本项目 dev skill（`zzz-od-dev-*`）是叠加在 superpowers 之上的**项目特定补充**（PR 收尾适配 CodeRabbit、本项目 skill 写作硬规范、修复决策框架等），非替代 —— 使用者需同时具备 superpowers。Claude Code 安装：插件市场搜 `superpowers`，或 `/plugin install superpowers`。
+### 写 backend MCP tool
 
-### 推荐安装 mcp-server-dev（写 MCP tool 时）
-
-写本项目 backend MCP tool（`src/zzz_od/backend/mcp/`）时，**通用 MCP tool 设计方法论遵循 Anthropic 官方 `mcp-server-dev` plugin**（`claude-plugins-official` marketplace，专门 MCP 开发、3 个 skill 无杂烩）—— 尤其 `build-mcp-server/references/tool-design.md`（写好 tool：description 契约 / tight schema / annotations / 结构化返回 / actionable error / 读写分离 / token 经济）。本项目 [mcp-implementation.md](../zzz/backend/mcp-implementation.md) 只叠加**项目特化**（哪些 tool 标哪个 hint、MCP·HTTP 对称、screen_info CRUD、操作后 sleep 等），不重复通用知识。
-
-Claude Code 安装（`claude-plugins-official` marketplace，两步）：
-
-```
-/plugin marketplace add anthropics/claude-plugins-official
-/plugin install mcp-server-dev@claude-plugins-official   # 3 个 MCP skill(build-mcp-server/app/mcpb)，专门 MCP 无杂烩
-```
+写本项目 backend MCP tool（`src/zzz_od/backend/mcp/`）或 HTTP 端点时，先触发 **`od-dev-write-backend` skill**（公共仓 OneDragon-Skills，本项目经 `.agents/skills/` junction 挂载）—— tool 设计原则 / 实现规范（annotations / Field / 返回 / docstring / 同步 checklist）/ 工具集实践 / 日志分流都在其中，项目内不再单独维护 MCP 方法论文档。
 
 ### Skill 分类与命名
 
@@ -100,7 +91,7 @@ Skill 分两类，统一用 `zzz-od-` 项目前缀，开发类再加 `dev-`：
 
 | 类别 | 前缀 | 用途 |
 |---|---|---|
-| **开发** | `zzz-od-dev-` | 指引 AI 在本项目开发/配置/构建（superpowers 风格） |
+| **开发** | `zzz-od-dev-` | 指引 AI 在本项目开发/配置/构建 |
 | **历史遗留** | 无前缀 | 早期 skill，暂保留原名（迁移价值待评估） |
 
 > 现有 skill 清单见 [`skills/` 目录](../../../skills/)（每个 SKILL.md frontmatter 有触发描述），不在此罗列以免随增减过时。
@@ -123,7 +114,7 @@ Skill 分两类，统一用 `zzz-od-` 项目前缀，开发类再加 `dev-`：
 
 ### 现状
 
-仓库根 [`skills/`](../../../skills/) 是 skill 的单一源（③）；开发类（`zzz-od-dev-*`，superpowers 风格）经 junction（`.claude/skills/<name>` → 根 `skills/<name>`）被 Claude Code 自动加载。**现有 skill 清单见目录本身**（每个 SKILL.md frontmatter 有触发描述），不在此罗列以免随增减过时。
+仓库根 [`skills/`](../../../skills/) 是 skill 的单一源（③）；开发类（`zzz-od-dev-*`）经 junction（`.claude/skills/<name>` → 根 `skills/<name>`）被 Claude Code 自动加载。**现有 skill 清单见目录本身**（每个 SKILL.md frontmatter 有触发描述），不在此罗列以免随增减过时。
 
 新 skill 按上面的命名规范用 `zzz-od-` 前缀。
 

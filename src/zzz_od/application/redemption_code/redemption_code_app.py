@@ -1,6 +1,8 @@
 import time
 from typing import List, Optional
 
+from one_dragon.base.config.basic_game_config import TypeInputWay
+from one_dragon.base.controller.pc_clipboard import PcClipboard
 from one_dragon.base.operation.application import application_const
 from one_dragon.base.operation.operation_edge import node_from
 from one_dragon.base.operation.operation_node import operation_node
@@ -82,7 +84,10 @@ class RedemptionCodeApp(ZApplication):
         self.round_by_click_area('菜单', '兑换码输入框')
         time.sleep(1)
 
-        self.ctx.controller.keyboard_controller.keyboard.type(self.unused_code_list[self.code_idx])
+        if self.ctx.game_config.type_input_way == TypeInputWay.CLIPBOARD.value.value:
+            PcClipboard.copy_and_paste(self.unused_code_list[self.code_idx])
+        else:
+            self.ctx.controller.keyboard_controller.keyboard.type(self.unused_code_list[self.code_idx])
 
         time.sleep(6 if self.previous_node.name == '兑换后确认' else 1)
 

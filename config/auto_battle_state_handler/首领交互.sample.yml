@@ -5,8 +5,8 @@ description: "首领专属交互：终结技被禁用期间按空格，禁用解
 
 handlers:
   # 薇斯珀有两套交互：开局约第 10 秒第一套，之后 3 分钟内再进是第二套
-  # 第一套打完记状态，第二套只在该状态 0~180 秒内命中；时间先照抄第一套，待实测
-  # 实测绝对时间 1 / 2.2 / 3.8 / 5.4，等待写间隔
+  # 第一套打完记状态，第二套只在该状态 0~180 秒内命中；两套时间各自独立
+  # 实测绝对时间 1.2 / 2.6 / 4.4 / 5.8；普攻一拍 0.2 秒，按住 0.1 松开 0.1
   # 结构照抄基塔布鲁：外层只按首领分流，内层按禁用类型分支，切人再按第一套/第二套分流
   - states: "[首领-薇斯珀, 0, 999]"
     debug_name: "薇斯珀-首领交互"
@@ -15,57 +15,103 @@ handlers:
         interrupt_states: "![按键禁用-普通攻击, 0, 999]"
         debug_name: "薇斯珀-首领交互-切人-第二套"
         operations:
-          - op_name: "等待秒数"
-            seconds: 1.2
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 6  #1.2
           - op_name: "按键-切换角色-下一个"
-          - op_name: "等待秒数"
-            seconds: 1.4 #2.7
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 7  #2.6
           - op_name: "按键-切换角色-下一个"
-          - op_name: "等待秒数"
-            seconds: 1.8  #4.5
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 9  #4.4
           - op_name: "按键-切换角色-下一个"
-          - op_name: "等待秒数"
-            seconds: 1.4  #5.9
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 7  #5.8
           - op_name: "按键-切换角色-下一个"
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 11
           - op_name: "等待秒数"
-            seconds: 2.3  #8.2
+            seconds: 0.1  #8.1
           - op_name: "按键-切换角色-下一个"
-          - op_name: "等待秒数"
-            seconds: 10
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 50  #18.1
       - states: "[按键禁用-普通攻击, 0, 999] & ![自定义-薇斯珀-第一套已打完, 0, 180]"
         interrupt_states: "![按键禁用-普通攻击, 0, 999]"
         debug_name: "薇斯珀-首领交互-切人-第一套"
         operations:
-          - op_name: "等待秒数"
-            seconds: 0.6
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 3  #0.6
           - op_name: "按键-切换角色-下一个"
-          - op_name: "等待秒数"
-            seconds: 1.4
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 7  #2
           - op_name: "按键-切换角色-下一个"
-          - op_name: "等待秒数"
-            seconds: 1.6
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 8  #3.6
           - op_name: "按键-切换角色-下一个"
-          - op_name: "等待秒数"
-            seconds: 1.8
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 9  #5.4
           - op_name: "设置状态"
             state: "自定义-薇斯珀-第一套已打完"
           - op_name: "按键-切换角色-下一个"
-          - op_name: "等待秒数"
-            seconds: 10
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 50  #15.4
       - states: "[按键禁用-终结技, 0, 999]"
         interrupt_states: "[按键禁用-普通攻击, 0, 999]"
         debug_name: "薇斯珀-首领交互-闪避"
         operations:
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 17
           - op_name: "等待秒数"
-            seconds: 3.5
+            seconds: 0.1  #3.5
           - op_name: "按键-闪避"
-          - op_name: "等待秒数"
-            seconds: 0.2
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 1  #3.7
           - op_name: "按键-闪避"
-          - op_name: "等待秒数"
-            seconds: 3
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 15  #6.7
 
-  # 基塔布鲁：终结技被禁用后 3.5 秒闪避一次；普攻被禁用后每 1.2 秒切换一次，切 3 次
+  # 基塔布鲁：终结技被禁用后 3.5 秒闪避一次；普攻被禁用后切 3 次，实测绝对时间 0.8 / 2.0 / 3.4
   - states: "[首领-基塔布鲁, 0, 999]"
     debug_name: "基塔布鲁-首领交互"
     sub_handlers:
@@ -73,29 +119,50 @@ handlers:
         interrupt_states: "![按键禁用-普通攻击, 0, 999]"
         debug_name: "基塔布鲁-首领交互-切人"
         operations:
-          - op_name: "等待秒数"
-            seconds: 0.8
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 4  #0.8
           - op_name: "按键-切换角色-下一个"
-          - op_name: "等待秒数"
-            seconds: 1.2
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 6  #2
           - op_name: "按键-切换角色-下一个"
-          - op_name: "等待秒数"
-            seconds: 1.4
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 7  #3.4
           - op_name: "按键-切换角色-下一个"
-          - op_name: "等待秒数"
-            seconds: 10
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 50  #13.4
       - states: "[按键禁用-终结技, 0, 999]"
         interrupt_states: "[按键禁用-普通攻击, 0, 999]"
         debug_name: "基塔布鲁-首领交互-闪避"
         operations:
-          - op_name: "等待秒数"
-            seconds: 3
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 15  #3
           - op_name: "按键-闪避"
-          - op_name: "等待秒数"
-            seconds: 0.2
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 1  #3.2
           - op_name: "按键-闪避"
-          - op_name: "等待秒数"
-            seconds: 3
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 15  #6.2
 
   # 猎血清道夫：结构照抄基塔布鲁，时间待实机微调
   - states: "[首领-猎血清道夫, 0, 999]"
@@ -104,29 +171,56 @@ handlers:
       - states: "[按键禁用-普通攻击, 0, 999]"
         debug_name: "猎血清道夫-首领交互-切人"
         operations:
-          - op_name: "等待秒数"
-            seconds: 0.8
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 4  #0.8
           - op_name: "按键-切换角色-下一个"
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 7
           - op_name: "等待秒数"
-            seconds: 1.5 #2.3
+            seconds: 0.1  #2.3
           - op_name: "按键-切换角色-下一个"
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 6
           - op_name: "等待秒数"
-            seconds: 1.3 #3.4
+            seconds: 0.1  #3.6
           - op_name: "按键-切换角色-下一个"
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 7
           - op_name: "等待秒数"
-            seconds: 1.5 #5
+            seconds: 0.1  #5.1
           - op_name: "按键-切换角色-下一个"
-          - op_name: "等待秒数"
-            seconds: 2 #7
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 10  #7.1
           - op_name: "按键-切换角色-下一个"
-          - op_name: "等待秒数"
-            seconds: 10
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 50  #17.1
       - states: "[按键禁用-终结技, 0, 999]"
         interrupt_states: "[按键禁用-普通攻击, 0, 999]"
         debug_name: "猎血清道夫-首领交互-闪避"
         operations:
-          - op_name: "等待秒数"
-            seconds: 6
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 30  #6
 
   # 熔狱行赭：结构照抄基塔布鲁，时间待实机微调
   - states: "[首领-熔狱行赭, 0, 999]"
@@ -135,80 +229,186 @@ handlers:
       - states: "[按键禁用-普通攻击, 0, 999]"
         debug_name: "熔狱行赭-首领交互-切人"
         operations:
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 4
           - op_name: "等待秒数"
-            seconds: 0.9
+            seconds: 0.1  #0.9
           - op_name: "按键-切换角色-下一个"
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 6
           - op_name: "等待秒数"
-            seconds: 1.3 #2.2
+            seconds: 0.1  #2.2
           - op_name: "按键-切换角色-下一个"
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 7
           - op_name: "等待秒数"
-            seconds: 1.5 #3.7
+            seconds: 0.1  #3.7
           - op_name: "按键-切换角色-下一个"
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 9
           - op_name: "等待秒数"
-            seconds: 1.9 #5.2
+            seconds: 0.1  #5.6
           - op_name: "按键-切换角色-下一个"
-          - op_name: "等待秒数"
-            seconds: 1
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 5  #6.6
       - states: "[按键禁用-终结技, 0, 999]"
         interrupt_states: "[按键禁用-普通攻击, 0, 999]"
         debug_name: "熔狱行赭-首领交互-闪避"
         operations:
-          - op_name: "等待秒数"
-            seconds: 6
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 30  #6
 
   # 焚昼余火·法厄同：普攻禁用后切换 3 次，实测绝对时间 1.95 / 4 / 5.2
-  # 等待值未做微调，行尾注释为按等待累计出的时间
+  # 时间未做微调，行尾注释为从本分支开始的绝对时间
   - states: "[首领-焚昼余火·法厄同, 0, 999]"
     debug_name: "焚昼余火·法厄同-首领交互"
     sub_handlers:
       - states: "[按键禁用-普通攻击, 0, 999]"
         debug_name: "焚昼余火·法厄同-首领交互-切人"
         operations:
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 9
           - op_name: "等待秒数"
-            seconds: 1.95 #1.95
+            seconds: 0.15  #1.95
           - op_name: "按键-切换角色-下一个"
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 10
           - op_name: "等待秒数"
-            seconds: 2.05 #4
+            seconds: 0.05  #4.0
           - op_name: "按键-切换角色-下一个"
-          - op_name: "等待秒数"
-            seconds: 1.2 #5.2
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 6  #5.2
           - op_name: "按键-切换角色-下一个"
-          - op_name: "等待秒数"
-            seconds: 10
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 50  #15.2
       - states: "[按键禁用-终结技, 0, 999]"
         interrupt_states: "[按键禁用-普通攻击, 0, 999]"
         debug_name: "焚昼余火·法厄同-首领交互-闪避"
-        # 闪避失败会乱轴，这里不建议闪避；挨打不会死，保留等待占住这段时间
+        # 闪避失败会乱轴，这里不建议闪避；挨打不会死，用普攻占住这段时间
         operations:
-          - op_name: "等待秒数"
-            seconds: 6
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 30  #6
 
-  # 库萨里库：普攻禁用后切换 4 次，实测绝对时间 2.3 / 3.3 / 4.9 / 6.4
-  # 视频帧不稳，等待值按帧微调过，行尾注释为按等待累计出的时间
+  # 库萨里库：普攻禁用后切换 4 次，实测绝对时间 2.3 / 3.3 / 4.85 / 6.3
+  # 视频帧不稳，时间按帧微调过，行尾注释为从本分支开始的绝对时间
   - states: "[首领-库萨里库, 0, 999]"
     debug_name: "库萨里库-首领交互"
     sub_handlers:
       - states: "[按键禁用-普通攻击, 0, 999]"
         debug_name: "库萨里库-首领交互-切人"
         operations:
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 11
           - op_name: "等待秒数"
-            seconds: 2.3 #2.3
+            seconds: 0.1  #2.3
           - op_name: "按键-切换角色-下一个"
-          - op_name: "等待秒数"
-            seconds: 1.0 #3.3
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 5  #3.3
           - op_name: "按键-切换角色-下一个"
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 7
           - op_name: "等待秒数"
-            seconds: 1.55 #4.85
+            seconds: 0.15  #4.85
           - op_name: "按键-切换角色-下一个"
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 7
           - op_name: "等待秒数"
-            seconds: 1.45 #6.3
+            seconds: 0.05  #6.3
           - op_name: "按键-切换角色-下一个"
-          - op_name: "等待秒数"
-            seconds: 10
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 50  #16.3
       - states: "[按键禁用-终结技, 0, 999]"
         interrupt_states: "[按键禁用-普通攻击, 0, 999]"
         debug_name: "库萨里库-首领交互-闪避"
-        # 闪避失败会乱轴，这里不建议闪避；挨打不会死，保留等待占住这段时间
+        # 闪避失败会乱轴，这里不建议闪避；挨打不会死，用普攻占住这段时间
+        operations:
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 30  #6
+
+  # 新生之结：普攻禁用后切换 3 次，实测绝对时间 0.63 / 1.74 / 3.7
+  - states: "[首领-新生之结, 0, 999]"
+    debug_name: "新生之结-首领交互"
+    sub_handlers:
+      - states: "[按键禁用-普通攻击, 0, 999]"
+        debug_name: "新生之结-首领交互-切人"
         operations:
           - op_name: "等待秒数"
-            seconds: 6
+            seconds: 0.63  #0.63
+          - op_name: "按键-切换角色-下一个"
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 5
+          - op_name: "等待秒数"
+            seconds: 0.11  #1.74
+          - op_name: "按键-切换角色-下一个"
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 9
+          - op_name: "等待秒数"
+            seconds: 0.16  #3.7
+          - op_name: "按键-切换角色-下一个"
+      - states: "[按键禁用-终结技, 0, 999]"
+        interrupt_states: "[按键禁用-普通攻击, 0, 999]"
+        debug_name: "新生之结-首领交互-闪避"
+        # 闪避失败会乱轴，这里不建议闪避；挨打不会死，用普攻占住 6 秒
+        operations:
+          - op_name: "按键-普通攻击"
+            way: "按下"
+            press: 0.1
+            post_delay: 0.1
+            repeat: 30  #6

@@ -10,7 +10,7 @@ from one_dragon.base.screen.screen_area import ScreenArea
 class ScreenInfo:
 
     def __init__(self, data: dict[str, Any]):
-        self.old_screen_id: str = data.get('screen_id', '')  # 旧的画面ID 用于保存时删掉旧文件
+        self.old_screen_id: str = ''  # 新建草稿没有原 ID，加载或保存成功后由加载器填写
         self.screen_id: str = data.get('screen_id', '')  # 画面ID 用于加载文件
         self.screen_name: str = data.get('screen_name', '')  # 画面名称 用于显示
         self.app_id: str = data.get('app_id', '')  # 所属应用ID 空字符串表示全局 screen
@@ -111,6 +111,10 @@ class ScreenInfo:
         Returns:
             ``'updated'`` 表示替换了既有同名 area;``'inserted'`` 表示新追加。
         """
+        # pc_alt 是画面级标记,area 上的值只是加载时从画面抄来的运行时副本。
+        # 外部构造的区域对象(如 MCP upsert_screen_area)构造默认 False,挂进画面
+        # 前必须从画面重抄,否则锁光标画面(pc_alt=true)上该区域点击不带 Alt 落空。
+        area.pc_alt = self.pc_alt
         for idx, cur in enumerate(self.area_list):
             if cur.area_name == area.area_name:
                 self.area_list[idx] = area

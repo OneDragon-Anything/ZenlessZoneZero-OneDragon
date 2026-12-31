@@ -1,0 +1,5 @@
+# 卡芙卡普通攻击：4 段，第 4 段末击中异常敌人触发掣电
+operations:
+  - op_name: "按键-普通攻击"
+    post_delay: 0.1
+    repeat: 22

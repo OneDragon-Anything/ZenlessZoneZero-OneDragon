@@ -1,6 +1,6 @@
 # chrome-devtools-mcp（浏览器 MCP）
 
-让 AI 经 Chrome DevTools Protocol (CDP) 驱动本机浏览器,读取/操作 **WebSearch 搜不到或抓不到的页面**(如米游社攻略、需登录的活动页)。服务于 [`zzz-od-miyoushe`](../../../skills/zzz-od-miyoushe/SKILL.md) skill 与 gameplay 调研。
+让 AI 经 Chrome DevTools Protocol (CDP) 驱动本机浏览器,读取/操作 **WebSearch 搜不到或抓不到的页面**(如米游社攻略、需登录的活动页)。服务于 gameplay 调研。
 
 ## 接法选型:connect 模式(推荐)
 
@@ -69,5 +69,4 @@ Windows 上 Claude Code 的 Bash/agent 进程常跑在 **Session 0(services,无�
 
 ## 相关
 
-- [`zzz-od-miyoushe` skill](../../../skills/zzz-od-miyoushe/SKILL.md) — 本 MCP 的主要消费者(操作米游社)。
 - [AI 编码助手接入](ai_coding.md) — 本项目 MCP 总览。

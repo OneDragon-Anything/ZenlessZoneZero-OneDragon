@@ -153,6 +153,9 @@ try:
             self.pip_btn = PipButton(self.ctx, parent=self)
             self.add_nav_widget(self.pip_btn)
 
+            from zzz_od.gui.view.fault.fault_interface import FeedbackController
+            self.feedback_controller = FeedbackController(self.ctx, self.titleBar)
+
             # 点赞
             from one_dragon_qt.view.like_interface import LikeInterface
             self.add_sub_interface(

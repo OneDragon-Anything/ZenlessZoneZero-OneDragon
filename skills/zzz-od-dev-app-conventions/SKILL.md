@@ -5,7 +5,7 @@ description: 当新增或修改一条龙的应用(Application)、操作(Operatio
 
 # 应用 / 操作开发规范
 
-写或评审应用代码时,按下面顺序逐条对照。每条都是硬规范,违反就改。应用的文件结构、命名、自动发现按 `zzz-od-dev-plugin`;新画面建档按 `zzz-od-dev-screen-onboarding`;排查实机问题按 `zzz-od-dev-debug-automation`。
+写或评审应用代码时,按下面顺序逐条对照。每条都是硬规范,违反就改。应用的文件结构、命名、自动发现按 `zzz-od-dev-plugin`;新画面建档按 `od-dev-screen-onboarding`。
 
 ## 1. 先复用,再新建
 - 要识别的画面元素、按钮、图标:先查 `assets/game_data/screen_info/` 已有区域、`assets/template/` 已有模板、识别模型的类别表(`assets/models/<model>/labels.csv`)。能复用就复用。

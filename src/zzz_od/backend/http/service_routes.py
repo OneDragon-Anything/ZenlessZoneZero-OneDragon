@@ -7,7 +7,7 @@ from mcp.server import MCPServer
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
-from zzz_od.backend import operation_registry
+from zzz_od.backend import operation_flow, operation_registry
 from zzz_od.backend.backend_context import BackendNotReadyError, ZzzBackendContext
 
 
@@ -54,13 +54,7 @@ async def handle_game_run_one_dragon(backend: ZzzBackendContext, request: Reques
     except BackendNotReadyError as e:
         return _err(str(e))
     if not ok:
-        st = backend.query_status()
-        return JSONResponse({
-            'started': False,
-            'error': '已有运行在进行中',
-            'source': st.source,
-            'hint': '先 /game/status 查状态,或 /game/stop 停止',
-        })
+        return JSONResponse(backend.run_refusal_response('先 /game/status 查状态,或 /game/stop 停止'))
     if not block:
         # 非阻塞模式只返回启动摘要；运行详情统一由 /game/status 查询。
         st = backend.query_status()
@@ -95,13 +89,7 @@ async def handle_game_run_standalone(backend: ZzzBackendContext, request: Reques
     except BackendNotReadyError as e:
         return _err(str(e))
     if not ok:
-        st = backend.query_status()
-        return JSONResponse({
-            'started': False,
-            'error': '已有运行在进行中',
-            'source': st.source,
-            'hint': '先 /game/status 查状态,或 /game/stop 停止',
-        })
+        return JSONResponse(backend.run_refusal_response('先 /game/status 查状态,或 /game/stop 停止'))
     if not block:
         # 非阻塞模式只返回启动摘要；运行详情统一由 /game/status 查询。
         st = backend.query_status()
@@ -117,18 +105,22 @@ async def handle_game_run_standalone(backend: ZzzBackendContext, request: Reques
     return JSONResponse({'result': msg})
 
 
-async def handle_game_operations(backend: ZzzBackendContext, _request: Request | None = None) -> Response:
+async def handle_game_operations(backend: ZzzBackendContext, request: Request | None = None) -> Response:
     """处理 ``GET /game/operations``:列出可运行的自定义 operation(纯反射,无副作用)。
 
-    业务失败一律 ``200 + body``(``{error}``),不引入 4xx/5xx(除 backend 未就绪)。
+    与 MCP ``list_operations`` 同契约(``filter_operation_list`` 单源):每项带完整 op_id
+    与参数 schema;``query`` query 参数按完整 op_id 子串过滤(大小写不敏感),空 = 全量,
+    ``total`` 是过滤前的全量数。业务失败一律 ``200 + body``(``{error}``),
+    不引入 4xx/5xx(除 backend 未就绪)。
     """
+    query = request.query_params.get('query', '') if request is not None else ''
     try:
         result = await asyncio.to_thread(operation_registry.scan_operations, backend.ctx)
     except BackendNotReadyError as e:
         return _err(str(e))
     except Exception as e:  # noqa: BLE001 扫描异常兜底
         return JSONResponse({'error': str(e)})
-    return JSONResponse(asdict(result))
+    return JSONResponse(asdict(operation_registry.filter_operation_list(result, query)))
 
 
 async def handle_game_operations_describe(
@@ -136,7 +128,9 @@ async def handle_game_operations_describe(
 ) -> Response:
     """处理 ``GET /game/operations/describe?op_id=``:描述单个 operation 参数 schema。
 
-    op_id 走 query 参数;业务失败(缺 op_id / 解析失败)一律 ``200 + {error}``。
+    op_id 走 query 参数,支持完整 ``<module>.<ClassName>`` 或类名短名(短名多命中返
+    ``{ambiguous: True, matches[]}`` 全部候选,与 MCP ``describe_operation`` 同契约);
+    业务失败(缺 op_id / 解析失败 / 短名未找到)一律 ``200 + {error}``。
     """
     op_id = None
     if request is not None:
@@ -152,14 +146,41 @@ async def handle_game_operations_describe(
     return JSONResponse(info)
 
 
+async def handle_game_operations_flow(
+    backend: ZzzBackendContext, request: Request | None = None,
+) -> Response:
+    """处理 ``GET /game/operations/flow?op_id=&mermaid=``:查看单个 operation 节点流转图。
+
+    与 MCP ``describe_operation_flow`` 同契约(``operation_flow.describe_operation_flow``
+    单源):op_id 支持完整 ``<module>.<ClassName>``(接受任意 Operation 子类含 Application)
+    或类名短名(短名多命中返 ``{ambiguous: True, candidates[]}``);业务失败(缺 op_id /
+    解析失败 / 短名未找到)一律 ``200 + {error}``。核心函数纯反射不依赖 backend 就绪;
+    ``to_thread`` 包装是因为短名路径的首次全量扫描要导入整个承载包,避免阻塞事件循环。
+    """
+    op_id = None
+    mermaid = False
+    if request is not None:
+        op_id = request.query_params.get('op_id')
+        mermaid = request.query_params.get('mermaid', 'false').lower() == 'true'
+    if not op_id:
+        return JSONResponse({'error': '缺少 op_id query 参数'})
+    try:
+        result = await asyncio.to_thread(operation_flow.describe_operation_flow, op_id, mermaid=mermaid)
+    except Exception as e:  # noqa: BLE001 解析异常兜底(核心函数不碰 backend,无未就绪分支)
+        return JSONResponse({'error': str(e)})
+    return JSONResponse(asdict(result))
+
+
 async def handle_game_run_operation(
     backend: ZzzBackendContext, request: Request | None = None,
 ) -> Response:
     """处理 ``POST /game/run/operation?op_id=&block=``:运行自定义 operation(args 走 JSON body)。
 
     op_id、block 走 query;args 走 JSON body(整体 body 即 args 字典,空 body 时 args={})。
-    resolve_op_class + validate_args 先校验,通过后 op_factory 闭包 bake args 提交单跑道。
-    业务失败(非 Operation / 缺参 / 复杂数据类 / 并发拒绝)一律 ``200 + {started: False, error}``。
+    op_id 支持完整 ``<module>.<ClassName>`` 或类名短名(短名多命中拒绝并列候选,与 MCP
+    ``run_operation`` 同契约),``resolve_unique_op`` + ``validate_args`` 先校验,通过后
+    op_factory 闭包 bake args 提交单跑道。
+    业务失败(非 Operation / 短名歧义 / 缺参 / 复杂数据类 / 并发拒绝)一律 ``200 + {started: False, error}``。
     """
     op_id: str | None = None
     block = False
@@ -176,24 +197,24 @@ async def handle_game_run_operation(
     if not op_id:
         return JSONResponse({'started': False, 'error': '缺少 op_id query 参数'})
     try:
-        cls = operation_registry.resolve_op_class(op_id)
+        cls = operation_registry.resolve_unique_op(op_id)
         err = operation_registry.validate_args(cls, args or {})
         if err:
             return JSONResponse({'started': False, 'error': err})
-        # 闭包 bake args(与 MCP 侧一致:槽只认 op_factory(ctx) → Operation)
+        # 闭包 bake args(槽只认 op_factory(ctx) → Operation)。与 MCP 侧差异:
+        # HTTP 不做 @dataclass+from_dict 反序列化,coercible 参数以 dict 原样进 op
+        # 构造(SR 同件同形)——需要反序列化走 MCP run_operation
         def op_factory(ctx):  # noqa: ANN202 闭包签名固定 Callable[[ZContext], Operation]
             return cls(ctx, **(args or {}))
-        ok, future = backend.run_slot._start('http', op_factory=op_factory, display_name=op_id)
+        # display_name 用解析后的完整 op_id:短名传入时也能在运行状态/日志定位到具体 op
+        ok, future = backend.run_slot._start(
+            'http', op_factory=op_factory,
+            display_name=f'{cls.__module__}.{cls.__name__}',
+        )
     except Exception as e:  # noqa: BLE001 resolve/validate/_start 异常兜底
         return JSONResponse({'started': False, 'error': str(e)})
     if not ok:
-        st = backend.query_status()
-        return JSONResponse({
-            'started': False,
-            'error': '已有运行在进行中',
-            'source': st.source,
-            'hint': '先 /game/status 查状态,或 /game/stop 停止',
-        })
+        return JSONResponse(backend.run_refusal_response('先 /game/status 查状态,或 /game/stop 停止'))
     if not block:
         st = backend.query_status()
         return JSONResponse({
@@ -245,6 +266,11 @@ def register_service_routes(mcp: MCPServer, backend: ZzzBackendContext) -> None:
     async def _game_operations_describe(request: Request) -> Response:
         """GET /game/operations/describe 路由分发。"""
         return await handle_game_operations_describe(backend, request)
+
+    @mcp.custom_route("/game/operations/flow", methods=["GET"])
+    async def _game_operations_flow(request: Request) -> Response:
+        """GET /game/operations/flow 路由分发。"""
+        return await handle_game_operations_flow(backend, request)
 
     @mcp.custom_route("/game/run/operation", methods=["POST"])
     async def _game_run_operation(request: Request) -> Response:

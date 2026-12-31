@@ -1,10 +1,7 @@
 # Create ZZZ OD MCP Server Startup Shortcut
 #
 # Creates a shortcut in the Windows Startup folder so the main MCP server (port 23001)
-# starts automatically after login, without being spawned by daemon.
-# Independent of the daemon startup shortcut (tools/mcp/daemon/create_startup_shortcut.ps1);
-# both can coexist: daemon manages server lifecycle, this shortcut keeps the server ready
-# right after login.
+# starts automatically after login.
 
 $ErrorActionPreference = "Stop"
 
