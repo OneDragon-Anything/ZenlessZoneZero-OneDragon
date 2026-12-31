@@ -178,7 +178,14 @@ class BackToNormalWorld(ZOperation):
     @operation_node(name='更新后重新登录', screenshot_before_round=False)
     def login_after_update(self) -> OperationRoundResult:
         """只重新登录已有窗口，成功后仍由返回流程复核普通大世界或勘域。"""
-        return self.round_by_op_result(EnterGame(self.ctx).execute())
+        login = EnterGame(self.ctx)
+        if self.timeout_seconds != -1:
+            # 同步执行期间父操作无法检查超时，重新登录只可使用剩余时间。
+            remaining = self.timeout_seconds - self.operation_usage_time
+            if remaining <= 0:
+                return self.round_fail(self.STATUS_TIMEOUT)
+            login.timeout_seconds = remaining
+        return self.round_by_op_result(login.execute())
 
     @node_from(from_name='画面识别', status='脱离卡死')
     @operation_node(name='确认脱离卡死')
