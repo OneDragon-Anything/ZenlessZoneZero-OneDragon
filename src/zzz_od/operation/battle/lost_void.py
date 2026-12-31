@@ -117,7 +117,7 @@ class LostVoidBattleOp(BattleOpBase):
         - in_battle 分支:detector(ELITE/BOSS 跳)或 OCR「前往下一个区域」识别脱战
           → _no_in_battle_times >= 10 → STATUS_NEED_MOVE;
           战斗中同时检测「代理人阵亡」模板 连续命中 2 次 → STATUS_AGENT_DEAD(外层决定是否重开)。
-        - not-in_battle 分支:画面识别(武备/通用选择/挑战结果/战斗失败)
+        - not-in_battle 分支:画面识别(武备/通用选择/挑战结果/战斗失败/黄金复仇者对话)
           → _no_in_battle_times >= 3 后分流(战斗失败 vs STATUS_NEED_MOVE)。
 
         返回 None=继续等待;STATUS_NEED_MOVE/STATUS_AGENT_DEAD/'迷失之地-战斗失败'=交基类 round_success(status),op 返回(外层处理)。
@@ -210,7 +210,8 @@ class LostVoidBattleOp(BattleOpBase):
                     area_name='按钮-挑战-确认',
                 )
 
-                if screen_name in no_in_battle_screen_name_list or interact_result.is_success or confirm_result.is_success:
+                if (screen_name in no_in_battle_screen_name_list or interact_result.is_success
+                        or confirm_result.is_success or self.ctx.lost_void.is_avenger_dialogue(self.last_screenshot)):
                     self._no_in_battle_times += 1
                 else:
                     self._no_in_battle_times = 0

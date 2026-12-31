@@ -170,6 +170,16 @@ class LostVoidContext:
         result = screen_utils.find_area(self.ctx, screen, '迷失之地-大世界', '标识-BOSS血条')
         return result == FindAreaResultEnum.TRUE
 
+    def is_avenger_dialogue(self, screen: MatLike) -> bool:
+        """清算时刻关底，右侧对话选项和黄金复仇者的名字同时出现才允许停战。"""
+        if screen_utils.find_area(self.ctx, screen, '迷失之地-大世界', '区域-右侧对话图标') != FindAreaResultEnum.TRUE:
+            return False
+        area = self.ctx.screen_loader.get_area('迷失之地-大世界', '区域-对话角色名称')
+        if area is None:
+            return False
+        # 角色名里的「金」可能被识别成「全」。
+        return screen_utils.find_by_ocr(self.ctx, screen, '黄金复仇者', area=area, lcs_percent=0.8)
+
     def detect_to_go(self, screen: MatLike, screenshot_time: float, ignore_list: list[str] | None = None) -> DetectFrameResult:
         """
         识别需要前往的内容
