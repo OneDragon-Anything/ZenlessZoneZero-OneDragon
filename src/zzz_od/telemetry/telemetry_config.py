@@ -20,7 +20,12 @@ class TelemetryConfig(YamlConfig):
     def enabled(self, value: bool) -> None:
         if not isinstance(self.data, dict):
             raise ValueError('使用统计配置应为映射')
-        self.update('enabled', value)
+        if not isinstance(value, bool):
+            raise ValueError('使用统计开关应为布尔值')
+        # YamlOperator.update 按相等性去重，数值 0/1 会被误判为已经保存的布尔值。
+        if self.get('enabled') is not value:
+            self.data['enabled'] = value
+            self.save()
 
     def get_or_create_install_id(self) -> str:
         """只复用本地的随机 UUID，不接受主机名、旧版派生 ID 或任意文本。"""
