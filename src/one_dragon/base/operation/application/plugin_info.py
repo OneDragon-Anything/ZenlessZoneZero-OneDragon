@@ -8,11 +8,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import Enum
+from enum import StrEnum
 from pathlib import Path
 
 
-class PluginSource(str, Enum):
+class PluginSource(StrEnum):
     """插件来源枚举
 
     用于区分插件的来源，由 ApplicationFactoryManager 在扫描时自动设置。
@@ -92,6 +92,9 @@ class PluginInfo:
     # 工厂信息
     factory_module: str = ''
     const_module: str = ''
+
+    # 相对插件根目录，空串表示不附带画面。
+    screen_info_dir: str = 'screen_info'
 
     @property
     def is_third_party(self) -> bool:

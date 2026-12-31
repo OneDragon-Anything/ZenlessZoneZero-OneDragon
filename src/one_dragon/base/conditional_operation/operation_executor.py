@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from concurrent.futures import Future, ThreadPoolExecutor, TimeoutError
+from concurrent.futures import Future, TimeoutError
 from threading import Lock
 
 from one_dragon.base.conditional_operation.atomic_op import AtomicOp
@@ -8,7 +8,7 @@ from one_dragon.utils import thread_utils
 from one_dragon.utils.log_utils import log
 
 # 当前执行1个 新的打断1个 即理论最多2个同时运行
-_od_op_task_executor = ThreadPoolExecutor(thread_name_prefix='_od_op_task_executor', max_workers=4)
+_od_op_task_executor = thread_utils.RunContextExecutor(thread_name_prefix='_od_op_task_executor', max_workers=4)
 
 
 class OperationExecutor:
@@ -36,7 +36,7 @@ class OperationExecutor:
         """
         self.running = True
         future: Future = _od_op_task_executor.submit(self._run)
-        future.add_done_callback(thread_utils.handle_future_result)
+        thread_utils.observe_result(future)
         return future
 
     def _run(self) -> bool:
@@ -53,7 +53,7 @@ class OperationExecutor:
                 if self._current_op.async_op:
                     self._async_ops.append(self._current_op)
                 future: Future = _od_op_task_executor.submit(self._current_op.execute)
-                future.add_done_callback(thread_utils.handle_future_result)
+                thread_utils.observe_result(future)
 
             # 使用短超时循环等待，以便能响应 stop()
             while not future.done():

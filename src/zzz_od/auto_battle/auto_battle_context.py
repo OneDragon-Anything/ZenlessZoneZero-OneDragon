@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import threading
 import time
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import Future
 from typing import TYPE_CHECKING
 
 import cv2
@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     from zzz_od.context.zzz_context import ZContext
 
 
-_battle_state_check_executor = ThreadPoolExecutor(thread_name_prefix='od_battle_state_check', max_workers=16)
+_battle_state_check_executor = thread_utils.RunContextExecutor(thread_name_prefix='od_battle_state_check', max_workers=16)
 
 BTN_BAN_CHECK_INTERVAL: float = 0.02  # 按键禁用的识别间隔秒
 
@@ -43,8 +43,13 @@ BTN_BAN_CHECK_INTERVAL: float = 0.02  # 按键禁用的识别间隔秒
 # 843 张 1080p 战斗截图里命中 6 帧，落位全部一致。
 _QUICK_AVATAR_POSITION: tuple[int, int] = (10, 10)
 
-# 判定为连携红条的最小红色像素数（在 连携条 一行 285 像素里数）：实测连携红条 152~254，普通战斗/特效最多 18
-CHAIN_BAR_MIN_LENGTH: int = 100
+# 判定为连携条的最小连通像素数（红条行 + 下方黑条同列同时满足）。
+# 实测真连携条帧连通 204~352；必杀技全红无黑条，同列同满足为 0
+CHAIN_BAR_MIN_LENGTH: int = 200
+# 红条行往下多少像素是黑条（1080p 下红条 y=895，黑条 y=899~901）
+CHAIN_BAR_BLACK_OFFSET: int = 4
+# 黑条判定：下方 4~6px 三行取最亮通道 V 的最大值，黑条极限 150（必杀技同位置 V >= 236）
+CHAIN_BAR_BLACK_V_MAX: int = 150
 
 
 class AutoBattleContext:
@@ -599,6 +604,9 @@ class AutoBattleContext:
         if len(ban_state_records) > 0:
             self.state_record_service.batch_update_states(ban_state_records)
 
+        if in_battle:
+            self._check_switch_cooldown(screen, screenshot_time)
+
         # 红条比连携头像早出现，必须每帧同步检测，不能排在头像识别后面
         bar_length = self._check_chain_bar(screen)
         if bar_length >= CHAIN_BAR_MIN_LENGTH:
@@ -659,7 +667,7 @@ class AutoBattleContext:
 
         # 统一处理结果
         for future in future_list:
-            future.add_done_callback(thread_utils.handle_future_result)
+            thread_utils.observe_result(future)
 
         if sync:
             for future in future_list:
@@ -703,7 +711,7 @@ class AutoBattleContext:
 
         for future in future_list:
             try:
-                future.add_done_callback(thread_utils.handle_future_result)
+                thread_utils.observe_result(future)
                 result = future.result()
                 result_agent_list.append(result)
             except Exception:
@@ -797,8 +805,8 @@ class AutoBattleContext:
 
     def _check_chain_bar(self, screen: MatLike) -> int:
         """
-        数 连携条 一行里的红色像素数（红色按 HSV 判定，红条长度会变，按像素数当剩余长度）
-        :return: 红色像素数，0 表示区域为空
+        连携条判定：红条行 + 下方黑条同列同时满足，返回最长连通列数
+        :return: 同时满足红色与下方黑条的最长连通列数，0 表示未命中
         """
         try:
             r = self.area_chain_bar.rect
@@ -807,8 +815,27 @@ class AutoBattleContext:
                 return 0
             hsv = cv2.cvtColor(line, cv2.COLOR_RGB2HSV)
             h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
-            red = ((h <= 10) | (h >= 170)) & (s >= 150) & (v >= 150)
-            return int(red.sum())
+            # 阈值取框内红条像素的极限值：h 0~9 / 178~179、s >= 189、v >= 235
+            red = (((h <= 9) | (h >= 178)) & (s >= 189) & (v >= 235)).reshape(-1)
+
+            # 红条下方固定偏移处找黑条：必杀技全红无黑条，靠这条排除误判
+            black_part = screen[r.y1 + CHAIN_BAR_BLACK_OFFSET:r.y1 + CHAIN_BAR_BLACK_OFFSET + 3, r.x1:r.x2]
+            if black_part.shape[0] < 3:
+                return 0
+            black_v = cv2.cvtColor(black_part, cv2.COLOR_RGB2HSV)[..., 2].max(axis=0)
+            black = black_v <= CHAIN_BAR_BLACK_V_MAX
+
+            both = red & black
+            longest = 0
+            run = 0
+            for x in both:
+                if x:
+                    run += 1
+                    if run > longest:
+                        longest = run
+                else:
+                    run = 0
+            return longest
         except Exception:
             log.error('检测连携条失败', exc_info=True)
             return 0
@@ -1178,6 +1205,26 @@ class AutoBattleContext:
                 state_records.append(StateRecord(state_name, is_clear=True))
 
         return state_records
+
+    def _check_switch_cooldown(self, screen: MatLike, screenshot_time: float) -> None:
+        """
+        检测切人按钮是否处于冷却（禁用）状态 写入或清除 角色切换-冷却中
+
+        禁用时按钮图标灰暗（明度最高约 64），可用时图标为灰白或支援黄（明度约 150 以上）。
+        取按钮中心图标区（按键-切换角色裁剪块中心 44×44）明度 >= 100 的像素占比 低于 0.3 判定为冷却。
+        随按键禁用检测同步执行在识别主流程里 不另起线程。
+        """
+        part = cv2_utils.crop_image_only(screen, self.area_btn_switch.rect)
+        icon_v = cv2.cvtColor(part[26:70, 26:70], cv2.COLOR_RGB2HSV)[:, :, 2]
+        bright_ratio = float(np.mean(icon_v >= 100))
+
+        if bright_ratio >= 0.3:
+            self.state_record_service.update_state(
+                StateRecord(BattleStateEnum.STATUS_SWITCH_COOLDOWN.value, is_clear=True))
+            return
+
+        self.state_record_service.update_state(
+            StateRecord(BattleStateEnum.STATUS_SWITCH_COOLDOWN.value, screenshot_time))
 
     def start_context_async(self) -> None:
         """
