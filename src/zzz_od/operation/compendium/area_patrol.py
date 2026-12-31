@@ -10,6 +10,7 @@ from one_dragon.base.operation.operation_notify import NotifyTiming, node_notify
 from one_dragon.base.operation.operation_round_result import OperationRoundResult
 from one_dragon.utils import cv2_utils, str_utils
 from one_dragon.utils.i18_utils import gt
+from one_dragon.utils.log_utils import log
 from zzz_od.application.charge_plan import charge_plan_const
 from zzz_od.application.charge_plan.charge_plan_config import (
     ChargePlanConfig,
@@ -49,6 +50,7 @@ class AreaPatrol(ZOperation):
         )
 
         self.plan: ChargePlanItem = plan
+        self._opening_move_done: bool = False
 
     @operation_node(name='等待入口加载', is_start_node=True, node_max_retry_times=60)
     def wait_entry_load(self) -> OperationRoundResult:
@@ -161,8 +163,22 @@ class AreaPatrol(ZOperation):
     @node_from(from_name='等待战斗画面加载')
     @operation_node(name='向前移动准备战斗')
     def move_to_battle(self) -> OperationRoundResult:
-        self.ctx.controller.move_w(press=True, press_time=1, release=True)
+        auto_op = self.ctx.auto_battle_context.auto_op
+        if auto_op is None:
+            return self.round_fail('未加载自动战斗指令')
+        if not self.ctx.run_context.is_context_running:
+            return self.round_wait('等待恢复战斗')
+        if not self._opening_move_done:
+            seconds = auto_op.area_patrol_move_seconds
+            log.info('区域巡防使用战斗方案 %s，开场前进 %s 秒', auto_op.get_template_name(), seconds)
+            if seconds > 0:
+                self.ctx.controller.move_w(press=True, press_time=seconds, release=True)
+            self._opening_move_done = True
+        # 按住前进期间可能暂停或停止，恢复后不重复前进。
+        if not self.ctx.run_context.is_context_running:
+            return self.round_wait('等待恢复战斗')
         self.ctx.auto_battle_context.start_auto_battle()
+        self._opening_move_done = False
         return self.round_success()
 
     @node_from(from_name='向前移动准备战斗')

@@ -69,6 +69,7 @@ class AutoBattleOperator(ConditionalOperator):
         self.abnormal_status_interval: float = 0  # 检测异常状态的间隔
         self.auto_lock_interval = 1  # 自动锁定的间隔
         self.auto_turn_interval = 2  # 自动转向的间隔
+        self.area_patrol_move_seconds: float = 1.0  # 区域巡防开场前进时长，0 表示原地开战
 
         self.ctx: AutoBattleContext = ctx
 
@@ -103,6 +104,13 @@ class AutoBattleOperator(ConditionalOperator):
         self.abnormal_status_interval = data.get('abnormal_status_interval', 0)
         self.auto_lock_interval = data.get('auto_lock_interval', 1)
         self.auto_turn_interval = data.get('auto_turn_interval', 2)
+
+        # 仅接受有限的秒数，避免无效设置导致长时间按住前进。
+        seconds = data.get('area_patrol_move_seconds', 1.0)
+        if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not 0 <= seconds <= 4:
+            log.warning('区域巡防开场前进时长应为 0 至 4 秒，沿用默认的 1 秒')
+            seconds = 1.0
+        self.area_patrol_move_seconds = float(seconds)
 
     def init_before_running(self) -> tuple[bool, str]:
         """
