@@ -89,7 +89,13 @@ class WitheredDomainRunRecord(AppRunRecord):
         增加通关次数
         :return:
         """
-        self.weekly_run_times = self.weekly_run_times + 1
+        previous = self.weekly_run_times
+        try:
+            self.weekly_run_times = previous + 1
+        except Exception:
+            # update 先改内存再保存。恢复旧值后再让结算节点重试，避免重复计数。
+            self.update('weekly_run_times', previous, save=False)
+            raise
 
     def add_daily_times(self) -> None:
         """
