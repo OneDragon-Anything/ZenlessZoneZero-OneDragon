@@ -19,6 +19,7 @@ class LostVoidInteractNPC(Enum):
     LEI = '蕾'  # 通用武备
     SCGMDYJY = '神出鬼没的研究员'  # 2.0版本 特遣调查 入口
     A_YUAN = '阿援'  # 挚交会谈 商店
+    JIN_PAI_XIAO_SHOU = '金牌销售'  # 矩阵行动 商店
     GUAI_ZAI = '乖仔'  # 抽奖机
 
 

@@ -5,13 +5,14 @@ import time
 from cv2.typing import MatLike
 
 from one_dragon.base.config.yaml_operator import YamlOperator
+from one_dragon.base.geometry.rectangle import Rect
 from one_dragon.base.operation.application import application_const
 from one_dragon.base.screen import screen_utils
 from one_dragon.base.screen.screen_utils import FindAreaResultEnum
 from one_dragon.utils import cv2_utils, os_utils, str_utils
 from one_dragon.utils.i18_utils import gt
 from one_dragon.utils.log_utils import log
-from one_dragon.yolo.detect_utils import DetectFrameResult
+from one_dragon.yolo.detect_utils import DetectFrameResult, DetectObjectResult
 from zzz_od.application.hollow_zero.lost_void import lost_void_const
 from zzz_od.application.hollow_zero.lost_void.context.lost_void_artifact import (
     LostVoidArtifact,
@@ -29,6 +30,9 @@ from zzz_od.application.hollow_zero.lost_void.lost_void_challenge_config import 
 from zzz_od.application.hollow_zero.lost_void.lost_void_config import LostVoidConfig
 from zzz_od.application.hollow_zero.lost_void.operation.interact.lost_void_artifact_pos import (
     LostVoidArtifactPos,
+)
+from zzz_od.application.hollow_zero.lost_void.operation.interact.lost_void_interact_target_const import (
+    LostVoidInteractNPC,
 )
 from zzz_od.application.hollow_zero.lost_void.operation.lost_void_move_by_det import (
     MoveTargetWrapper,
@@ -165,6 +169,21 @@ class LostVoidContext:
         result = screen_utils.find_area(self.ctx, screen, '迷失之地-大世界', '按键-交互-不可用')
         return result == FindAreaResultEnum.TRUE
 
+    def _is_salesman_icon(self, screen: MatLike, box: DetectObjectResult) -> bool:
+        """只核对疑似入口正下方的名牌，避免一并忽略同屏的真入口。"""
+        if box.detect_class.class_name[5:] not in (
+            LostVoidRegionType.PRICE_DIFFERENCE.value.value, LostVoidRegionType.BANGBOO_STORE.value.value,
+        ):
+            return False
+        x = box.center[0]
+        # 名牌紧贴图标底边，向上留出框高的 5% 容纳检测框偏移。
+        rect = Rect(x - box.width, box.y2 - box.height // 20, x + box.width, box.y2 + box.height)
+        label = cv2_utils.crop_image_only(screen, rect)
+        if not label.size:
+            return False
+        text = self.ctx.ocr.run_ocr_single_line(label)
+        return text.strip(' <>') == gt(LostVoidInteractNPC.JIN_PAI_XIAO_SHOU.value, 'game')
+
     def is_boss_health_bar_present(self, screen: MatLike) -> bool:
         """判断当前画面是否已出现 BOSS 血条。"""
         result = screen_utils.find_area(self.ctx, screen, '迷失之地-大世界', '标识-BOSS血条')
@@ -187,8 +206,12 @@ class LostVoidContext:
                 if label[5:] not in ignore_list:
                     to_detect_labels.append(label)
 
-        return self.ctx.lost_void.detector.run(screen, run_time=screenshot_time,
-                                               label_list=to_detect_labels)
+        frame = self.detector.run(screen, run_time=screenshot_time, label_list=to_detect_labels)
+        if ignore_list and LostVoidInteractNPC.JIN_PAI_XIAO_SHOU.value in ignore_list:
+            # 模型可能把已交互的金牌销售判成代价之间。保留检测器缓存的原帧。
+            targets = [box for box in frame.results if not self._is_salesman_icon(screen, box)]
+            return DetectFrameResult(frame.raw_image, targets, frame.run_time)
+        return frame
 
     def check_battle_encounter(self, screen: MatLike, screenshot_time: float) -> bool:
         """
