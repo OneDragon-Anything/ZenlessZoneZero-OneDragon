@@ -1,5 +1,8 @@
 from cv2.typing import MatLike
 
+from one_dragon.base.operation.application.application_run_context import (
+    WorldRecoveryRetry,
+)
 from one_dragon.base.operation.operation_edge import node_from
 from one_dragon.base.operation.operation_node import operation_node
 from one_dragon.base.operation.operation_round_result import OperationRoundResult
@@ -51,6 +54,8 @@ class BackToNormalWorld(ZOperation):
         :return:
         """
         recovery = self.ctx.run_context.try_recover_world(self.last_screenshot, self.last_screenshot_time)
+        if isinstance(recovery, WorldRecoveryRetry):
+            return self.round_wait(recovery.status, wait=0.2)
         if recovery is not None:
             return self.round_by_op_result(recovery)
 

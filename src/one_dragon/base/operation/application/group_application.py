@@ -3,6 +3,9 @@ from typing import ClassVar
 from one_dragon.base.operation.application.application_group_config import (
     ApplicationGroupConfig,
 )
+from one_dragon.base.operation.application.application_run_context import (
+    WorldRecoveryRetry,
+)
 from one_dragon.base.operation.application_base import Application
 from one_dragon.base.operation.one_dragon_context import OneDragonContext
 from one_dragon.base.operation.operation import Operation
@@ -90,6 +93,9 @@ class GroupApplication(Application):
             self._current_app_idx -= 1
             return self.round_retry('未获取到游戏截图，等待确认当前画面', wait=1)
         recovery = self.ctx.run_context.try_recover_world(self.last_screenshot, self.last_screenshot_time)
+        if isinstance(recovery, WorldRecoveryRetry):
+            self._current_app_idx -= 1
+            return self.round_wait(recovery.status, wait=0.2)
         if recovery is not None and not recovery.success:
             return self.round_by_op_result(recovery)
 

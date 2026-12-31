@@ -30,6 +30,13 @@ if TYPE_CHECKING:
     from one_dragon.base.operation.one_dragon_context import OneDragonContext
 
 
+class WorldRecoveryRetry(OperationResult):
+    """暂停前的入口图已失效，调用方须在下一轮用自己的新图继续。"""
+
+    def __init__(self) -> None:
+        super().__init__(False, '恢复运行后重新识别当前画面')
+
+
 class RunFinishReason(StrEnum):
     """应用结束原因。"""
 
@@ -158,7 +165,7 @@ class ApplicationRunContext:
         self.standalone_apps.clear()
 
     def try_recover_world(self, screen: MatLike | None, screen_time: float) -> OperationResult | None:
-        """无人认领时返回 None。记录本次运行的首次恢复失败，防止后续任务继续误操作。"""
+        """无人认领且原图有效时返回 None。需要重新取图时不记录为恢复失败。"""
         target = self.ctx.normal_world_screen_name
         with self._world_resume:
             if self.world_recovery_failure is not None:
@@ -180,7 +187,7 @@ class ApplicationRunContext:
                 self._recovering_world = False
                 if self.is_context_stop:
                     result = OperationResult(False, '任务已停止，取消自动返回')
-                if result is not None and not result.success:
+                if result is not None and not result.success and not isinstance(result, WorldRecoveryRetry):
                     self.world_recovery_failure = result
         return result
 
@@ -229,7 +236,7 @@ class ApplicationRunContext:
                 continue
             if not matches:
                 # 调用方仍持有原图，不能将已过期的截图交给通用点击逻辑。
-                return OperationResult(False, '恢复运行后无法确认当前画面') if refresh else None
+                return WorldRecoveryRetry() if refresh else None
             if len(matches) > 1:
                 return OperationResult(False, f'多个玩法匹配当前画面，停止自动返回：{matches[0][0]}、{matches[1][0]}')
 

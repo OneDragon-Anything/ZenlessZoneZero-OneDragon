@@ -11,6 +11,9 @@ from one_dragon.base.controller.pc_clipboard import PcClipboard
 from one_dragon.base.geometry.point import Point
 from one_dragon.base.matcher.match_result import MatchResultList
 from one_dragon.base.matcher.ocr import ocr_utils
+from one_dragon.base.operation.application.application_run_context import (
+    WorldRecoveryRetry,
+)
 from one_dragon.base.operation.operation_base import OperationResult
 from one_dragon.base.operation.operation_edge import node_from
 from one_dragon.base.operation.operation_node import operation_node
@@ -494,6 +497,8 @@ class EnterGame(ZOperation):
         if self.force_login and not self.already_login:
             return None
         result = self.ctx.run_context.try_recover_world(self.last_screenshot, self.last_screenshot_time)
+        if isinstance(result, WorldRecoveryRetry):
+            return self.round_wait(result.status, wait=0.2)
         if result is None:
             return None
         return self.round_by_op_result(result, status='大世界' if result.success else result.status)
