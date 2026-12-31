@@ -277,6 +277,7 @@ try:
             super().closeEvent(event)
             if not event.isAccepted():
                 return
+            self.ctx._stop_btn_listener()
             if hasattr(self, 'plugin_interface') and self.plugin_interface is not None:
                 self.plugin_interface.shutdown()
             if hasattr(self, 'pip_btn') and self.pip_btn:
