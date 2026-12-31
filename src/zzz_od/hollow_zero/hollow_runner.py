@@ -9,7 +9,7 @@ from one_dragon.base.operation.application import application_const
 from one_dragon.base.operation.operation_edge import node_from
 from one_dragon.base.operation.operation_node import operation_node
 from one_dragon.base.operation.operation_round_result import OperationRoundResult
-from one_dragon.utils import cal_utils
+from one_dragon.utils import cal_utils, cv2_utils
 from one_dragon.utils.i18_utils import gt
 from one_dragon.utils.log_utils import log
 from zzz_od.application.hollow_zero.withered_domain.withered_domain_config import (
@@ -226,15 +226,32 @@ class HollowRunner(ZOperation):
                 return self.round_success(HollowRunner.STATUS_LEAVE)
 
         self._last_move_time = screen_time
+        entry_name = next_to_move.entry.entry_name
+        from_shop = entry_name == '守门人' and self._map_entry(screen) == HollowZeroSpecialEvent.RESONIUM_STORE_5
         to_click = self.get_map_node_pos_to_click(screen, next_to_move)
-        self.ctx.controller.click(to_click)
+        if not self.ctx.controller.click(to_click):
+            return self.round_retry('点击地图格子失败', wait=1)
         # 每个格子大概需要0.25秒移动 再加一秒等待格子事件触发
         move_time = next_to_move.path_node_cnt * 0.25 + 1
         time.sleep(move_time)
 
+        if entry_name == '守门人':
+            if not self.ctx.run_context.is_context_running or self.screenshot() is None:
+                return self.round_retry('等待守门人画面', wait=0.5)
+            entry = self._map_entry(self.last_screenshot)
+            if entry == HollowZeroSpecialEvent.RESONIUM_STORE_5:
+                # 仍停在商人格，不能记为已到达或让关键进展误点「进入商店」。
+                if from_shop and self._can_step_right(current_map, next_to_move):
+                    self.ctx.controller.move_d()
+                    return self.round_retry('商店入口仍在，尝试向右移动一格', wait=1)
+                return self.round_retry('仍在邦布商人格', wait=0.5)
+            if from_shop and entry not in (
+                HollowZeroSpecialEvent.CRITICAL_STAGE_ENTRY, HollowZeroSpecialEvent.CRITICAL_STAGE_ENTRY_2,
+            ):
+                return self.round_retry('等待守门人入口', wait=0.5)
+
         # 如果是特殊需要选项的格子 则使用对应的事件指令处理 可以同时用来等待移动的时间
         op: Optional[ZOperation] = None
-        entry_name = next_to_move.entry.entry_name
         if entry_name in self._entry_event_handlers and not self.ctx.withered_domain.had_been_entry(entry_name):
             op = self._entry_event_handlers[entry_name](self.ctx)
 
@@ -242,7 +259,6 @@ class HollowRunner(ZOperation):
         self._handled_events.clear()
 
         # 如果是特殊需要选项的格子 则使用对应的事件指令处理 可以同时用来等待移动的时间
-        entry_name = next_to_move.entry.entry_name
         if op is not None:
             op_result = op.execute()
             if op_result.success:
@@ -297,6 +313,32 @@ class HollowRunner(ZOperation):
                     target_pos = pos
 
             return target_pos
+
+    def _map_entry(self, screen: MatLike) -> HollowZeroSpecialEvent | None:
+        """只用完整的入口文字判定是否移动，避免把「进入」等残缺识别当成商店。"""
+        area = self.ctx.screen_loader.get_area('零号空洞-事件', '格子入口选项')
+        text = self.ctx.ocr.run_ocr(cv2_utils.crop_image_only(screen, area.rect))
+        matches = [
+            event for event in HollowZeroSpecialEvent
+            if event.value.is_entry_opt and gt(event.value.event_name, 'game') in text
+        ]
+        return matches[0] if len(matches) == 1 else None
+
+    def _can_step_right(self, current_map: HollowZeroMap, node: HollowZeroMapNode) -> bool:
+        """仅在前台键鼠模式下向相邻守门人补一次点按，后续由新帧确认结果。"""
+        if not current_map.is_valid_map or node.path_node_cnt != 1 or node.path_step_cnt != 1 or self.node_retry_times >= 2:
+            return False
+        current = current_map.nodes[current_map.current_idx]
+        if node.path_last_node is not current or node.pos.center.x <= current.pos.center.x:
+            return False
+        if abs(node.pos.center.y - current.pos.center.y) > min(current.pos.height, node.pos.height) // 3:
+            return False
+        ctrl = self.ctx.controller
+        return (
+            self.ctx.run_context.is_context_running and not ctrl.background_mode
+            and ctrl.btn_controller is ctrl.keyboard_controller
+            and ctrl.is_game_window_ready and ctrl.game_win.is_win_active
+        )
 
     def _try_click_speed_up(self, screen: MatLike) -> None:
         # 快进
