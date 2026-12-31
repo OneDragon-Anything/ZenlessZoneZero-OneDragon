@@ -197,12 +197,40 @@ def check_event_text_and_run(op: ZOperation, screen: MatLike, handlers: List[Eve
     if target_handler is not None:
         log.debug('识别事件选项 %s' % target_handler.target_cn)
         return run_event_handler(op, target_handler, target_mrl.max)
-    elif event_mark_handler is not None:
+
+    if any(h.is_event_mark and h.target_cn == '零号银行' for h in handlers):
+        # 白字过滤可能漏掉两字的「离开」，最下方可见文本却是取款或查看规则。
+        return _bank_fallback(op, handlers, part, area, event_mark_handler is not None, ocr_result_list)
+
+    if event_mark_handler is not None:
         log.debug('识别事件无选项 %s' % event_mark_handler.target_cn)
         return click_empty(op, bottom_opt_pos)
     else:
         click_empty(op, bottom_opt_pos)  # 做一个兜底点击 感觉可以跟上面合并
         return op.round_retry('未匹配合适的处理方法', wait=1)
+
+
+def _bank_fallback(
+    op: ZOperation, handlers: list[EventOcrResultHandler], part: MatLike,
+    area: ScreenArea, found_title: bool, masked_texts: list[str],
+) -> OperationRoundResult:
+    """原图包含置灰业务，只补查明确的离开选项，不参与其他业务的模糊匹配。"""
+    raw = op.ctx.ocr.run_ocr(part)
+    if not found_title and gt('零号银行', 'game') not in raw:
+        return op.round_retry('未识别到零号银行', wait=1)
+
+    leave = raw.get(gt('离开', 'game'))
+    handler = next((h for h in handlers if not h.is_event_mark and h.target_cn == '离开'), None)
+    if handler is not None and leave is not None and leave.max is not None:
+        log.debug('零号银行原图补识别到离开选项')
+        leave.add_offset(area.left_top)
+        return run_event_handler(op, handler, leave.max)
+
+    visible = set(masked_texts).union(raw)
+    if any(gt(text, 'game') in visible for text in ('取款', '存款', '查看积分福利', '翻看长达十多页的银行规则')):
+        return op.round_retry('未识别到零号银行离开选项', wait=1)
+    # 只有事件文本的过渡对话仍需点击空白推进。
+    return click_empty(op)
 
 
 def click_empty(op: ZOperation, bottom_opt_pos: Optional[MatchResult] = None) -> OperationRoundResult:
