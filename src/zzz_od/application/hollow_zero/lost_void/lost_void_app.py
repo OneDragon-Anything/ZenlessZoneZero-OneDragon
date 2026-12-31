@@ -529,13 +529,12 @@ class LostVoidApp(ZApplication):
         while swipe_attempts < MAX_SWIPES:
             log.debug("【追新模式】 开始执行CV流水线分析...")
             frame_context = self.ctx.cv_service.run_pipeline('调查战略等级圈圈', self.last_screenshot)
-            digit_context = self.ctx.cv_service.run_pipeline('调查战略等级分析', self.last_screenshot)
 
             if not frame_context.is_success or not frame_context.contours:
-                log.debug("【追新模式】 未找到任何战略外框，执行滑动...")
-                self._swipe_strategy_list()
-                swipe_attempts += 1
-                continue
+                # 打开列表时游戏可能自动滚到上次选择的位置。等下一轮取新帧，
+                # 重新检查无等级和有等级两类圆圈，避免在同一帧上连续盲滑。
+                return self.round_retry('未识别到调查战略，等待列表稳定', wait=0.5)
+            digit_context = self.ctx.cv_service.run_pipeline('调查战略等级分析', self.last_screenshot)
 
             target_contour_to_click = None
             log.debug(f"【追新模式】 找到 {len(frame_context.contours)} 个战略外框，"
@@ -610,6 +609,8 @@ class LostVoidApp(ZApplication):
         """
         选择战略后，点击确定按钮
         """
+        if self.screenshot() is None:
+            return self.round_retry(status='未获取到调查战略确认画面', wait=1)
         ocr_result_map = self.ctx.ocr.run_ocr(self.last_screenshot)
         ocr_word_list = list(ocr_result_map.keys())
         idx = str_utils.find_best_match_by_difflib(gt('确定', 'game'), ocr_word_list)
