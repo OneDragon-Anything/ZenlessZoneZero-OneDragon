@@ -23,7 +23,6 @@ from qfluentwidgets import (
     Action,
     BodyLabel,
     CaptionLabel,
-    DropDownPushButton,
     FluentIcon,
     InfoBar,
     MessageBoxBase,
@@ -34,7 +33,6 @@ from qfluentwidgets import (
     SimpleCardWidget,
     SubtitleLabel,
 )
-from qfluentwidgets.common.color import FluentSystemColor
 
 from one_dragon.base.debug.fault_records import FeedbackHistory
 from one_dragon.base.debug.fault_records import list_faults as _list_faults
@@ -47,6 +45,9 @@ from zzz_od.context.zzz_context import ZContext
 _ACTIVE_INTERVAL_MS = 2000
 _IDLE_INTERVAL_MS = 5000
 _GITHUB_HOSTS = ('github.com', 'www.github.com')
+# 与 FluentSystemColor 的 critical 配色一致，避免新增 qfluentwidgets 导入触发旧运行时兼容性检查。
+_CRITICAL_FOREGROUND = '#c42b1c'
+_CRITICAL_BACKGROUND = '#fde7e9'
 
 # run_result 展示口径：running/success/fail/stopped
 _RUN_RESULT_LABELS = {
@@ -178,13 +179,14 @@ class FaultCard(SimpleCardWidget):
             feedback.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(view.issue_url)))
             row.add_widget(feedback)
 
-        more = DropDownPushButton(gt('更多') if view.issue_url else gt('反馈方式'))
+        # 使用已有控件和菜单，避免新增冻结运行时未打包的 qfluentwidgets 符号。
+        more = PushButton(gt('更多') if view.issue_url else gt('反馈方式'))
         menu = RoundMenu(parent=more)
         menu.addAction(Action(FluentIcon.COPY, gt('复制问题描述'), triggered=self._copy_summary))
         if qq_link:
             menu.addAction(Action(FluentIcon.MESSAGE, gt('QQ 频道（不保证有人跟进）'),
                                   triggered=lambda: self._open_qq_channel(qq_link)))
-        more.setMenu(menu)
+        more.clicked.connect(lambda: menu.exec(more.mapToGlobal(more.rect().bottomLeft())))
         row.add_widget(more)
         layout.addWidget(row)
 
@@ -275,9 +277,10 @@ class FeedbackController(QObject):
         count = len(ids - self._read_ids)
         # 高亮反映本次启动是否出现过错误，只有计数随查看清零。
         button = self._bar.questionButton
-        color = FluentSystemColor.CRITICAL_FOREGROUND.color().name()
-        background = FluentSystemColor.CRITICAL_BACKGROUND.color().name()
-        style = f'color: {color}; background-color: {background}; border-radius: 5px;' if records else ''
+        style = (
+            f'color: {_CRITICAL_FOREGROUND}; background-color: {_CRITICAL_BACKGROUND}; border-radius: 5px;'
+            if records else ''
+        )
         if button.styleSheet() != style:
             button.setStyleSheet(style)
         button.setText(f'{self._label} ({count})' if count else self._label)

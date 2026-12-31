@@ -43,6 +43,7 @@ _FINAL_RUN_RESULTS = ('success', 'fail', 'stopped')
 
 _FRAME_WAIT_SECONDS = 30.0
 _PACK_TIMEOUT_SECONDS = 60.0
+_MAX_ARCHIVES_PER_APP = 3
 
 _PROCESS_START = f'{datetime.now().strftime("%Y%m%d%H%M%S")}-{os.getpid()}'
 _run_seq = 0
@@ -907,6 +908,10 @@ def _pack_fault(ids: tuple[str, ...]) -> None:
                 record.state = STATE_FAILED if missing else STATE_READY
                 record.archive_path = str(final_path)
                 _snapshots.pop(fid, None)
+        try:
+            _prune_app_archives(snapshot.app_id)
+        except Exception:
+            _diag_logger.warning('清理历史故障归档失败 app_id=%s', snapshot.app_id, exc_info=True)
         shutil.rmtree(material_dir, ignore_errors=True)
         if snapshot.run_id:
             _cleanup_run(snapshot.run_id)
@@ -971,6 +976,18 @@ def _parse_local_stamp(iso_text: str) -> datetime:
 # ---------------------- 查询与等待 ----------------------
 
 
+def _prune_archives(archives: dict[Path, FaultRecord]) -> None:
+    """每个应用只保留最近 3 份归档，按发生时间与故障 ID 取最新记录。"""
+    by_app: dict[str, list[tuple[str, str, Path]]] = {}
+    for path, record in archives.items():
+        by_app.setdefault(record.app_id, []).append((record.occurred_at, record.fault_id, path))
+    for items in by_app.values():
+        items.sort(key=lambda item: (item[0], item[1]), reverse=True)
+        for _, _, path in items[_MAX_ARCHIVES_PER_APP:]:
+            with suppress(OSError):
+                path.unlink()
+
+
 def _read_archive_summary(path: Path) -> FaultRecord:
     """只读取摘要。历史包冻结于出错时，不能推断之后的任务结果。"""
     with zipfile.ZipFile(path) as archive:
@@ -998,6 +1015,19 @@ def _read_archive_summary(path: Path) -> FaultRecord:
     )
 
 
+def _prune_app_archives(app_id: str) -> None:
+    """按应用重新扫描归档目录并执行保留上限，供新包发布后立即生效。"""
+    archives: dict[Path, FaultRecord] = {}
+    for path in _archive_dir().glob('*.zip'):
+        try:
+            record = _read_archive_summary(path)
+        except Exception:
+            continue
+        if record.app_id == app_id:
+            archives[path] = record
+    _prune_archives(archives)
+
+
 class FeedbackHistory:
     """缓存仅供反馈弹窗使用。每次按目录重建可见集合，清理 ZIP 后不保留旧条目。"""
 
@@ -1005,7 +1035,7 @@ class FeedbackHistory:
         self._cache: dict[Path, tuple[int, int, FaultRecord]] = {}
 
     def merge(self, current: list[FaultRecord]) -> list[FaultRecord]:
-        records: dict[str, FaultRecord] = {}
+        loaded: dict[Path, FaultRecord] = {}
         cache: dict[Path, tuple[int, int, FaultRecord]] = {}
         for path in _archive_dir().glob('*.zip'):
             try:
@@ -1017,8 +1047,10 @@ class FeedbackHistory:
                 # 单个包损坏或在扫描中被移走，不应遮住其余报告。
                 continue
             cache[path] = (*stamp, record)
-            records[record.fault_id] = record
-        self._cache = cache
+            loaded[path] = record
+        _prune_archives(loaded)
+        self._cache = {path: value for path, value in cache.items() if path.is_file()}
+        records = {record.fault_id: record for _, _, record in self._cache.values()}
         for live in current:
             if not live.archive_path or Path(live.archive_path).is_file():
                 records[live.fault_id] = live
