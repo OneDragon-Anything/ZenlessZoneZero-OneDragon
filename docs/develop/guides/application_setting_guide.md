@@ -136,6 +136,15 @@ class MyCombinedSettingInterface(SegmentedSettingInterface):
 
 在 Provider 中引用这个组合界面即可。
 
+### 挑战配置页的自动保存
+
+迷失之地和枯萎之都的挑战配置页共用 [ChallengeConfigInterface](../../../src/zzz_od/gui/view/hollow_zero/challenge_config_interface.py) 和 [ChallengeConfig](../../../src/zzz_od/hollow_zero/challenge_config.py)。编辑页只有“关闭”按钮，文件操作遵循以下约定。
+
+- `create_new()` 和 `copy_new()` 成功时已创建独立的用户文件。调用方应接收返回的对象，关闭页面后仍可重新选择该文件。
+- 默认样例只读。复制时依次尝试 `原名_copy`、`原名_copy_2` 等名称，跳过已有的用户配置和样例。
+- 改名调用 `update_module_name()`。重名或文件操作失败时，保留原对象和原路径，并将输入框恢复为当前名称。
+- 回填控件时用 `emit_signal=False` 或 `QSignalBlocker` 屏蔽自动保存信号。仅打开或切换配置应保持文件内容不变。
+
 ---
 
 ## 工作原理

@@ -2,9 +2,9 @@ import os
 from enum import Enum
 
 from one_dragon.base.config.config_item import ConfigItem
-from one_dragon.base.config.yaml_config import YamlConfig
 from one_dragon.utils import os_utils
 from one_dragon.utils.log_utils import log
+from zzz_od.hollow_zero.challenge_config import ChallengeConfig
 
 
 class LostVoidRegionType(Enum):
@@ -52,58 +52,13 @@ class LostVoidBuyOnlyPriority(Enum):
     ALWAYS = ConfigItem('一直刷新', value=999)
 
 
-class LostVoidChallengeConfig(YamlConfig):
+class LostVoidChallengeConfig(ChallengeConfig):
+    config_dir = 'lost_void_challenge'
 
-    def __init__(self, module_name: str, is_mock: bool = False):
-        YamlConfig.__init__(
-            self,
-            module_name,
-            sub_dir=['lost_void_challenge'],
-            is_mock=is_mock, sample=True, copy_from_sample=False,
-        )
-
-        self.old_module_name: str = self.module_name
-        self.old_file_path: str = self.file_path
-
+    def __init__(self, module_name: str, is_mock: bool = False) -> None:
+        super().__init__(module_name, is_mock)
         # 实战中整合协战代理人武备后的第一优先级
         self._artifact_priority_in_battle: list[str] | None = None
-
-    def copy_new(self) -> None:
-        """
-        复制变成一个新的
-        :return:
-        """
-        self.module_name = self.module_name + '_copy'
-        self.old_module_name = self.module_name
-        self.remove_sample()
-
-    def remove_sample(self) -> None:
-        """
-        设置为不是sample
-        :return:
-        """
-        self._sample = False
-        self.file_path = self._get_yaml_file_path()
-
-    def update_module_name(self, value: str) -> None:
-        """
-        更新模块名称
-        :param value: 新名字
-        """
-        self.module_name = value
-        self._sample = False
-
-        self.save()
-
-    def save(self) -> None:
-        if self.old_module_name != self.module_name:
-            # 删除旧文件
-            os.remove(self.old_file_path)
-            self.file_path = self._get_yaml_file_path()
-
-        self.old_module_name = self.module_name
-        self.old_file_path = self.file_path
-        YamlConfig.save(self)
 
     @property
     def predefined_team_idx(self) -> int:
@@ -285,7 +240,9 @@ class LostVoidChallengeConfig(YamlConfig):
         self.update('chase_new_mode', new_value)
 
 
-def get_all_lost_void_challenge_config(with_sample: bool = True) -> list[LostVoidChallengeConfig]:
+def get_all_lost_void_challenge_config(
+    with_sample: bool = True,
+) -> list[LostVoidChallengeConfig]:
     config_list: list[LostVoidChallengeConfig] = []
     dir_path = os_utils.get_path_under_work_dir('config', 'lost_void_challenge')
     config_name_list = os.listdir(dir_path)
@@ -310,27 +267,3 @@ def get_all_lost_void_challenge_config(with_sample: bool = True) -> list[LostVoi
         except Exception:
             log.error('配置文件读取错误 跳过 %s', config_name)
     return config_list
-
-
-def get_lost_void_challenge_new_name() -> str:
-    """
-    获取新的配置文件的命名
-    :return:
-    """
-    prefix: str = '自定义-'
-    max_idx: int = 0
-    dir_path = os_utils.get_path_under_work_dir('config', 'lost_void_challenge')
-    config_name_list = os.listdir(dir_path)
-    for config_name in config_name_list:
-        if not config_name.endswith('.yml'):
-            continue
-        if not config_name.startswith(prefix):
-            continue
-        try:
-            idx = int(config_name[len(prefix):-4])
-            if idx > max_idx:
-                max_idx = idx
-        except Exception:
-            pass
-
-    return f'{prefix}{max_idx + 1:02d}'
