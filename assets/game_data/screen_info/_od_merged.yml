@@ -3641,7 +3641,6 @@
   area_list:
   - area_name: 按钮-周期
     area_type: text
-    id_mark: true
     pc_rect:
     - 1453
     - 26
@@ -3649,13 +3648,6 @@
     - 72
     text: 周期
     lcs_percent: 0.5
-    color_range:
-    - - 120
-      - 120
-      - 0
-    - - 255
-      - 255
-      - 255
   - area_name: 按钮-常规
     area_type: text
     pc_rect:
@@ -3665,13 +3657,6 @@
     - 89
     text: 常规
     lcs_percent: 0.5
-    color_range:
-    - - 40
-      - 40
-      - 40
-    - - 255
-      - 255
-      - 255
     goto_list:
     - 迷失之地-入口-常规
   - area_name: 探索收集
@@ -3695,6 +3680,7 @@
     lcs_percent: 0.5
   - area_name: 按钮-前往挑战
     area_type: text
+    id_mark: true
     pc_rect:
     - 1142
     - 746
@@ -3811,13 +3797,6 @@
     - 72
     text: 周期
     lcs_percent: 0.5
-    color_range:
-    - - 40
-      - 40
-      - 40
-    - - 255
-      - 255
-      - 255
     goto_list:
     - 迷失之地-入口-周期
   - area_name: 按钮-战线肃清
