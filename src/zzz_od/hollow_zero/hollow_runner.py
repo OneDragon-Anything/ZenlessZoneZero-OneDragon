@@ -9,7 +9,6 @@ from one_dragon.base.operation.application import application_const
 from one_dragon.base.operation.operation_edge import node_from
 from one_dragon.base.operation.operation_node import operation_node
 from one_dragon.base.operation.operation_round_result import OperationRoundResult
-from one_dragon.base.screen import screen_utils
 from one_dragon.utils import cal_utils
 from one_dragon.utils.i18_utils import gt
 from one_dragon.utils.log_utils import log
@@ -128,7 +127,7 @@ class HollowRunner(ZOperation):
     def check_screen(self) -> OperationRoundResult:
 
         result = hollow_event_utils.check_screen(self.ctx, self.last_screenshot, self._handled_events)
-        if result is None and screen_utils.is_target_screen(self.ctx, self.last_screenshot, '大世界-普通'):
+        if result is None and hollow_event_utils.is_normal_world(self.ctx, self.last_screenshot):
             # 出战加载偶尔闪过大世界。连续两帧确认后交回应用，期间不要点击空洞的空白区域。
             if self._confirming_world:
                 return self.round_fail(self.STATUS_UNEXPECTED_WORLD)

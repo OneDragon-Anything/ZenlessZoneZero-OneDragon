@@ -6,7 +6,6 @@ from one_dragon.base.operation.operation_edge import node_from
 from one_dragon.base.operation.operation_node import operation_node
 from one_dragon.base.operation.operation_notify import NotifyTiming, node_notify
 from one_dragon.base.operation.operation_round_result import OperationRoundResult
-from one_dragon.base.screen import screen_utils
 from one_dragon.utils.log_utils import log
 from zzz_od.application.hollow_zero.withered_domain import withered_domain_const
 from zzz_od.application.hollow_zero.withered_domain.withered_domain_config import (
@@ -121,9 +120,7 @@ class WitheredDomainApp(ZApplication):
     def tp(self) -> OperationRoundResult:
         if self.previous_node.status == HollowRunner.STATUS_UNEXPECTED_WORLD:
             # 整次应用最多重进一次。重新截图确认，避免在迟到的局内画面上打开手册。
-            if self._world_reentry_used or not screen_utils.is_target_screen(
-                self.ctx, self.last_screenshot, '大世界-普通',
-            ):
+            if self._world_reentry_used or not hollow_event_utils.is_normal_world(self.ctx, self.last_screenshot):
                 return self.round_fail(HollowRunner.STATUS_UNEXPECTED_WORLD)
             self._world_reentry_used = True
             self.level = 1
