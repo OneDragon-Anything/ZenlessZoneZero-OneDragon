@@ -1,7 +1,7 @@
 import shutil
+import tempfile
 from collections.abc import Callable
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
 from one_dragon.envs.env_config import EnvConfig
 from one_dragon.envs.project_config import ProjectConfig
@@ -112,7 +112,7 @@ class DownloadService:
                 progress_callback(-1, msg)
 
             extract_path.parent.mkdir(parents=True, exist_ok=True)
-            with TemporaryDirectory(dir=extract_path.parent, prefix='.env-install-') as stage:
+            with tempfile.TemporaryDirectory(dir=extract_path.parent, prefix='.env-install-') as stage:
                 unpacked = Path(stage) / 'files'
                 if not file_utils.unzip_file(str(zip_file_path), str(unpacked)) or not any(
                     item.is_file() for item in unpacked.rglob('*')
