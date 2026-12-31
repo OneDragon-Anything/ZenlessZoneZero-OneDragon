@@ -16,6 +16,7 @@ from one_dragon.base.operation.operation_notify import NotifyTiming, node_notify
 from one_dragon.base.operation.operation_round_result import OperationRoundResult
 from one_dragon.utils import cv2_utils, str_utils
 from one_dragon.utils.i18_utils import gt
+from one_dragon.utils.log_utils import log
 from zzz_od.application.charge_plan import charge_plan_const
 from zzz_od.application.coffee import coffee_app_const
 from zzz_od.application.coffee.coffee_config import (
@@ -146,7 +147,9 @@ class CoffeeApp(ZApplication):
             chosen, text = order
             result = self.round_by_ocr_and_click(self.last_screenshot, text, area=area, lcs_percent=1)
             if not result.is_success:
+                log.debug('咖啡店 | 饮品=%s 选项=%r 点击未成功，等待重试', chosen, text)
                 return result
+            log.info('咖啡店 | 已点击饮品=%s 选项=%r', chosen, text)
             self.chosen_coffee = self.ctx.compendium_service.name_2_coffee[chosen]
             self.had_coffee_list.add(chosen)
             if self.config.transport_point == CoffeeTransportPoint.POINT_3.value.value:
@@ -163,6 +166,17 @@ class CoffeeApp(ZApplication):
         """返回登记的饮品名和对应选项原文，不能按序号盲点每日饮品。"""
         candidates = self._get_coffee_to_choose()
         regular = self.config.regular_coffee
+
+        def reject(reason: str) -> None:
+            log.debug(
+                '咖啡店 | 暂不点单 目标=%s 候选=%s 选项及位置数=%s 原因=%s',
+                regular, candidates, {text: len(items) for text, items in options.items()}, reason,
+            )
+
+        if not options:
+            reject('未识别到选项')
+            return None
+
         # 保留额外咖啡和默认汀曼特调原有的容错。备选饮品需完整命中。
         fuzzy = candidates if regular == CoffeeChoice.TIN_MASTER.value.label else [
             name for name in candidates if name != regular
@@ -170,27 +184,48 @@ class CoffeeApp(ZApplication):
         name, matches = ocr_utils.match_word_list_by_priority(options, fuzzy)
         if name is not None:
             if len(matches) != 1:
+                reject(f'{name} 匹配位置不唯一')
                 return None
             if name != regular:
+                if self._contains_other_drink(matches.max.data, name):
+                    reject(f'{name} 选项混入其他饮品')
+                    return None
                 return name, matches.max.data
 
         if regular not in candidates:
+            reject('目标已点过' if regular in self.had_coffee_list else '目标未登记')
             return None
         # 片刻闲的背景招牌会并入点单文字。完整名称可补足相似度匹配，仍需唯一定位一行。
         target = str_utils.remove_whitespace(gt(regular, 'game'))
         rows = [text for text in options if target in str_utils.remove_whitespace(text)
                 or (name == regular and text == matches.max.data)]
+        if not rows:
+            reject('未命中目标')
+            return None
         if len(rows) != 1 or len(options[rows[0]]) != 1:
+            reject('目标位置不唯一')
             return None
         if self._contains_other_drink(rows[0], regular):
+            reject('目标选项混入其他饮品')
             return None
         return regular, rows[0]
 
     def _contains_other_drink(self, text: str, selected: str) -> bool:
         """多个饮品合成一个识别框时，框中心不一定落在所选饮品上。"""
-        row = str_utils.remove_whitespace(text)
-        return any(str_utils.remove_whitespace(gt(name, 'game')) in row
-                   for name in self.ctx.compendium_service.name_2_coffee if name != selected)
+        def normalize(label: str) -> str:
+            return str_utils.remove_whitespace(label).replace('(', '（').replace(')', '）')
+
+        row = normalize(text)
+        target = normalize(gt(selected, 'game'))
+        # 「沙罗特调」也是「沙罗特调（淡）」的前缀，只在目标名称之外查找这个短名。
+        remainder = row.replace(target, '', 1)
+        for name in self.ctx.compendium_service.name_2_coffee:
+            if name == selected:
+                continue
+            other = normalize(gt(name, 'game'))
+            if other and other in (remainder if other in target else row):
+                return True
+        return False
 
     @node_from(from_name='等待大世界加载', status='点单')
     @node_from(from_name='等待咖啡店加载')
@@ -223,11 +258,11 @@ class CoffeeApp(ZApplication):
 
                 if not str_utils.find_by_lcs(gt(coffee_name, 'game'), results[0], percent=lcs_percent):
                     continue
-                if coffee_name == self.config.regular_coffee:
-                    if self._contains_other_drink(results[0], coffee_name):
-                        continue
-                    if coffee_name == CoffeeChoice.ALTERNATIVE.value.label and gt(coffee_name, 'game') not in results[0]:
-                        continue
+                if self._contains_other_drink(results[0], coffee_name):
+                    log.debug('咖啡店 | 跳过饮品=%s 选项=%r 混入其他饮品', coffee_name, results[0])
+                    continue
+                if coffee_name == CoffeeChoice.ALTERNATIVE.value.label and gt(coffee_name, 'game') not in results[0]:
+                    continue
 
                 # 对于浓淡二字特殊判断
                 if coffee_name.find('浓') > -1 and results[0].find('浓') == -1:
@@ -244,6 +279,7 @@ class CoffeeApp(ZApplication):
                 time.sleep(0.5)  # 暂停半秒以防点不到咖啡
                 if not self.ctx.controller.click(mrl.max.center + area.left_top + Point(0, -50)):
                     return self.round_retry(status='选择咖啡失败', wait=1)
+                log.info('咖啡店 | 已点击饮品=%s 选项=%r', coffee_name, results[0])
                 self.chosen_coffee = self.ctx.compendium_service.name_2_coffee[coffee_name]
                 return self.round_success(self.chosen_coffee.coffee_name, wait=0.5)
 
