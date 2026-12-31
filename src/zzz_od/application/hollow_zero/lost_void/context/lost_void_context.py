@@ -59,14 +59,20 @@ class LostVoidContext:
         self.had_interacted_ophelia_on_current_level: bool = False  # 当前层是否已交互过奥菲莉亚
 
     def init_before_run(self) -> None:
-        self.priority_updated = False
-        self.dynamic_priority_list = []
-        self.dynamic_abandon_list = []
         self.had_interacted_ophelia_on_current_level = False
         self.init_lost_void_det_model()
         self.load_artifact_data()
         self.load_challenge_config()
+        self.reset_challenge_priorities()
         self.load_investigation_strategy()
+
+    def reset_challenge_priorities(self) -> None:
+        """只重置本局收集的武备与队伍规则，保留用户配置。"""
+        self.priority_updated = False
+        self.dynamic_priority_list = []
+        self.dynamic_abandon_list = []
+        if self.challenge_config is not None:
+            self.challenge_config.clear_artifact_priority_in_battle()
 
     def load_artifact_data(self) -> None:
         """
