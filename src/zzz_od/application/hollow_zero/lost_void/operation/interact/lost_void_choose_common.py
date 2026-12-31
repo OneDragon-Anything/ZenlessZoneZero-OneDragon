@@ -161,11 +161,12 @@ class LostVoidChooseCommon(ZOperation):
         cfg = self.ctx.lost_void.challenge_config
         if cfg is None:
             return False
-        if len(self.ctx.lost_void.dynamic_priority_list) > 0:
-            return True
-        if len(cfg.artifact_priority) > 0:
-            return True
-        return len(cfg.artifact_priority_2) > 0
+        return bool(
+            self.ctx.lost_void.dynamic_priority_list
+            or cfg.artifact_priority
+            or cfg.artifact_priority_2
+            or cfg.artifact_priority_in_battle
+        )
 
     def sort_candidates(self, candidate_list: list[LostVoidArtifactPos]) -> list[LostVoidArtifactPos]:
         if len(candidate_list) <= 1:
