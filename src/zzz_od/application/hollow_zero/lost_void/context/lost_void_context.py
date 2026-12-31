@@ -2,6 +2,7 @@ import os
 import re
 import time
 
+import cv2
 from cv2.typing import MatLike
 
 from one_dragon.base.config.yaml_operator import YamlOperator
@@ -163,7 +164,24 @@ class LostVoidContext:
             return True
 
         result = screen_utils.find_area(self.ctx, screen, '迷失之地-大世界', '按键-交互-不可用')
-        return result == FindAreaResultEnum.TRUE
+        return result == FindAreaResultEnum.TRUE or self.has_enlarged_normal_attack(screen)
+
+    def has_enlarged_normal_attack(self, screen: MatLike) -> bool:
+        """矩阵行动的普攻图标有放大态，仅在迷失之地的两个界面标识都存在时复核。"""
+        for marker in ('迷失之地-TAB', '战斗-菜单'):
+            if screen_utils.find_area(self.ctx, screen, '迷失之地-大世界', marker) != FindAreaResultEnum.TRUE:
+                return False
+        area = self.ctx.screen_loader.get_area('战斗画面', '按键-普通攻击')
+        if area is None or not area.is_template_area:
+            return False
+        crop = cv2_utils.crop_image_only(screen, area.rect)
+        if crop.size == 0:
+            return False
+        # #2754 中普攻图标约 89px，默认模板 82px。只缩放按键区域，沿用模板、掩码与阈值。
+        resized = cv2.resize(crop, None, fx=0.92, fy=0.92)
+        return self.ctx.tm.match_template(
+            resized, area.template_sub_dir, area.template_id, threshold=area.template_match_threshold,
+        ).max is not None
 
     def is_boss_health_bar_present(self, screen: MatLike) -> bool:
         """判断当前画面是否已出现 BOSS 血条。"""

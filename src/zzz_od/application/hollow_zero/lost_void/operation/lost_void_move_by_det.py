@@ -667,7 +667,7 @@ class LostVoidMoveByDet(ZOperation):
         if not result.is_success:
             # 没有交互按钮，检查普攻按钮是否丢失
             result = self.round_by_find_area(screen, '战斗画面', '按键-普通攻击')
-            if not result.is_success:
+            if not result.is_success and not self.ctx.lost_void.has_enlarged_normal_attack(screen):
                 # 普攻按钮丢失，检查距离上次停下是否超过5秒
                 current_time = time.time()
                 if current_time - self._last_attack_btn_check_time >= 5:
