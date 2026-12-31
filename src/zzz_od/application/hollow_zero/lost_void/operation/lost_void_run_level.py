@@ -364,6 +364,22 @@ class LostVoidRunLevel(ZOperation):
         if not self.boss_pre_battle and not self.ctx.lost_void.priority_updated:
             return self.round_success('需要更新优先级')
 
+        # 中途接管时层类型可能仍是入口。黄金邦布逃跑时未必出现闪光或扣血，
+        # 角色状态图标还可能被当成单个低置信度的硬币入口。保留明确的导航目标。
+        if frame_result is not None and self.region_type in (LostVoidRegionType.ENTRY, LostVoidRegionType.COMBAT_COIN):
+            targets = frame_result.results
+            weak_coin_entry = (
+                len(targets) == 1
+                and targets[0].detect_class.class_name[5:] == LostVoidRegionType.COMBAT_COIN.value.value
+                and targets[0].score < 0.9
+            )
+            if (
+                (not with_entry or weak_coin_entry)
+                and LostVoidDetector.has_golden_bangboos(self.last_screenshot)
+                and self.ctx.auto_battle_context.is_normal_attack_btn_available(self.last_screenshot)
+            ):
+                return self.enter_battle()
+
         # 处理下层入口
         if with_entry and not self.boss_pre_battle:
             self.nothing_times = 0
