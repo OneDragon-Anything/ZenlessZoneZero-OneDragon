@@ -153,6 +153,15 @@ class MyPluginFactory(ApplicationFactory):
         return MyPlugin(self.ctx)
 ```
 
+**可选接口 `ApplicationFactory.create_world_recovery(self, screen: MatLike) -> OperationBase | None`**
+
+玩家可能在玩法中途启动一条龙。需要专门操作才能返回大世界的插件，可以覆盖此方法。画面特征和操作步骤由插件维护，主程序无需知道插件的 `APP_ID`。
+
+- 主程序在[进入游戏](../zzz/enter_game.md)、通用返回大世界（`BackToNormalWorld`）以及应用组执行每个已启用且未完成的应用前尝试恢复。即将运行的应用也参与识别。单独运行某个应用时，只有经过相应入口才会触发。
+- 工厂只读取传入的截图，依据玩法特有的标记判断。未识别为本玩法时返回 `None`，这也是默认实现。确认属于本玩法时返回新建的一次性操作，工厂不得提前点击或按键。
+- 没有工厂匹配时，主程序沿用原流程。只有一个工厂匹配时才执行操作。操作应重新截图、设置超时并响应暂停和停止。不得递归调用 `BackToNormalWorld`，也不得放弃进度、丢弃或出售物资、开启新局。已识别玩法但无法确定安全退路时，操作应明确返回失败，避免交给通用流程点击确认。
+- 操作报告成功后，主程序用新截图复验游戏定义的 `normal_world_screen_name`（绝区零为 `大世界-普通`）。多个工厂同时匹配、操作失败或无法确认目标画面时，应用组停止执行后续应用。
+
 ### 第三方插件特性
 
 - ✅ 相对导入可用：`from .utils import helper`

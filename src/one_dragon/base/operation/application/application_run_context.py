@@ -10,11 +10,14 @@ from one_dragon.base.debug.fault_records import record_system_fault
 from one_dragon.base.operation.context_event_bus import ContextEventBus
 from one_dragon.base.operation.notify_pool import NotifyPool
 from one_dragon.base.operation.operation_base import OperationResult
+from one_dragon.base.screen import screen_utils
 from one_dragon.utils import thread_utils
 from one_dragon.utils.i18_utils import gt
 from one_dragon.utils.log_utils import log
 
 if TYPE_CHECKING:
+    from cv2.typing import MatLike
+
     from one_dragon.base.operation.application.application_config import (
         ApplicationConfig,
     )
@@ -95,6 +98,8 @@ class ApplicationRunContext:
         """
         self.ctx: OneDragonContext = ctx
         self._application_factory_map: dict[str, ApplicationFactory] = {}
+        self._recovering_world = False
+        self.world_recovery_failure: OperationResult | None = None
         self._run_state: ApplicationRunContextStateEnum = (
             ApplicationRunContextStateEnum.STOP
         )
@@ -147,6 +152,55 @@ class ApplicationRunContext:
         self._application_factory_map.clear()
         self.default_group_apps.clear()
         self.standalone_apps.clear()
+
+    def try_recover_world(self, screen: MatLike | None, screen_time: float) -> OperationResult | None:
+        """无人认领时返回 None。记录本次运行的首次恢复失败，防止后续任务继续误操作。"""
+        if self.world_recovery_failure is not None:
+            return self.world_recovery_failure
+        target = self.ctx.normal_world_screen_name
+        if target is None or screen is None:
+            return None
+        if self._recovering_world:
+            return OperationResult(False, '不能在玩法恢复中再次调用返回大世界')
+
+        self._recovering_world = True
+        try:
+            result = self._recover_world(screen, screen_time, target)
+        except Exception as exc:
+            log.exception('玩法返回大世界时出错')
+            result = OperationResult(False, f'玩法返回大世界时出错：{exc}')
+        finally:
+            self._recovering_world = False
+        if result is not None and not result.success:
+            self.world_recovery_failure = result
+        return result
+
+    def _recover_world(self, screen: MatLike, screen_time: float, target: str) -> OperationResult | None:
+        """先完成只读识别，唯一匹配后才允许操作。无论由谁接管，最终落点都由宿主复验。"""
+        owner = None
+        recovery = None
+        for app_id, factory in self._application_factory_map.items():
+            candidate = factory.create_world_recovery(screen)
+            if candidate is None:
+                continue
+            if recovery is not None:
+                return OperationResult(False, f'多个玩法匹配当前画面，停止自动返回：{owner}、{app_id}')
+            owner, recovery = app_id, candidate
+        if recovery is None:
+            return None
+        if not self.is_context_running:
+            return OperationResult(False, '任务已暂停或停止，取消自动返回')
+
+        log.info('当前画面由 %s 接管，返回 %s', owner, target)
+        result = recovery.execute()
+        if not result.success:
+            return result
+        timestamp, landing = self.ctx.controller.screenshot(independent=True)
+        if (not self.is_context_running or landing is None or timestamp <= screen_time
+                or not screen_utils.is_target_screen(self.ctx, landing, screen_name=target)):
+            return OperationResult(False, f'{owner} 返回后未能确认{target}')
+        self.ctx.screen_loader.update_current_screen_name(target)
+        return OperationResult(True, target)
 
     def clear_application_cache(self) -> None:
         """清理已注册应用工厂缓存的配置和运行记录。
@@ -409,6 +463,7 @@ class ApplicationRunContext:
 
         if self.ctx.controller.init_before_context_run():
             self.last_run_result = None
+            self.world_recovery_failure = None
             self._run_state = ApplicationRunContextStateEnum.RUNNING
             self.event_bus.dispatch_event(
                 ApplicationRunContextStateEventEnum.START, self._run_state

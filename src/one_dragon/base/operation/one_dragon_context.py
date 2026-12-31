@@ -4,6 +4,7 @@ import threading
 from enum import Enum
 from functools import cached_property
 from pathlib import Path
+from typing import ClassVar
 
 from pynput import keyboard
 
@@ -73,6 +74,8 @@ class ContextInstanceEventEnum(Enum):
 
 
 class OneDragonContext(ContextEventBus, OneDragonEnvContext):
+
+    normal_world_screen_name: ClassVar[str | None] = None
 
     def __init__(self):
         ContextEventBus.__init__(self)

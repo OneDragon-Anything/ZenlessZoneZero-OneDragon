@@ -1,4 +1,5 @@
 import time
+from typing import ClassVar
 
 import cv2
 import numpy as np
@@ -20,7 +21,6 @@ from one_dragon.envs.env_config import ScreenshotMethodEnum
 from one_dragon.utils import cv2_utils, str_utils
 from one_dragon.utils.i18_utils import gt
 from one_dragon.utils.log_utils import log
-from typing import ClassVar
 from zzz_od.context.zzz_context import ZContext
 from zzz_od.operation.zzz_operation import ZOperation
 
@@ -96,6 +96,10 @@ class EnterGame(ZOperation):
         match_word, _ = self.check_enter_click_status_text(self.last_screenshot)
         if match_word is not None:
             return self.round_success('点击进入游戏', wait=1)
+
+        recovery = self._recover_world()
+        if recovery is not None:
+            return recovery
 
         login_result = self.check_login_related(self.last_screenshot)
         if login_result is not None:
@@ -485,6 +489,15 @@ class EnterGame(ZOperation):
 
         return None
 
+    def _recover_world(self) -> OperationRoundResult | None:
+        """在登录后的玩法画面上优先尝试安全返回，不能跳过账号切换。"""
+        if self.force_login and not self.already_login:
+            return None
+        result = self.ctx.run_context.try_recover_world(self.last_screenshot, self.last_screenshot_time)
+        if result is None:
+            return None
+        return self.round_by_op_result(result, status='大世界' if result.success else result.status)
+
     def is_in_big_world(self, screen: MatLike) -> OperationRoundResult | None:
         # 判定是否进入大世界
         world_screens = ['大世界-普通', '大世界-勘域']
@@ -642,6 +655,11 @@ class EnterGame(ZOperation):
 
             return self.round_wait(status=match_word, wait=1)
 
+        # 加载很快时可能没有截到登录服务器或登录成功的中间画面。
+        recovery = self._recover_world()
+        if recovery is not None:
+            return recovery
+
         if self.after_second_enter_click:
             # 登录失败只会出现在加载配置后的第二次进入游戏点击之后。
             login_error_result = self.match_login_error(self.last_screenshot)
@@ -664,6 +682,11 @@ class EnterGame(ZOperation):
         result = self.round_by_find_area(self.last_screenshot, '加载中', '加载中')
         if result.is_success:
             return self.round_wait(result.status, wait=2)
+
+        # 先识别玩法专属画面，避免通用弹窗逻辑点击局内的确认或领取按钮。
+        recovery = self._recover_world()
+        if recovery is not None:
+            return recovery
 
         # 识别并点击弹窗
         interact_result = self.check_screen_to_interact(self.last_screenshot)

@@ -7,6 +7,8 @@ from one_dragon.base.operation.one_dragon_context import OneDragonContext
 
 class ZContext(OneDragonContext):
 
+    normal_world_screen_name = '大世界-普通'
+
     def __init__(self,):
 
         OneDragonContext.__init__(self)

@@ -7,7 +7,10 @@ from one_dragon.base.operation.application_base import Application
 from one_dragon.base.operation.application_run_record import AppRunRecord
 
 if TYPE_CHECKING:
+    from cv2.typing import MatLike
+
     from one_dragon.base.operation.one_dragon_context import OneDragonContext
+    from one_dragon.base.operation.operation_base import OperationBase
 
 
 class ApplicationFactory:
@@ -90,6 +93,14 @@ class ApplicationFactory:
             ValueError: APP_ID 不能用作目录名时抛出
         """
         return self.ctx.get_plugin_data_dir(self.app_id)
+
+    def create_world_recovery(self, screen: 'MatLike') -> 'OperationBase | None':
+        """只读判断当前截图是否属于本玩法，需要返回大世界时创建一次性操作。
+
+        未命中返回 None。命中后由操作自行获取新帧并限时返回，不能放弃进度、
+        出售物品或开启新局。无法安全返回时须明确失败，不能回调通用返回操作。
+        """
+        return None
 
     def create_application(self, instance_idx: int, group_id: str) -> Application:
         """
