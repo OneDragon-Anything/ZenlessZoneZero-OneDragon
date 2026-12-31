@@ -1,4 +1,5 @@
 import time
+from typing import ClassVar
 
 import cv2
 import numpy as np
@@ -20,7 +21,6 @@ from one_dragon.envs.env_config import ScreenshotMethodEnum
 from one_dragon.utils import cv2_utils, str_utils
 from one_dragon.utils.i18_utils import gt
 from one_dragon.utils.log_utils import log
-from typing import ClassVar
 from zzz_od.context.zzz_context import ZContext
 from zzz_od.operation.zzz_operation import ZOperation
 
@@ -79,6 +79,7 @@ class EnterGame(ZOperation):
     @node_from(from_name='B服新-选择登录过的账号')
     @node_from(from_name='国际服-换服')
     @node_from(from_name='点击进入游戏', status=STATUS_GAME_DATA_UPDATED)
+    @node_from(from_name='登录成功', status=STATUS_GAME_DATA_UPDATED)
     @node_from(from_name='点击进入游戏', status='切换账号确定')
     @node_from(from_name='画面识别', status='B服新-同意隐私政策')
     @operation_node(name='画面识别', node_max_retry_times=60, is_start_node=True)
@@ -347,6 +348,7 @@ class EnterGame(ZOperation):
         self,
         screen: MatLike,
         back_to_check_screen: bool,
+        message_area: str = '游戏数据更新提示',
     ) -> OperationRoundResult | None:
         """
         处理资源更新完成后要求重新登录的提示。
@@ -354,6 +356,7 @@ class EnterGame(ZOperation):
         Args:
             screen: 游戏画面。
             back_to_check_screen: 点击确认后是否回到画面识别节点。
+            message_area: 登录完成后只匹配完整的重新登录提示，避免误点其他弹窗。
 
         Returns:
             有处理结果时返回对应结果，否则返回 None。
@@ -361,7 +364,7 @@ class EnterGame(ZOperation):
         message_result = self.round_by_find_area(
             screen,
             '打开游戏',
-            '游戏数据更新提示',
+            message_area,
         )
         if not message_result.is_success:
             return None
@@ -375,11 +378,13 @@ class EnterGame(ZOperation):
         if not confirm_result.is_success:
             return confirm_result
 
+        self.after_first_enter_click = False
         self.after_second_enter_click = False
         self.resource_download_start_time = None
         if back_to_check_screen:
             return self.round_success(EnterGame.STATUS_GAME_DATA_UPDATED, wait=3)
-        return self.round_wait(EnterGame.STATUS_GAME_DATA_UPDATED, wait=3)
+        # 弹窗一直不消失时也要受画面识别节点的重试上限约束。
+        return self.round_retry(EnterGame.STATUS_GAME_DATA_UPDATED, wait=3)
 
     def check_screen_to_interact(self, screen: MatLike) -> OperationRoundResult | None:
         """
@@ -387,6 +392,13 @@ class EnterGame(ZOperation):
         :param screen: 游戏画面
         :return: 是否有相关操作 有的话返回对应操作结果
         """
+        # 登录成功后仍可能收到更新通知，先匹配完整正文，不能把普通确定按钮当成重登入口。
+        data_updated_result = self.check_game_data_updated(
+            screen, back_to_check_screen=True, message_area='游戏数据更新-重新登录',
+        )
+        if data_updated_result is not None:
+            return data_updated_result
+
         for area_name in ('二周年自选奖励', '一周年自选奖励'):
             result = self.round_by_find_and_click_area(screen, '打开游戏', area_name)
             if result.is_success:

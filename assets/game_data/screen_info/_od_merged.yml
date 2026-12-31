@@ -1760,6 +1760,15 @@
     - 590
     text: 游戏数据已更新
     lcs_percent: 0.6
+  - area_name: 游戏数据更新-重新登录
+    area_type: text
+    pc_rect:
+    - 760
+    - 520
+    - 1160
+    - 590
+    text: 游戏数据已更新请重新登录
+    lcs_percent: 1.0
   - area_name: 游戏数据更新-确定
     area_type: text
     pc_rect:
