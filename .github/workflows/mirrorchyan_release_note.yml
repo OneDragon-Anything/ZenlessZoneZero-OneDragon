@@ -2,24 +2,26 @@ name: mirrorchyan_release_note
 
 on:
   workflow_dispatch:
+    inputs:
+        tag:
+            default: ''
+            required: false
   release:
     types: [edited]
-  workflow_run:
-    workflows: ["Build and Release"]
-    types:
-      - completed
 
 jobs:
-  mirrorchyan_release_note:
-    runs-on: macos-latest
-    if: ${{ github.repository_owner == 'OneDragon-Anything' && github.event.workflow_run.event != 'pull_request' && (github.event.workflow_run.conclusion == 'success' || github.event_name == 'workflow_dispatch' || github.event_name == 'release') }}
+  mirrorchyan:
+    if: ${{ github.repository_owner == 'OneDragon-Anything' }}
+    runs-on: ubuntu-latest
+
     steps:
-      - name: Upload Release Note
-        if: ${{ github.repository_owner == 'OneDragon-Anything' }}
-        id: uploading
+      - id: uploading
         uses: MirrorChyan/release-note-action@v1
         with:
           mirrorchyan_rid: ZZZ-OneDragon
+          version_name: ${{ inputs.tag }}
 
-          upload_token: ${{ secrets.MirrorChyanUploadToken }}
+          owner: OneDragon-Anything
+          repo: ZenlessZoneZero-OneDragon
           github_token: ${{ secrets.GITHUB_TOKEN }}
+          upload_token: ${{ secrets.MirrorChyanUploadToken }}
