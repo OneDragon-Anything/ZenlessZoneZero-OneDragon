@@ -159,6 +159,8 @@ LauncherBase          → 基础参数解析、run() 入口
 
 立即重启时，`app_utils.start_one_dragon()` 只给新进程设置 `ONE_DRAGON_RESTART`。新进程至多等待 `_RESTART_WAIT_SECONDS` 让旧进程释放锁，超时仍按重复启动处理。
 
+主界面的设置页、语言菜单和资源管理页传入 `exit_func=QApplication.exit`。Qt 槽返回后，`app.exec()` 结束，主界面执行 `after_app_shutdown()` 停止后台任务，再释放目录锁。在槽内直接调用 `sys.exit()` 可能跳过清理，让旧任务一直占用目录。
+
 新进程的环境副本必须设置 `PYINSTALLER_RESET_ENVIRONMENT=1`，让 PyInstaller 将其作为独立程序初始化，避免复用旧进程的运行时环境。不要修改当前进程的环境变量。此要求见 [PyInstaller 重启说明](https://pyinstaller.org/en/stable/common-issues-and-pitfalls.html#using-sys-executable-to-spawn-subprocesses-that-outlive-the-application-process-implementing-application-restart)。
 
 ## 错误处理

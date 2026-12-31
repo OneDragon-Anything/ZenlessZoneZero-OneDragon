@@ -4,7 +4,7 @@ import shutil
 from ctypes import wintypes
 
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QFileDialog, QWidget
+from PySide6.QtWidgets import QApplication, QFileDialog, QWidget
 from qfluentwidgets import (
     ColorDialog,
     Dialog,
@@ -139,7 +139,7 @@ class SettingCustomInterface(VerticalScrollInterface):
         dialog.cancelButton.setText(gt("稍后重启", "ui", language))
 
         if dialog.exec():
-            app_utils.start_one_dragon(True)
+            app_utils.start_one_dragon(True, exit_func=QApplication.exit)
 
     def _on_theme_changed(self, index: int, value: str) -> None:
         setTheme(Theme[self.ctx.custom_config.theme.upper()],lazy=True)
