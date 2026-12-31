@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import os
 import time
-from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from typing import TYPE_CHECKING, Any
 
@@ -19,7 +18,7 @@ from zzz_od.context.zzz_context import ZContext
 if TYPE_CHECKING:
     from zzz_od.auto_battle.auto_battle_context import AutoBattleContext
 
-_auto_battle_operator_executor = ThreadPoolExecutor(thread_name_prefix='_auto_battle_operator_executor', max_workers=2)
+_auto_battle_operator_executor = thread_utils.RunContextExecutor(thread_name_prefix='_auto_battle_operator_executor', max_workers=2)
 
 # 自动战斗配置的默认回退模板名
 FALLBACK_TEMPLATE_NAME = '全配队通用'
@@ -144,7 +143,7 @@ class AutoBattleOperator(ConditionalOperator):
             self._stop_event.clear()
             gen = self._periodic_generation
             lock_f = _auto_battle_operator_executor.submit(self.operate_periodically, gen)
-            lock_f.add_done_callback(thread_utils.handle_future_result)
+            thread_utils.observe_result(lock_f)
 
         return success
 

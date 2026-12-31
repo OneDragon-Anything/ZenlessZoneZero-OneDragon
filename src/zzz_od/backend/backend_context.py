@@ -353,7 +353,7 @@ class RunSlot:
             if self.future is None or self.future.done():
                 return False, None
             source = self.source
-        self._ctx.run_context.stop_running()
+        self._ctx.run_context.stop_running(by_user=True)
         return True, source
 
 

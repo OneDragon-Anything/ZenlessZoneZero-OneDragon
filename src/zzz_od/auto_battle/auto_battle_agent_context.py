@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import Future
 from typing import TYPE_CHECKING
 
 from cv2.typing import MatLike
@@ -12,7 +12,7 @@ from one_dragon.base.conditional_operation.state_recorder import (
     StateRecorder,
 )
 from one_dragon.base.screen.screen_area import ScreenArea
-from one_dragon.utils import cal_utils, cv2_utils
+from one_dragon.utils import cal_utils, cv2_utils, thread_utils
 from one_dragon.utils.log_utils import log
 from zzz_od.auto_battle.agent_state import agent_state_checker
 from zzz_od.auto_battle.auto_battle_state import BattleStateEnum
@@ -31,7 +31,7 @@ if TYPE_CHECKING:
     from zzz_od.auto_battle.auto_battle_operator import AutoBattleOperator
     from zzz_od.context.zzz_context import ZContext
 
-_battle_agent_context_executor = ThreadPoolExecutor(thread_name_prefix='od_battle_agent_context', max_workers=16)
+_battle_agent_context_executor = thread_utils.RunContextExecutor(thread_name_prefix='od_battle_agent_context', max_workers=16)
 
 _AGENT_LIST_DIFF_SECONDS: float = 30.0  # 名单持续对不上这个时长就重新全量识别 太短会在换人换位的过渡期反复全量
 

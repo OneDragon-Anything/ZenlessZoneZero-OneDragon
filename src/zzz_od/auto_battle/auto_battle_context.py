@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import threading
 import time
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import Future
 from typing import TYPE_CHECKING
 
 import cv2
@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     from zzz_od.context.zzz_context import ZContext
 
 
-_battle_state_check_executor = ThreadPoolExecutor(thread_name_prefix='od_battle_state_check', max_workers=16)
+_battle_state_check_executor = thread_utils.RunContextExecutor(thread_name_prefix='od_battle_state_check', max_workers=16)
 
 BTN_BAN_CHECK_INTERVAL: float = 0.02  # 按键禁用的识别间隔秒
 
@@ -667,7 +667,7 @@ class AutoBattleContext:
 
         # 统一处理结果
         for future in future_list:
-            future.add_done_callback(thread_utils.handle_future_result)
+            thread_utils.observe_result(future)
 
         if sync:
             for future in future_list:
@@ -711,7 +711,7 @@ class AutoBattleContext:
 
         for future in future_list:
             try:
-                future.add_done_callback(thread_utils.handle_future_result)
+                thread_utils.observe_result(future)
                 result = future.result()
                 result_agent_list.append(result)
             except Exception:

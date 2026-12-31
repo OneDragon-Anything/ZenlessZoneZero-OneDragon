@@ -16,6 +16,15 @@ from one_dragon.base.debug.debug_trace_bus import (
     PerfTraceItem,
     TimelineTraceItem,
 )
+from one_dragon.base.debug.fault_records import (
+    current_fault_id,
+    mark_child_retry_exhausted,
+)
+from one_dragon.base.debug.stall_monitor import (
+    OperationStallSession,
+    enter_operation_stall,
+    exit_operation_stall,
+)
 from one_dragon.base.geometry.point import Point
 from one_dragon.base.matcher.match_result import MatchResultList
 from one_dragon.base.matcher.ocr import ocr_utils
@@ -90,6 +99,9 @@ class Operation(OperationBase):
 
     STATUS_TIMEOUT: ClassVar[str] = '执行超时'
     STATUS_SCREEN_UNKNOWN: ClassVar[str] = '未能识别当前画面'
+
+    WAIT_SUMMARY_INTERVAL_SECONDS: ClassVar[float] = 60.0
+    """连续 WAIT 期间输出进展摘要的间隔（秒）；逐轮记录仍完整写入 DEBUG 日志"""
 
     def __init__(
             self,
@@ -201,6 +213,23 @@ class Operation(OperationBase):
         self.node_status: dict[str, NodeStateProxy] = {}
         """已保存节点状态的字典"""
 
+        self._stall_session: OperationStallSession | None = None
+        self._fault_before_round: str | None = None
+        """本次执行的卡死监测会话 非执行期间为 None"""
+
+
+        self._wait_streak_rounds: int = 0
+        """当前节点连续 WAIT 的轮数"""
+
+        self._wait_streak_start_time: float = 0
+        """当前节点连续 WAIT 的起始时间"""
+
+        self._wait_streak_status: str = ''
+        """当前节点最近一轮 WAIT 的状态文本"""
+
+        self._wait_streak_last_summary_time: float = 0
+        """最近一次输出等待进展摘要的时间"""
+
     def _init_before_execute(self):
         """在操作开始前初始化执行状态。
 
@@ -229,6 +258,7 @@ class Operation(OperationBase):
         self._current_node_start_time = now
         self._previous_round_result = None
         self.node_status.clear()
+        self._reset_wait_streak()
 
         # 监听事件
         self.ctx.run_context.event_bus.unlisten_all_event(self)
@@ -416,6 +446,24 @@ class Operation(OperationBase):
             OperationResult: 操作执行的最终结果。
         """
         try:
+            stall_session = enter_operation_stall(self.display_name)
+        except Exception:
+            # 诊断链路自身的失败不能阻断业务执行
+            log.warning('%s 启动卡死监测失败', self.display_name, exc_info=True)
+            stall_session = None
+        self._stall_session = stall_session
+        try:
+            return self._execute_until_done()
+        finally:
+            self._stall_session = None
+            if stall_session is not None:
+                try:
+                    exit_operation_stall(stall_session)
+                except Exception:
+                    log.warning('%s 停止卡死监测失败', self.display_name, exc_info=True)
+
+    def _execute_until_done(self) -> OperationResult:
+        try:
             self._init_before_execute()
         except Exception:
             log.error('初始化失败', exc_info=True)
@@ -431,38 +479,26 @@ class Operation(OperationBase):
                 op_result = self.op_fail('人工结束')
                 break
             elif self.ctx.run_context.is_context_pause:
+                self._stall_record_pause()
                 time.sleep(1)
                 continue
 
+            self._fault_before_round = current_fault_id()
+            self._stall_begin_round()
+            round_had_exception = False
             try:
                 round_result: OperationRoundResult = self._execute_one_round()
-                if (self._current_node is None
-                        or (self._current_node is not None and not self._current_node.mute)
-                ):
-                    node_name = 'none' if self._current_node is None else self._current_node.cn
-                    from_node_name = 'none' if self._previous_node is None else self._previous_node.cn
-                    round_result_status = 'none' if round_result is None else coalesce_gt(round_result.status, round_result.status_display, model='ui')
-                    if (self._current_node is not None
-                            and self._current_node.mute
-                        and (round_result.result == OperationRoundResultEnum.WAIT or round_result.result == OperationRoundResultEnum.RETRY)):
-                        pass
-                    else:
-                        arrow = f"{from_node_name} -> {node_name}" if self._previous_node is not None else node_name
-                        log.info('%s 节点 %s 返回状态 %s', self.display_name, arrow, round_result_status)
-                    self._emit_debug_round_trace(
-                        from_node_name=from_node_name,
-                        node_name=node_name,
-                        status_text=round_result_status,
-                    )
                 if self.ctx.run_context.is_context_pause:  # 有可能触发暂停的时候仍在执行指令 执行完成后 再次触发暂停回调 保证操作的暂停回调真正生效
                     self._on_pause()
             except Exception as e:
+                round_had_exception = True
                 round_result: OperationRoundResult = self.round_retry('异常')
-                if self.last_screenshot is not None:
-                    file_name = self.save_screenshot()
-                    log.error('%s 执行出错 相关截图保存至 %s', self.display_name, file_name, exc_info=True)
-                else:
-                    log.error('%s 执行出错', self.display_name, exc_info=True)
+                exception_node = self._current_node
+                exception_node_name = 'none' if exception_node is None else exception_node.cn
+                log.error(
+                    '%s 节点 %s 执行出错', self.display_name, exception_node_name,
+                    exc_info=True, extra={'fault_node': exception_node_name},
+                )
                 self._emit_debug_timeline(
                     category="node",
                     title=self.display_name,
@@ -471,21 +507,62 @@ class Operation(OperationBase):
                 )
             self._emit_debug_round_perf((time.time() - self.round_start_time) * 1000.0)
 
-            # 重试或者等待的
+            raw_result: OperationRoundResultEnum = round_result.result
+            node_name = 'none' if self._current_node is None else self._current_node.cn
+            from_node_name = 'none' if self._previous_node is None else self._previous_node.cn
+            arrow = f"{from_node_name} -> {node_name}" if self._previous_node is not None else node_name
+            round_result_status = 'none' if round_result is None else coalesce_gt(round_result.status, round_result.status_display, model='ui')
+            node_mute = self._current_node is not None and self._current_node.mute
+
+            # 逐轮观察与决策完整进 DEBUG，静默节点只省略 INFO 展示，诊断记录与故障不屏蔽
+            log.debug(
+                '%s 节点 %s 返回状态 %s',
+                self.display_name, arrow, round_result_status,
+            )
+            if not node_mute:
+                self._emit_debug_round_trace(
+                    from_node_name=from_node_name,
+                    node_name=node_name,
+                    status_text=round_result_status,
+                )
+
+            # 重试预算：RETRY 用尽预算后转为 FAIL，下一节点按 FAIL 匹配
+            retry_in_budget = False
+            retry_exhausted = False
             if round_result.result == OperationRoundResultEnum.RETRY:
                 self.node_retry_times += 1
                 if self.node_retry_times <= self.node_max_retry_times:
-                    continue
+                    retry_in_budget = True
                 else:
                     round_result.result = OperationRoundResultEnum.FAIL
+                    retry_exhausted = True
             else:
                 self.node_retry_times = 0
 
+            self._stall_record_round_result(round_result.result.name, round_result_status)
+
             if round_result.result == OperationRoundResultEnum.WAIT:
+                self._log_wait_round(node_name, round_result_status, node_mute)
+                continue
+
+            self._finish_wait_streak(node_name, node_mute)
+
+            if retry_in_budget:
+                self._log_node_retry(node_name, raw_result, round_result_status)
                 continue
 
             # 成功或者失败的 找下一个节点
             next_node = self._get_next_node(round_result)
+            self._log_node_result(
+                node_name=node_name,
+                raw_result=raw_result,
+                final_result=round_result.result,
+                status_text=round_result_status,
+                next_node=next_node,
+                retry_exhausted=retry_exhausted,
+                exception_logged=round_had_exception,
+                mute=node_mute,
+            )
 
             # 结束后发送节点通知
             send_node_notify(self, round_result, self._current_node, next_node)
@@ -508,6 +585,7 @@ class Operation(OperationBase):
                 self._reset_status_for_new_node()  # 重置状态
                 continue
 
+        self._finish_wait_streak_on_end()
         self.after_operation_done(op_result)
         return op_result
 
@@ -600,6 +678,160 @@ class Operation(OperationBase):
         self._goto_screen_loading = False
         self._goto_screen_loading_start_time = 0
 
+    def _reset_wait_streak(self) -> None:
+        """清空连续等待统计。"""
+        self._wait_streak_rounds = 0
+        self._wait_streak_start_time = 0
+        self._wait_streak_status = ''
+        self._wait_streak_last_summary_time = 0
+
+    def _node_elapsed_seconds(self) -> float:
+        """当前节点已耗时（秒），_current_node_start_time 已按暂停时长修正。"""
+        if self._current_node_start_time is None:
+            return 0.0
+        return max(0.0, time.time() - self._current_node_start_time)
+
+    def _log_wait_round(self, node_name: str, status_text: str, mute: bool) -> None:
+        """等待合并：逐轮记录已进 DEBUG，这里只保留初次与进展摘要。"""
+        now = time.time()
+        if self._wait_streak_rounds == 0:
+            self._wait_streak_rounds = 1
+            self._wait_streak_start_time = now
+            self._wait_streak_last_summary_time = now
+            self._wait_streak_status = status_text
+            if not mute:
+                log.info('%s 节点 %s 开始等待 原因=%s', self.display_name, node_name, status_text)
+            return
+        self._wait_streak_rounds += 1
+        self._wait_streak_status = status_text
+        if mute or now - self._wait_streak_last_summary_time < Operation.WAIT_SUMMARY_INTERVAL_SECONDS:
+            return
+        self._wait_streak_last_summary_time = now
+        log.info(
+            '%s 节点 %s 仍在等待 原因=%s 已等待 %d 轮 耗时=%.1fs',
+            self.display_name, node_name, status_text,
+            self._wait_streak_rounds, now - self._wait_streak_start_time,
+        )
+
+    def _finish_wait_streak(self, node_name: str, mute: bool) -> None:
+        """输出等待结束摘要并清空连续等待统计。"""
+        if self._wait_streak_rounds == 0:
+            return
+        rounds = self._wait_streak_rounds
+        elapsed = time.time() - self._wait_streak_start_time
+        status_text = self._wait_streak_status
+        self._reset_wait_streak()
+        if mute:
+            return
+        log.info(
+            '%s 节点 %s 等待结束 共 %d 轮 耗时=%.1fs 最后原因=%s',
+            self.display_name, node_name, rounds, elapsed, status_text,
+        )
+
+    def _finish_wait_streak_on_end(self) -> None:
+        """操作结束时补一条等待结束摘要，避免等待中的操作被停止后看不到收尾。"""
+        node = self._current_node
+        node_name = 'none' if node is None else node.cn
+        mute = node is not None and node.mute
+        self._finish_wait_streak(node_name, mute)
+
+    def _log_node_retry(self, node_name: str, raw_result: OperationRoundResultEnum, status_text: str) -> None:
+        """重试预算内留在当前节点：记录原始结果、重试决定、原因、去向与耗时。"""
+        log.debug(
+            '%s 节点 %s 重试决定 原始结果=%s 最终结果=重试 原因=%s 去向=留在节点 %s 耗时=%.1fs 重试次数=%d/%d',
+            self.display_name, node_name, raw_result.name,
+            status_text, node_name, self._node_elapsed_seconds(),
+            self.node_retry_times, self.node_max_retry_times,
+        )
+
+    def _log_node_result(
+        self,
+        node_name: str,
+        raw_result: OperationRoundResultEnum,
+        final_result: OperationRoundResultEnum,
+        status_text: str,
+        next_node: OperationNode | None,
+        retry_exhausted: bool,
+        mute: bool,
+        exception_logged: bool = False,
+    ) -> None:
+        """节点最终结果记录：重试预算与下一节点都确定后，一次写清原始结果、最终结果、原因、去向与耗时。"""
+        dest = '结束' if next_node is None else next_node.cn
+        exhausted_text = '（重试耗尽）' if retry_exhausted else ''
+        message = '%s 节点 %s 完成 原始结果=%s 最终结果=%s%s 原因=%s 去向=%s 耗时=%.1fs'
+        args = (
+            self.display_name,
+            node_name,
+            raw_result.name,
+            final_result.name,
+            exhausted_text,
+            status_text,
+            dest,
+            self._node_elapsed_seconds(),
+        )
+        if final_result == OperationRoundResultEnum.SUCCESS:
+            # 静默节点只省略 INFO 展示；失败与重试耗尽仍按 ERROR 上报，不被静默屏蔽
+            if mute:
+                log.debug(message, *args)
+            else:
+                log.info(message, *args)
+        elif retry_exhausted:
+            # Application 继承 Operation，延迟导入避免循环依赖。
+            from one_dragon.base.operation.application_base import Application
+
+            if not isinstance(self, Application):
+                mark_child_retry_exhausted()
+            if exception_logged:
+                # 同一轮异常已按 ERROR 留证，这里只记重试耗尽，避免同一事件生成第二条故障记录
+                log.warning(message, *args)
+            else:
+                log.error(message, *args, extra={'fault_node': node_name})
+        else:
+            log.info(message, *args)
+
+    def _stall_begin_round(self) -> None:
+        session = self._stall_session
+        if session is None:
+            return
+        node = self._current_node
+        node_name = 'none' if node is None else node.cn
+        timeout_seconds = None if node is None else node.timeout_seconds
+        session.begin_round(node_name, timeout_seconds)
+
+    def _stall_record_round_result(self, result_name: str, status_text: str) -> None:
+        session = self._stall_session
+        if session is None:
+            return
+        session.record_round_result(result_name, status_text)
+
+    def _stall_record_expected_wait(self, seconds: float) -> None:
+        session = self._stall_session
+        if session is None:
+            return
+        session.record_expected_wait(seconds)
+
+    def _stall_record_pause(self) -> None:
+        session = self._stall_session
+        if session is None:
+            return
+        session.record_pause()
+
+    def _stall_record_resume(self) -> None:
+        session = self._stall_session
+        if session is None:
+            return
+        session.record_resume()
+
+    def notify_progress(self) -> None:
+        """业务进度信号。
+
+        节点在合法长循环（如逐项领取）中完成一项实际推进后调用，避免循环判据把重复节点误判为卡死。
+        """
+        session = self._stall_session
+        if session is None:
+            return
+        session.mark_progress()
+
     def _on_pause(self, e=None):
         """操作暂停时触发的回调。
 
@@ -615,6 +847,7 @@ class Operation(OperationBase):
             return
         self.current_pause_time = 0
         self.pause_start_time = time.time()
+        self._stall_record_pause()
         self.handle_pause()
 
     def handle_pause(self) -> None:
@@ -635,6 +868,7 @@ class Operation(OperationBase):
         self.current_pause_time = time.time() - self.pause_start_time
         self.pause_total_time += self.current_pause_time
         self._current_node_start_time += self.current_pause_time
+        self._stall_record_resume()
         self.handle_resume()
 
     def handle_resume(self) -> None:
@@ -654,14 +888,7 @@ class Operation(OperationBase):
         return time.time() - self.operation_start_time - self.pause_total_time
 
     def screenshot(self):
-        """截图并保存在内存中。
-
-        此方法包装截图功能并将最后一张截图保存在内存中
-        以用于错误处理。
-
-        Returns:
-            np.ndarray: 截图图像。
-        """
+        """保留业务识别所需的当前画面，故障截图由日志入口独立获取。"""
         self.last_screenshot_time, self.last_screenshot = self.ctx.controller.screenshot()
         return self.last_screenshot
 
@@ -689,6 +916,12 @@ class Operation(OperationBase):
         """
         return f'指令[ {self.op_name} ]'
 
+    def _is_active_stop(self, result: OperationResult) -> bool:
+        """主动停止不算错误：上下文已停止或结果为人工结束。"""
+        if getattr(self.ctx.run_context, 'is_context_stop', False):
+            return True
+        return getattr(result, 'status', None) == '人工结束'
+
     def after_operation_done(self, result: OperationResult):
         """处理操作完成后的处理。
 
@@ -698,13 +931,27 @@ class Operation(OperationBase):
         self.ctx.unlisten_all_event(self)
         if result.success:
             log.info('%s 执行成功 返回状态 %s', self.display_name, coalesce_gt(result.status, '成功', model='ui'))
+            level = "INFO"
+        elif self._is_active_stop(result):
+            # 主动停止不是错误，不按 ERROR 留证
+            log.info('%s 已停止 返回状态 %s', self.display_name, coalesce_gt(result.status, '停止', model='ui'))
+            level = "INFO"
         else:
-            log.error('%s 执行失败 返回状态 %s', self.display_name, coalesce_gt(result.status, '失败', model='ui'))
+            # 子操作或节点已留证时，失败向上传播只记日志，避免重复截取同一现场。
+            fault_id = current_fault_id()
+            log.error(
+                '%s 执行失败 返回状态 %s', self.display_name, coalesce_gt(result.status, '失败', model='ui'),
+                extra={
+                    'fault_summary': bool(fault_id and fault_id != self._fault_before_round),
+                    'fault_node': self._current_node.cn if self._current_node else '',
+                },
+            )
+            level = "ERROR"
         self._emit_debug_timeline(
             category="operation",
             title=self.display_name,
             detail=f"完成: {coalesce_gt(result.status, '成功' if result.success else '失败', model='ui')}",
-            level="INFO" if result.success else "ERROR",
+            level=level,
         )
 
         if self.op_callback is not None:
@@ -857,12 +1104,18 @@ class Operation(OperationBase):
             wait: 等待时间（秒）。默认为None。
             wait_round_time: 等待直到轮次时间达到此值，如果设置了wait则忽略。默认为None。
         """
+        wait_seconds = 0.0
         if wait is not None and wait > 0:
-            time.sleep(wait)
+            wait_seconds = wait
         elif wait_round_time is not None and wait_round_time > 0:
             to_wait = wait_round_time - (time.time() - self.round_start_time)
             if to_wait > 0:
-                time.sleep(to_wait)
+                wait_seconds = to_wait
+        if wait_seconds <= 0:
+            return
+        # 主动等待先登记再睡，监视线程据此把这段等待排除在阻塞判定之外
+        self._stall_record_expected_wait(wait_seconds)
+        time.sleep(wait_seconds)
 
     def round_by_op_result(self, op_result: OperationResult, status: str | None = None, retry_on_fail: bool = False,
                            wait: float | None = None, wait_round_time: float | None = None) -> OperationRoundResult:

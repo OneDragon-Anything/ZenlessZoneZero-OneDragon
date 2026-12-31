@@ -1,6 +1,6 @@
 import time
 from abc import abstractmethod
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import Future
 from functools import cached_property
 from threading import Lock
 
@@ -27,7 +27,7 @@ from one_dragon.utils import thread_utils
 from one_dragon.utils.log_utils import log
 
 # 当前运行的场景一个 打断的新场景一个 处理事件更新状态一个
-_od_conditional_op_executor = ThreadPoolExecutor(thread_name_prefix='od_conditional_op', max_workers=4)
+_od_conditional_op_executor = thread_utils.RunContextExecutor(thread_name_prefix='od_conditional_op', max_workers=4)
 
 
 class ConditionalOperator(ConditionalOperatorLoader):
@@ -127,7 +127,7 @@ class ConditionalOperator(ConditionalOperatorLoader):
 
         if self.normal_scene is not None:
             future: Future = _od_conditional_op_executor.submit(self._normal_scene_loop)
-            future.add_done_callback(thread_utils.handle_future_result)
+            thread_utils.observe_result(future)
 
         return True
 
@@ -341,7 +341,7 @@ class ConditionalOperator(ConditionalOperatorLoader):
         # 触发具体的场景 由自己的线程处理
         if top_priority_state is not None:
             future: Future = _od_conditional_op_executor.submit(self._trigger_scene, top_priority_state)
-            future.add_done_callback(thread_utils.handle_future_result)
+            thread_utils.observe_result(future)
         else:
             # 没有场景需要触发 看是否需要打断当前操作
             with self._task_lock:
