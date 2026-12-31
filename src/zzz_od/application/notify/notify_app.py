@@ -57,7 +57,7 @@ class NotifyApp(ZApplication):
             )
             if run_record is None:
                 continue
-            if not self.is_within_time(run_record.run_time):
+            if not self.is_within_time(run_record.run_time, run_record.run_time_float):
                 continue
             if isinstance(run_record, ChargePlanRunRecord):
                 charge_power = run_record.get_estimated_charge_power()
@@ -89,28 +89,22 @@ class NotifyApp(ZApplication):
 
         return "\n".join(parts)
 
-    def is_within_time(self, time_str: str) -> bool:
+    def is_within_time(self, time_str: str, run_time_float: float = 0) -> bool:
         end_time = datetime.now()
-        try:
-            # 解析输入的时间字符串，格式为月-日 时:分
-            parsed_time = datetime.strptime(time_str, "%m-%d %H:%M")
-        except ValueError:
-            # 时间格式不正确
-            return False
+        window = timedelta(hours=3)
+        if run_time_float > 0:
+            return 0 <= end_time.timestamp() - run_time_float <= window.total_seconds()
 
-        candidates = []
-        # 生成当前年份和前一年的候选时间
-        for year in [end_time.year, end_time.year - 1]:
+        # 旧记录只保留月日和时分。解析时补上年份，否则默认年份 1900 无法解析 2 月 29 日。
+        start_time = end_time - window
+        for year in {start_time.year, end_time.year}:
             try:
-                candidate = parsed_time.replace(year=year)
-                candidates.append(candidate)
+                candidate = datetime.strptime(f'{year}-{time_str}', '%Y-%m-%d %H:%M')
             except ValueError:
-                # 处理无效日期（如闰年的2月29日）
                 continue
-
-        start_time = end_time - timedelta(hours=3)
-        # 检查候选时间是否在最近三小时内且不超过当前时间
-        return any(start_time <= candidate <= end_time for candidate in candidates)
+            if start_time <= candidate <= end_time:
+                return True
+        return False
 
 
 def __debug():
