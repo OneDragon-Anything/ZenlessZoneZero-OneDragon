@@ -5,6 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from one_dragon.launcher.instance_lock import RESTART_ENV
 from one_dragon.launcher.launcher_type import (
     LAUNCHER_EXE,
     RUNTIME_LAUNCHER_EXE,
@@ -35,6 +36,10 @@ def start_one_dragon(restart: bool) -> None:
     env = os.environ.copy()
     # 重启进程必须重新初始化 PyInstaller，不能复用即将退出的父进程环境。
     env['PYINSTALLER_RESET_ENVIRONMENT'] = '1'
+    if restart:
+        env[RESTART_ENV] = '1'
+    else:
+        env.pop(RESTART_ENV, None)
     subprocess.Popen(
         [str(launcher_path)],
         cwd=os_utils.get_work_dir(),

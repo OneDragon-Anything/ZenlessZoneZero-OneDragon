@@ -13,6 +13,7 @@ if not getattr(sys, 'frozen', False):
     import cv2
     import datetime
     import difflib
+    import errno
     import gc
     import gettext
     import glob
@@ -29,6 +30,7 @@ if not getattr(sys, 'frozen', False):
     import math
     import matplotlib.font_manager
     import matplotlib.pyplot
+    import msvcrt
     import numpy
     import onnxruntime
     import os
@@ -84,11 +86,12 @@ if not getattr(sys, 'frozen', False):
     from PySide6.QtQuick import QQuickWindow
     from PySide6.QtWidgets import QAbstractButton, QAbstractItemView, QAbstractScrollArea, QApplication, QComboBox, QCompleter, QDialog, QFileDialog, QFrame, QGraphicsDropShadowEffect, QGraphicsEffect, QGraphicsOpacityEffect, QGraphicsScene, QGraphicsView, QGridLayout, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSpacerItem, QSpinBox, QStackedWidget, QStyle, QStyledItemDelegate, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget
     from abc import ABC, abstractmethod
+    from argparse import Namespace
     from collections import defaultdict, deque
     from collections.abc import Callable, Iterable, Iterator, Sequence
     from colorama import Fore, Style, init
     from concurrent.futures import Future, ThreadPoolExecutor, TimeoutError
-    from contextlib import contextmanager, suppress
+    from contextlib import ExitStack, contextmanager, suppress
     from contextvars import ContextVar, Token, copy_context
     from copy import deepcopy
     from cryptography.hazmat.primitives import serialization
