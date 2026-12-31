@@ -123,8 +123,6 @@ class WitheredDomainApp(ZApplication):
             if self._world_reentry_used or not hollow_event_utils.is_normal_world(self.ctx, self.last_screenshot):
                 return self.round_fail(HollowRunner.STATUS_UNEXPECTED_WORLD)
             self._world_reentry_used = True
-            self.level = 1
-            self.phase = 1
 
         op = TransportByCompendium(self.ctx,
                                    '作战',
@@ -199,7 +197,12 @@ class WitheredDomainApp(ZApplication):
     @operation_node(name='出战')
     def deploy(self) -> OperationRoundResult:
         op = Deploy(self.ctx)
-        return self.round_by_op_result(op.execute())
+        result = op.execute()
+        if result.success:
+            # 接力或继续上一局后也可能再次出战。仅新局出战成功后重置层数。
+            self.level = 1
+            self.phase = 1
+        return self.round_by_op_result(result)
 
     @node_from(from_name='初始画面识别', status=STATUS_IN_HOLLOW)  # 最开始就在
     @node_from(from_name='下一步', status='继续-确认')
