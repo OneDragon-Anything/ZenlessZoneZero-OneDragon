@@ -4,7 +4,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from enum import StrEnum
-from threading import Condition
+from threading import Condition, get_ident
 from typing import TYPE_CHECKING, TypeVar
 
 from one_dragon.base.debug.fault_records import record_system_fault
@@ -107,6 +107,7 @@ class ApplicationRunContext:
         self.ctx: OneDragonContext = ctx
         self._application_factory_map: dict[str, ApplicationFactory] = {}
         self._recovering_world = False
+        self._world_claim_thread: int | None = None
         self._world_resume: Condition = Condition()
         self._pause_epoch: int = 0
         self._last_resume_at: float | None = None
@@ -173,7 +174,11 @@ class ApplicationRunContext:
             if target is None or screen is None:
                 return None
             if self._recovering_world:
-                return OperationResult(False, '不能在玩法恢复中再次调用返回大世界')
+                failure = OperationResult(False, '不能在玩法恢复中再次调用返回大世界')
+                # 只读工厂不能用“未匹配”掩盖递归调用。另一个线程的重复请求只拒绝本次。
+                if self._world_claim_thread == get_ident():
+                    self.world_recovery_failure = failure
+                return failure
             self._recovering_world = True
 
         result = None
@@ -227,7 +232,13 @@ class ApplicationRunContext:
 
             matches = []
             for app_id, factory in self._application_factory_map.items():
-                candidate = factory.create_world_recovery(screen)
+                self._world_claim_thread = get_ident()
+                try:
+                    candidate = factory.create_world_recovery(screen)
+                finally:
+                    self._world_claim_thread = None
+                if self.world_recovery_failure is not None:
+                    return self.world_recovery_failure
                 if candidate is not None:
                     matches.append((app_id, candidate))
                 if len(matches) > 1 or epoch != self._pause_epoch:
