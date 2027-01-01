@@ -10,17 +10,28 @@ from qfluentwidgets import (
     FluentIconBase,
     MessageBoxBase,
     PrimaryPushButton,
+    SettingCardGroup,
     SubtitleLabel,
     getFont,
 )
 
+from one_dragon.base.config.one_dragon_config import AfterDoneOpEnum
 from one_dragon.base.operation.application import application_const
 from one_dragon.base.operation.one_dragon_context import OneDragonContext
+from one_dragon.base.operation.one_dragon_finalizer import (
+    AfterDoneRequest,
+    execute_after_done,
+)
+from one_dragon.utils import cmd_utils
 from one_dragon.utils.i18_utils import gt
+from one_dragon.utils.log_utils import log
 from one_dragon_qt.view.app_run_interface import SplitAppRunInterface
 from one_dragon_qt.widgets.column import Column
 from one_dragon_qt.widgets.multi_select_list import MultiSelectListWidget
 from one_dragon_qt.widgets.selectable_app_list import SelectableAppList
+from one_dragon_qt.widgets.setting_card.combo_box_setting_card import (
+    ComboBoxSettingCard,
+)
 from one_dragon_qt.windows.main_app_window_base import MainAppWindowBase
 
 
@@ -38,6 +49,7 @@ class StandaloneRunInterface(SplitAppRunInterface):
                  nav_icon: FluentIconBase | QIcon | str = FluentIcon.PLAY,
                  parent: QWidget | None = None):
         self.ctx: OneDragonContext = ctx
+        self._runner_finished_connected: bool = False
 
         SplitAppRunInterface.__init__(
             self,
@@ -74,9 +86,38 @@ class StandaloneRunInterface(SplitAppRunInterface):
         left.add_stretch(1)
         return left
 
+    def get_help_card(self) -> QWidget | None:
+        """子类可覆盖此方法提供顶部帮助说明卡片。"""
+        return None
+
+    def get_widget_at_top(self) -> QWidget:
+        top = Column(spacing=4)
+
+        run_group = SettingCardGroup(gt('运行设置'))
+        top.add_widget(run_group)
+
+        help_card = self.get_help_card()
+        if help_card is not None:
+            run_group.addSettingCard(help_card)
+
+        self.after_done_opt = ComboBoxSettingCard(
+            icon=FluentIcon.POWER_BUTTON,
+            title='结束后',
+            options_enum=AfterDoneOpEnum,
+        )
+        self.after_done_opt.value_changed.connect(self._on_after_done_changed)
+        run_group.addSettingCard(self.after_done_opt)
+        return top
+
     def on_interface_shown(self) -> None:
         SplitAppRunInterface.on_interface_shown(self)
+        if not self._runner_finished_connected:
+            self.app_runner.finished.connect(self._on_app_runner_finished)
+            self._runner_finished_connected = True
         self._refresh_app_list()
+        self.after_done_opt.blockSignals(True)
+        self.after_done_opt.setValue(self.ctx.standalone_app_config.after_done)
+        self.after_done_opt.blockSignals(False)
 
         # AppSettingManager 可能尚未就绪，监听信号以在就绪后刷新
         window = self.window()
@@ -129,6 +170,30 @@ class StandaloneRunInterface(SplitAppRunInterface):
     def _on_app_selected(self, app_id: str) -> None:
         self.app_id = app_id
         self.ctx.standalone_app_config.active_app_id = app_id
+
+    def _on_after_done_changed(self, idx: int, value: str) -> None:
+        """独立应用运行结束后的动作配置变更。"""
+        self.ctx.standalone_app_config.after_done = value
+        if value != AfterDoneOpEnum.SHUTDOWN.value.value:
+            log.info('已取消关机计划')
+            cmd_utils.cancel_shutdown_sys()
+
+    def _on_app_runner_finished(self) -> None:
+        after_done = self.ctx.standalone_app_config.after_done
+        if after_done == AfterDoneOpEnum.NONE.value.value:
+            return
+        execute_after_done(
+            self.ctx,
+            self.app_runner.run_result,
+            AfterDoneRequest(
+                close_game=after_done == AfterDoneOpEnum.CLOSE_GAME.value.value,
+                shutdown_seconds=(
+                    60 if after_done == AfterDoneOpEnum.SHUTDOWN.value.value else None
+                ),
+                hibernate=after_done == AfterDoneOpEnum.HIBERNATE.value.value,
+                sleep=after_done == AfterDoneOpEnum.SLEEP.value.value,
+            ),
+        )
 
     def _save_visible_app_list(self, visible_app_ids: list[str]) -> None:
         """更新可见应用顺序，同时保留配置中被过滤的原始 ID。"""

@@ -1,3 +1,4 @@
+from one_dragon.base.config.one_dragon_config import AfterDoneOpEnum
 from one_dragon.base.config.yaml_config import YamlConfig
 
 
@@ -22,3 +23,11 @@ class StandaloneAppConfig(YamlConfig):
     @active_app_id.setter
     def active_app_id(self, new_value: str) -> None:
         self.update('active_app_id', new_value)
+
+    @property
+    def after_done(self) -> str:
+        return self.get('after_done', AfterDoneOpEnum.NONE.value.value)
+
+    @after_done.setter
+    def after_done(self, new_value: str) -> None:
+        self.update('after_done', new_value)

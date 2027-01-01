@@ -21,7 +21,7 @@ class ZStandaloneAppRunInterface(StandaloneRunInterface):
             parent=parent,
         )
 
-    def get_widget_at_top(self) -> QWidget:
+    def get_help_card(self) -> QWidget:
         return HelpCard(
             url='https://one-dragon.com/zzz/zh/feat/feat_standalone_app.html',
             title='应用运行说明',
