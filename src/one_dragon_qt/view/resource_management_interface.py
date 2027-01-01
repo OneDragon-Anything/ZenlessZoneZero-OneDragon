@@ -2,7 +2,13 @@ from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QThread, Signal
-from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QTableWidgetItem, QWidget
+from PySide6.QtWidgets import (
+    QApplication,
+    QHBoxLayout,
+    QSizePolicy,
+    QTableWidgetItem,
+    QWidget,
+)
 from qfluentwidgets import (
     Dialog,
     FluentIcon,
@@ -809,4 +815,4 @@ class ResourceManagementInterface(VerticalScrollInterface):
         dialog.yesButton.setText(gt('立即重启'))
         dialog.cancelButton.setText(gt('稍后重启'))
         if dialog.exec():
-            start_one_dragon(restart=True)
+            start_one_dragon(restart=True, exit_func=QApplication.exit)

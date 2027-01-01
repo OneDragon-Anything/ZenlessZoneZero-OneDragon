@@ -1,8 +1,10 @@
 from PySide6.QtCore import Signal
-from qfluentwidgets import RoundMenu, Action, FluentIcon, Dialog
+from PySide6.QtWidgets import QApplication
+from qfluentwidgets import Action, Dialog, FluentIcon, RoundMenu
+
+from one_dragon.base.config.custom_config import UILanguageEnum
 from one_dragon.utils import app_utils
 from one_dragon.utils.i18_utils import gt
-from one_dragon.base.config.custom_config import UILanguageEnum
 
 
 class LanguageMenu(RoundMenu):
@@ -38,4 +40,4 @@ class LanguageMenu(RoundMenu):
         dialog.cancelButton.setText(gt('稍后重启', 'ui', language))
 
         if dialog.exec():
-            app_utils.start_one_dragon(True)
+            app_utils.start_one_dragon(True, exit_func=QApplication.exit)

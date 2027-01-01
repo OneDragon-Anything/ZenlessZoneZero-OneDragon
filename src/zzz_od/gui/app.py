@@ -3,7 +3,7 @@ try:
 
     from PySide6.QtCore import Qt, QThread, QTimer, Signal
     from PySide6.QtGui import QCloseEvent
-    from PySide6.QtWidgets import QApplication
+    from PySide6.QtWidgets import QApplication, QMessageBox
     from qfluentwidgets import (
         NavigationItemPosition,
         Theme,
@@ -11,6 +11,11 @@ try:
     )
 
     from one_dragon.base.operation.one_dragon_context import ContextInstanceEventEnum
+    from one_dragon.launcher.instance_lock import (
+        InstanceLockError,
+        RestartTimeoutError,
+        single_instance,
+    )
     from one_dragon.utils import app_utils, os_utils
     from one_dragon.utils.i18_utils import gt
     from one_dragon_qt.overlay.overlay_manager import OverlayManager
@@ -315,6 +320,22 @@ def main() -> None:
     app = QApplication(sys.argv)
     app.setAttribute(Qt.ApplicationAttribute.AA_DontCreateNativeWidgetSiblings)
 
+    while True:
+        try:
+            with single_instance():
+                return _run_gui(app)
+        except RestartTimeoutError as exc:
+            buttons = QMessageBox.StandardButton
+            choice = QMessageBox.warning(None, '绝区零 一条龙', str(exc), buttons.Retry | buttons.Cancel)
+            if choice != buttons.Retry:
+                raise SystemExit(1) from exc
+        except InstanceLockError as exc:
+            QMessageBox.warning(None, '绝区零 一条龙', str(exc))
+            raise SystemExit(1) from exc
+
+
+def _run_gui(app: 'QApplication') -> None:
+    """取得当前目录的启动锁后再加载配置、创建窗口。"""
     _ctx = ZContext()
 
     # 设置主题

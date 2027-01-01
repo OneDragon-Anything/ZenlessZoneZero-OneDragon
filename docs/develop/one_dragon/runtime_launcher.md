@@ -145,11 +145,21 @@ LauncherBase          → 基础参数解析、run() 入口
 
 用户提示只说明结果、影响和下一步，不展示 tag、checkout、reset、OID 或模块清单等实现细节。具体错误继续写日志。
 
+## 同目录重复启动
+
+源码启动器与集成启动器最终进入相同的主界面或命令行入口。两者在创建游戏上下文前尝试独占工作目录下的 `.temp/one_dragon.lock`，直到应用退出。重复启动时，主界面提示已有程序在运行，命令行记录原因并以非零状态退出。不同目录互不影响。安装器、版本查询和帮助命令不占用这个锁。
+
+是否正在运行由系统文件锁判断。程序异常退出时系统也会释放锁，残留的空文件不妨碍下次启动。不要在运行时清理这个文件。
+
 ## 界面重启
 
 代码同步完成后的“立即重启”、语言切换等入口统一通过 `app_utils.start_one_dragon()` 启动新进程。集成启动器重新运行当前 exe；源码模式运行工作目录中的 `OneDragon-Launcher.exe`。
 
 启动时直接传递可执行文件参数列表，以项目目录作为工作目录，并创建独立控制台，避免路径中的空格或特殊字符被命令解释器处理。仅在创建进程成功后退出当前程序；创建失败时保留当前程序并抛出异常。
+
+立即重启时，`app_utils.start_one_dragon()` 只给新进程设置 `ONE_DRAGON_RESTART`。为等待旧进程完成推送等退出清理，新进程每轮最多等待 20 秒，取得锁后立即启动。超时后主界面提供「重试」和「取消」，重试时重新申请同一把锁，不另建进程。手动重复启动仍立即提示。
+
+主界面的设置页、语言菜单和资源管理页传入 `exit_func=QApplication.exit`。Qt 槽返回后，`app.exec()` 结束，主界面执行 `after_app_shutdown()` 停止后台任务，再释放目录锁。在槽内直接调用 `sys.exit()` 可能跳过清理，让旧任务一直占用目录。
 
 新进程的环境副本必须设置 `PYINSTALLER_RESET_ENVIRONMENT=1`，让 PyInstaller 将其作为独立程序初始化，避免复用旧进程的运行时环境。不要修改当前进程的环境变量。此要求见 [PyInstaller 重启说明](https://pyinstaller.org/en/stable/common-issues-and-pitfalls.html#using-sys-executable-to-spawn-subprocesses-that-outlive-the-application-process-implementing-application-restart)。
 

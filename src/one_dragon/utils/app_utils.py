@@ -3,8 +3,10 @@ import os
 import re
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
+from one_dragon.launcher.instance_lock import RESTART_ENV
 from one_dragon.launcher.launcher_type import (
     LAUNCHER_EXE,
     RUNTIME_LAUNCHER_EXE,
@@ -29,12 +31,16 @@ def get_launcher_path() -> Path:
     return work_dir / LAUNCHER_EXE
 
 
-def start_one_dragon(restart: bool) -> None:
-    """启动独立的一条龙进程，重启时在创建进程成功后退出当前程序。"""
+def start_one_dragon(restart: bool, *, exit_func: Callable[[int], None] = sys.exit) -> None:
+    """创建进程成功后才请求退出。主界面传入 Qt 的退出函数，让事件循环正常返回。"""
     launcher_path = get_launcher_path()
     env = os.environ.copy()
     # 重启进程必须重新初始化 PyInstaller，不能复用即将退出的父进程环境。
     env['PYINSTALLER_RESET_ENVIRONMENT'] = '1'
+    if restart:
+        env[RESTART_ENV] = '1'
+    else:
+        env.pop(RESTART_ENV, None)
     subprocess.Popen(
         [str(launcher_path)],
         cwd=os_utils.get_work_dir(),
@@ -42,7 +48,7 @@ def start_one_dragon(restart: bool) -> None:
         creationflags=subprocess.CREATE_NEW_CONSOLE,
     )
     if restart:
-        sys.exit(0)
+        exit_func(0)
 
 
 def get_exe_version(exe_path: str) -> str:
