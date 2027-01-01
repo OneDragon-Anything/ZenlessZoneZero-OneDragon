@@ -46,15 +46,23 @@ class OpenGame(Operation):
         command = f'{command} & exit"'
         log.info('命令行指令 %s', command)
 
+        # 清理 __COMPAT_LAYER：避免父进程（如启动器）的 Windows 兼容层标记（如高 DPI 替代）
+        # 随环境变量向下继承并污染游戏进程渲染；不影响针对游戏 exe 自身单独配置的兼容属性。
+        env = {
+            k: v for k, v in os.environ.items()
+            if k.upper() != '__COMPAT_LAYER'
+        }
+
         if not getattr(sys, 'frozen', False):
             # CREATE_BREAKAWAY_FROM_JOB:启动器用进程组管理时,使子进程逃离 jobobject,
             # 避免 OneDragon-Launcher.exe 退出后游戏被杀死。
             subprocess.Popen(
                 command,
-                creationflags=subprocess.CREATE_BREAKAWAY_FROM_JOB
+                env=env,
+                creationflags=subprocess.CREATE_BREAKAWAY_FROM_JOB,
             )
         else:
-            subprocess.Popen(command)
+            subprocess.Popen(command, env=env)
 
         return self.round_success(wait=5)
 
