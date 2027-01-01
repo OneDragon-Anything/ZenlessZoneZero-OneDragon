@@ -4827,6 +4827,7 @@
     gamepad_key: menu
   - area_name: 快捷手册
     area_type: template
+    id_mark: true
     pc_rect:
     - 1440
     - 44
@@ -4840,7 +4841,6 @@
     gamepad_key: compendium
   - area_name: 功能导览
     area_type: template
-    id_mark: true
     pc_rect:
     - 1790
     - 40
