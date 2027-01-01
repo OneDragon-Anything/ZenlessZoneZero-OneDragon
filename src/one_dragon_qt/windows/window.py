@@ -11,8 +11,6 @@ from PySide6.QtWidgets import (
 from qfluentwidgets import (
     FluentIcon,
     FluentStyleSheet,
-    InfoBar,
-    InfoBarPosition,
     MSFluentWindow,
     NavigationBar,
     SplitTitleBar,
@@ -24,6 +22,7 @@ from qfluentwidgets.components.widgets.frameless_window import FramelessWindow
 from qfluentwidgets.window.stacked_widget import StackedWidget
 
 from one_dragon_qt.utils.layout_utils import apply_shadow
+from one_dragon_qt.widgets.info_bar import InfoBar, InfoBarPosition
 
 
 # 伪装父类 (替换 FluentWindowBase 初始化)
@@ -206,6 +205,11 @@ class PhosTitleBar(SplitTitleBar):
 
     def setIcon(self, icon: QIcon):
         self.iconLabel.setPixmap(icon.pixmap(18, 18))
+
+    def set_left_padding(self, padding: int) -> None:
+        """设置图标左侧与窗口边缘的间距，供隐藏导航栏的窗口使用。"""
+        self.hBoxLayout.takeAt(0)
+        self.hBoxLayout.insertSpacing(0, padding)
 
     def setTitle(self, title: str):
         self.titleLabel.setText(title)

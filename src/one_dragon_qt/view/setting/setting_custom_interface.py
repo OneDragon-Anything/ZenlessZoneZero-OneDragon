@@ -10,7 +10,6 @@ from qfluentwidgets import (
     Dialog,
     FluentIcon,
     PrimaryPushButton,
-    SettingCardGroup,
     Theme,
     setTheme,
 )
@@ -24,7 +23,7 @@ from one_dragon.base.operation.one_dragon_context import OneDragonContext
 from one_dragon.utils import app_utils, os_utils
 from one_dragon.utils.i18_utils import gt
 from one_dragon_qt.services.theme_manager import ThemeManager
-from one_dragon_qt.widgets.column import Column
+from one_dragon_qt.widgets.column import PageColumn
 from one_dragon_qt.widgets.setting_card.combo_box_setting_card import (
     ComboBoxSettingCard,
 )
@@ -32,6 +31,7 @@ from one_dragon_qt.widgets.setting_card.help_card import HelpCard
 from one_dragon_qt.widgets.setting_card.password_switch_setting_card import (
     PasswordSwitchSettingCard,
 )
+from one_dragon_qt.widgets.setting_card.setting_card_group import SettingCardGroup
 from one_dragon_qt.widgets.vertical_scroll_interface import VerticalScrollInterface
 
 
@@ -48,31 +48,33 @@ class SettingCustomInterface(VerticalScrollInterface):
         )
 
     def get_content_widget(self) -> QWidget:
-        content_widget = Column(self)
+        content_widget = PageColumn(self)
 
         self.help_opt = HelpCard(
             title='设置说明',
             content='语言、主题和背景调整后，部分效果可能需要重启后生效',
+            parent=content_widget,
         )
         content_widget.add_widget(self.help_opt)
-        content_widget.add_widget(self._init_basic_group())
-        content_widget.add_stretch(1)
+        content_widget.add_widget(self._init_basic_group(content_widget))
 
         return content_widget
 
-    def _init_basic_group(self) -> SettingCardGroup:
-        basic_group = SettingCardGroup(gt('外观'))
+    def _init_basic_group(self, parent: QWidget) -> SettingCardGroup:
+        basic_group = SettingCardGroup(gt('外观'), parent=parent)
 
         self.ui_language_opt = ComboBoxSettingCard(
             icon=FluentIcon.LANGUAGE, title='界面语言',
-            options_enum=UILanguageEnum
+            options_enum=UILanguageEnum,
+            parent=basic_group,
         )
         self.ui_language_opt.value_changed.connect(self._on_ui_language_changed)
         basic_group.addSettingCard(self.ui_language_opt)
 
         self.theme_opt = ComboBoxSettingCard(
             icon=FluentIcon.CONSTRACT, title='界面主题',
-            options_enum=ThemeEnum
+            options_enum=ThemeEnum,
+            parent=basic_group,
         )
         self.theme_opt.value_changed.connect(self._on_theme_changed)
         basic_group.addSettingCard(self.theme_opt)
@@ -92,6 +94,7 @@ class SettingCustomInterface(VerticalScrollInterface):
             dialog_title='嘻嘻~',
             dialog_content='密码不对哦~',
             dialog_button_text='再试试吧',
+            parent=basic_group,
         )
         self.theme_color_mode_opt.value_changed.connect(self._on_theme_color_mode_changed)
 
@@ -101,7 +104,8 @@ class SettingCustomInterface(VerticalScrollInterface):
             icon=FluentIcon.BACKGROUND_FILL,
             title='主页背景类型',
             content='选择主页显示的背景',
-            options_enum=BackgroundTypeEnum
+            options_enum=BackgroundTypeEnum,
+            parent=basic_group,
         )
         self.background_type_opt.value_changed.connect(self._on_background_type_changed)
         basic_group.addSettingCard(self.background_type_opt)
@@ -117,6 +121,7 @@ class SettingCustomInterface(VerticalScrollInterface):
             dialog_title='嘻嘻~',
             dialog_content='密码不对哦~',
             dialog_button_text='再试试吧',
+            parent=basic_group,
         )
         self.custom_banner_opt.value_changed.connect(self.reload_banner)
         basic_group.addSettingCard(self.custom_banner_opt)

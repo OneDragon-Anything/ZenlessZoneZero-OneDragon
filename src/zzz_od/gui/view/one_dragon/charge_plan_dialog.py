@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from qfluentwidgets import MessageBoxBase, SubtitleLabel
-
 from one_dragon.utils.i18_utils import gt
+from one_dragon_qt.widgets.dwm_dialog import MessageBoxBase
+from one_dragon_qt.widgets.label import SubtitleLabel
 from zzz_od.application.charge_plan.charge_plan_config import (
     CardNumEnum,
     ChargePlanConfig,

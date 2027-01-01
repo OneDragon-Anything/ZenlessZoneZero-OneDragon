@@ -9,7 +9,7 @@ from one_dragon.base.config.config_item import ConfigItem
 from one_dragon.utils.log_utils import log
 from one_dragon_qt.services.app_setting.app_setting_provider import GroupIdMixin
 from one_dragon_qt.utils.config_utils import get_prop_adapter
-from one_dragon_qt.widgets.column import Column
+from one_dragon_qt.widgets.column import PageColumn
 from one_dragon_qt.widgets.editable_combo_box import EditableComboBox
 from one_dragon_qt.widgets.setting_card.combo_box_setting_card import (
     ComboBoxSettingCard,
@@ -17,6 +17,7 @@ from one_dragon_qt.widgets.setting_card.combo_box_setting_card import (
 from one_dragon_qt.widgets.setting_card.multi_push_setting_card import (
     MultiPushSettingCard,
 )
+from one_dragon_qt.widgets.setting_card.setting_card_column import SettingCardColumn
 from one_dragon_qt.widgets.setting_card.spin_box_setting_card import SpinBoxSettingCard
 from one_dragon_qt.widgets.vertical_scroll_interface import VerticalScrollInterface
 from zzz_od.application.battle_assistant.auto_battle_config import (
@@ -43,11 +44,13 @@ class HollowEvalSpeedSettingInterface(VerticalScrollInterface, GroupIdMixin):
         self.ctx: ZContext = ctx
 
     def get_content_widget(self) -> QWidget:
-        widget = Column()
+        widget = PageColumn()
 
         self.tip_label = BodyLabel(text='注意：用这个方法刷业绩会使周期丁尼的总量减少')
         self.tip_label.setTextColor(FluentThemeColor.RED.value)
         widget.add_widget(self.tip_label)
+
+        card_column = SettingCardColumn(parent=widget)
 
         self.agent_btn_list: list[EditableComboBox] = []
         for _ in range(3):
@@ -58,19 +61,19 @@ class HollowEvalSpeedSettingInterface(VerticalScrollInterface, GroupIdMixin):
             btn_list=self.agent_btn_list, icon=FluentIcon.PEOPLE,
             title='目标配队', content='按照自动战斗配置 选择角色位置',
         )
-        widget.add_widget(self.agents_opt)
+        card_column.add_widget(self.agents_opt)
 
         self.auto_battle_opt = ComboBoxSettingCard(
             icon=FluentIcon.GAME, title='自动战斗', content='战斗使用的自动战斗配置',
         )
-        widget.add_widget(self.auto_battle_opt)
+        card_column.add_widget(self.auto_battle_opt)
 
         self.daily_plan_times_opt = SpinBoxSettingCard(
             icon=FluentIcon.CALENDAR,
             title='每天进入次数',
             content='将空洞分摊到每天运行',
         )
-        widget.add_widget(self.daily_plan_times_opt)
+        card_column.add_widget(self.daily_plan_times_opt)
 
         self.run_record_opt = PushSettingCard(
             icon=FluentIcon.SYNC,
@@ -78,9 +81,9 @@ class HollowEvalSpeedSettingInterface(VerticalScrollInterface, GroupIdMixin):
             text='重置记录'
         )
         self.run_record_opt.clicked.connect(self._on_reset_record_clicked)
-        widget.add_widget(self.run_record_opt)
+        card_column.add_widget(self.run_record_opt)
 
-        widget.add_stretch(1)
+        widget.add_widget(card_column)
         return widget
 
     def on_interface_shown(self) -> None:

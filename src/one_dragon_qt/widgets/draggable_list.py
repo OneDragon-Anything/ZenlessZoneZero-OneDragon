@@ -27,7 +27,7 @@
     初始显示不会偏移，只有拖拽时才可能偏移。
 """
 
-from typing import Any, Optional
+from typing import Any
 
 from PySide6.QtCore import (
     QEasingCurve,
@@ -48,6 +48,8 @@ from PySide6.QtWidgets import (
 )
 from qfluentwidgets import Theme, qconfig
 
+from one_dragon_qt.utils.layout_utils import LayoutSpacing
+
 
 # Fluent Design 常量
 class FluentDesignConst:
@@ -62,8 +64,6 @@ class FluentDesignConst:
     DRAG_THRESHOLD = 10  # pixels
     SHADOW_RADIUS = 8
     SHADOW_OFFSET = 2  # 阴影偏移
-    LAYOUT_SPACING = 4
-    ITEM_MARGIN = 8
 
     # 自动滚动相关常量
     SCROLL_MARGIN = 40  # 触发自动滚动的边缘距离（像素）
@@ -176,14 +176,9 @@ class DraggableListItem(QWidget):
         # 初始化拖拽起始位置
         self._drag_start_position = QPoint()
 
-        # 创建布局
+        # 卡片间距和对齐由列表容器统一负责
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(
-            FluentDesignConst.ITEM_MARGIN,
-            FluentDesignConst.ITEM_MARGIN,
-            FluentDesignConst.ITEM_MARGIN,
-            FluentDesignConst.ITEM_MARGIN
-        )
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.content_widget)
 
     def update_item(self, data: Any, index: int) -> None:
@@ -392,8 +387,8 @@ class DraggableList(QWidget):
 
         # 创建主布局
         self._layout = QVBoxLayout(self)
-        self._layout.setSpacing(FluentDesignConst.LAYOUT_SPACING)
-        self._layout.setContentsMargins(0, 0, 16, 16)  # 右边距16适配滚动条，底部边距16留出空间
+        self._layout.setSpacing(LayoutSpacing.CARD_LIST)
+        self._layout.setContentsMargins(0, 0, 0, 0)
 
         # 创建 Fluent Design 风格的位置指示器
         self._drop_indicator = FluentDropIndicator(self)
@@ -534,7 +529,7 @@ class DraggableList(QWidget):
         for index, item in enumerate(self._items):
             item.index = index
 
-    def _find_scroll_area_parent(self) -> Optional[QScrollArea]:
+    def _find_scroll_area_parent(self) -> QScrollArea | None:
         """
         查找父级滚动区域
 

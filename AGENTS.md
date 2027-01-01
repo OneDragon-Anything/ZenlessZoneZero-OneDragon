@@ -119,6 +119,15 @@ uv run --env-file .env ruff check --fix src/你修改的文件.py
 - ONNX 异步调用须经 `one_dragon.utils.gpu_executor.submit`，禁并发直调多 session。
 - 所有函数签名与类成员变量带类型注解（`list[str]`、`X | Y`）；禁相对导入，仅类型注解用 `TYPE_CHECKING`；`__init__.py` 默认不暴露模块；构造函数显式声明参数，禁 `**kwargs`。
 - 路径用 `pathlib`，字符串用 f-string；复杂数值/图像循环优先 numpy 向量化；GUI 复用 `pyside6-fluent-widgets`；配置落 YAML + `YamlConfig` 子类。
+- 项目 UI/UX 规范（当前实现为 PySide6 / Qt Widgets）必须遵守，详见 [agent_guidelines.md](docs/develop/spec/agent_guidelines.md) 的「项目 UI/UX 规范」：
+  - 页面只构建一次，`on_interface_shown` 只做轻量同步；禁止每次显示重扫目录、重建静态控件或重新解码图片；隐藏/离开禁止等待后台线程。
+  - 永远不要提前创建下一级，折叠区、未选中分支、菜单、弹窗、后续页面只在首次真正需要时创建并复用。
+  - 禁止整页或大面积区域动画；手风琴、切页、分组显隐即时切换。
+  - 禁止使用任何粗体，层级只用 `12 / 14 / 16 / 20` 字号档；页面根容器用 `PageColumn`，间距取自 `LayoutSpacing`，卡片分组用项目 `SettingCardGroup` / `HorizontalSettingCardGroup`，不得散写间距。
+  - 自定义样式用 `setCustomStyleSheet`，不直接 `setStyleSheet`；全屏遮罩对话框使用 `one_dragon_qt.widgets.dwm_dialog`；配置绑定使用 `YamlConfigAdapter` + `AdapterInitMixin`。
+  - 高度复杂页面直接使用 WebView 组件实现，Qt 只负责基础操作与宿主集成；简单页面仍用原生 Qt Widgets。
+  - 界面性能优化先测量再改，重复进入无变化页面同步耗时目标低于 50ms；样式与主题改动必须经过真实 Windows 明暗主题验证。
+  - 详细方法与判据见 `zzz-od-dev-ui-ux` skill。
 - 对外真实动作（停机 / 写 flag / 截图 / 外部 IO）做成可注入回调且默认无操作，禁默认自动用真实现；静态数据跨表一致性校验禁放 import/构建期，归测试。
 - 1080p 可按既有模式硬编码坐标，不做分辨率适配；禁 `git add` 模型文件（`models/`）。
 - OCR 相似匹配优先 `one_dragon.utils.str_utils`，已知结构文本按规则修复（如 `x/y` 的 `/` 误识为 `1`）。

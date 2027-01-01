@@ -1,10 +1,13 @@
 from __future__ import annotations
 
-from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout
+from PySide6.QtWidgets import QVBoxLayout
 
 from one_dragon.base.config.config_item import ConfigItem
 from one_dragon_qt.utils.config_utils import get_prop_adapter
 from one_dragon_qt.widgets.app_setting.app_setting_flyout import AppSettingFlyout
+from one_dragon_qt.widgets.horizontal_setting_card_group import (
+    HorizontalSettingCardGroup,
+)
 from one_dragon_qt.widgets.setting_card.combo_box_setting_card import (
     ComboBoxSettingCard,
 )
@@ -27,11 +30,8 @@ class LifeOnLineSettingFlyout(AppSettingFlyout):
         self.done_title = SettingCardBase(icon='', title='完成次数', margins=self.card_margins)
         self.done_value = SettingCardBase(icon='', title='', margins=self.card_margins)
 
-        done_row = QHBoxLayout()
-        done_row.setSpacing(8)
-        done_row.addWidget(self.done_title)
-        done_row.addWidget(self.done_value)
-        layout.addLayout(done_row)
+        done_row = HorizontalSettingCardGroup([self.done_title, self.done_value])
+        layout.addWidget(done_row)
 
         self.team_opt = ComboBoxSettingCard(
             icon='', title='预备编队',

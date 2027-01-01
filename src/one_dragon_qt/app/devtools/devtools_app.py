@@ -10,7 +10,7 @@ from one_dragon.utils.i18_utils import gt
 from one_dragon_qt.app.devtools.image_processing_interface import (
     ImageProcessingInterface,
 )
-from one_dragon_qt.services.styles_manager import OdQtStyleSheet
+from one_dragon_qt.services.styles_manager import OdQtStyleSheet, configure_ui_font
 from one_dragon_qt.windows.app_window_base import AppWindowBase
 
 
@@ -76,6 +76,7 @@ def create_devtools_app(ctx: Optional[OneDragonContext] = None):
     app = QApplication.instance()
     if app is None:
         app = QApplication(sys.argv)
+    configure_ui_font()
 
     app.setAttribute(Qt.ApplicationAttribute.AA_DontCreateNativeWidgetSiblings)
 

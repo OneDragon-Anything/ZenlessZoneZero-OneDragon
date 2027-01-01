@@ -7,11 +7,12 @@ import numpy as np
 from cv2.typing import MatLike
 from PySide6.QtCore import QThread, Signal
 from PySide6.QtWidgets import QWidget
-from qfluentwidgets import FluentIcon, InfoBar, InfoBarPosition, PushButton, SettingCard
+from qfluentwidgets import FluentIcon, PushButton, SettingCard
 
 from one_dragon.base.config.config_item import ConfigItem
 from one_dragon.base.controller.pc_clipboard import PcClipboard
 from one_dragon.base.push.curl_generator import CurlGenerator
+from one_dragon.base.push.push_channel import PushChannel
 from one_dragon.base.push.push_channel_config import (
     FieldTypeEnum,
     PushChannelConfigField,
@@ -20,7 +21,8 @@ from one_dragon.base.push.push_config import PushProxy
 from one_dragon.base.push.push_email_services import PushEmailServices
 from one_dragon.utils.i18_utils import gt
 from one_dragon_qt.utils.config_utils import get_prop_adapter
-from one_dragon_qt.widgets.column import Column
+from one_dragon_qt.widgets.column import PageColumn
+from one_dragon_qt.widgets.info_bar import InfoBar, InfoBarPosition
 from one_dragon_qt.widgets.setting_card.code_editor_setting_card import (
     CodeEditorSettingCard,
 )
@@ -41,6 +43,7 @@ from one_dragon_qt.widgets.setting_card.multi_push_setting_card import (
     MultiPushSettingCard,
 )
 from one_dragon_qt.widgets.setting_card.qq_bot_bind_card import QQBotBindCard
+from one_dragon_qt.widgets.setting_card.setting_card_column import SettingCardColumn
 from one_dragon_qt.widgets.setting_card.switch_setting_card import SwitchSettingCard
 from one_dragon_qt.widgets.setting_card.text_setting_card import TextSettingCard
 from one_dragon_qt.widgets.setting_card.yaml_config_adapter import YamlConfigAdapter
@@ -81,39 +84,49 @@ class SettingPushInterface(VerticalScrollInterface):
         self._error_bar: InfoBar | None = None
         self._info_bar: InfoBar | None = None
         self._push_test_runner: PushTestRunner | None = None
+        self.push_channel_cards: dict[str, list[QWidget]] = {}
+        self._page_shown: bool = False
 
     def get_content_widget(self) -> QWidget:
-        content_widget = Column()
+        content_widget = PageColumn()
 
         self.help_opt = HelpCard(
             title='设置说明',
             content='配置运行通知的推送方式或渠道，所有已配置的渠道都会启用',
+            parent=content_widget,
         )
         content_widget.add_widget(self.help_opt)
+
+        card_column = SettingCardColumn(parent=content_widget)
 
         self.title_opt = TextSettingCard(
             icon=FluentIcon.MESSAGE,
             title='自定义通知标题',
-            input_placeholder='一条龙运行通知'
+            input_placeholder='一条龙运行通知',
+            parent=card_column,
         )
-        content_widget.add_widget(self.title_opt)
+        card_column.add_widget(self.title_opt)
 
-        self.send_image_opt = SwitchSettingCard(icon=FluentIcon.PHOTO, title='通知中附带图片')
-        content_widget.add_widget(self.send_image_opt)
+        self.send_image_opt = SwitchSettingCard(
+            icon=FluentIcon.PHOTO, title='通知中附带图片', parent=card_column,
+        )
+        card_column.add_widget(self.send_image_opt)
 
         self.proxy_opt = ComboBoxSettingCard(
             icon=FluentIcon.GLOBE,
             title='代理设置',
             options_enum=PushProxy,
+            parent=card_column,
         )
         self.proxy_opt.value_changed.connect(self._set_proxy_input_visibility)
-        content_widget.add_widget(self.proxy_opt)
+        card_column.add_widget(self.proxy_opt)
 
         self.proxy_input_opt = TextSettingCard(
             icon=FluentIcon.GLOBE,
             title='个人代理地址',
+            parent=card_column,
         )
-        content_widget.add_widget(self.proxy_input_opt)
+        card_column.add_widget(self.proxy_input_opt)
 
         self.test_current_btn = PushButton(text='测试当前方式', icon=FluentIcon.SEND, parent=self)
         self.test_current_btn.clicked.connect(self._send_test_message)
@@ -124,9 +137,11 @@ class SettingPushInterface(VerticalScrollInterface):
             icon=FluentIcon.MESSAGE,
             title='测试通知方式',
             content='发送测试消息验证通知配置',
-            btn_list=[self.test_current_btn, self.test_all_btn]
+            btn_list=[self.test_current_btn, self.test_all_btn],
+            parent=card_column,
         )
-        content_widget.add_widget(self.test_notification_card)
+        card_column.add_widget(self.test_notification_card)
+        content_widget.add_widget(card_column)
 
         # 通知方式 — 手风琴组：下拉框作为头部，渠道配置项作为子卡片
         self.notification_method_opt = ComboBoxSettingCard(
@@ -139,65 +154,103 @@ class SettingPushInterface(VerticalScrollInterface):
         )
         self.notification_method_opt.value_changed.connect(self._update_notification_ui)
 
-        channel_group = ExpandSettingCardGroup(icon=FluentIcon.MESSAGE, title='通知方式')
+        channel_group = ExpandSettingCardGroup(
+            icon=FluentIcon.MESSAGE, title='通知方式', parent=content_widget,
+        )
+        self.channel_group = channel_group
         channel_group.addHeaderWidget(self.notification_method_opt.combo_box)
-        channel_group.setExpand(True)
         content_widget.add_widget(channel_group)
 
-        # 预创建特殊卡片（稍后按渠道分配）
-        self.pwsh_curl_btn = PushButton(text='PowerShell 风格')
-        self.pwsh_curl_btn.clicked.connect(lambda: self._generate_curl('pwsh'))
-        self.unix_curl_btn = PushButton(text='Unix 风格')
-        self.unix_curl_btn.clicked.connect(lambda: self._generate_curl('unix'))
-        self.curl_btn = MultiPushSettingCard(icon=FluentIcon.CODE, title='生成 cURL 命令', btn_list=[self.pwsh_curl_btn, self.unix_curl_btn])
-        self.curl_btn.setVisible(False)
-
-        email_services = PushEmailServices.load_services()
-        service_options = [ConfigItem(label=name, value=name, desc="") for name in email_services]
-        self.email_service_opt = EditableComboBoxSettingCard(
-            icon=FluentIcon.MESSAGE,
-            title='邮箱服务选择',
-            options_list=service_options,
-            input_placeholder='选择后自动填充相关配置'
-        )
-        self.email_service_opt.value_changed.connect(lambda idx, val: self._on_email_service_selected(val))
-        self.email_service_opt.combo_box.setFixedWidth(320)
-        self.email_service_opt.combo_box.setCurrentIndex(-1)
-        self.email_service_opt.setVisible(False)
-
-        # QQ 官方机器人的接收方 openid 只能从机器人网关收到的事件里取，用绑定按钮自动回填
-        self.qq_bot_bind_card = QQBotBindCard(get_app_credentials=self._get_qq_bot_credentials)
-        self.qq_bot_bind_card.openid_bound.connect(self._on_qq_bot_openid_bound)
-        self.qq_bot_bind_card.bind_failed.connect(self._show_error_message)
-        self.qq_bot_bind_card.setVisible(False)
-
-        # 按渠道组织卡片
-        self.push_channel_cards: dict[str, list] = {}
-        for channel in self.ctx.push_service.channels:
-            channel_cards: list[QWidget] = []
-
-            if channel.channel_id == 'SMTP':
-                channel_cards.append(self.email_service_opt)
-                channel_group.addSettingCard(self.email_service_opt)
-            elif channel.channel_id == 'WEBHOOK':
-                channel_cards.append(self.curl_btn)
-                channel_group.addSettingCard(self.curl_btn)
-
-            for field in channel.config_schema:
-                # QQ 官方机器人的绑定按钮放在接收方字段上方
-                if channel.channel_id == 'QQ_BOT' and field.var_suffix == 'OPENID':
-                    channel_cards.append(self.qq_bot_bind_card)
-                    channel_group.addSettingCard(self.qq_bot_bind_card)
-
-                card = self._create_card(channel.channel_id, field)
-                channel_cards.append(card)
-                channel_group.addSettingCard(card)
-
-            self.push_channel_cards[channel.channel_id] = channel_cards
-
-        content_widget.add_stretch(1)
+        channel_group.setExpand(True)
 
         return content_widget
+
+    def _get_channel(self, channel_id: str) -> PushChannel | None:
+        for channel in self.ctx.push_service.channels:
+            if channel.channel_id == channel_id:
+                return channel
+        return None
+
+    def _ensure_channel_cards(self, channel_id: str) -> list[QWidget]:
+        """只构建当前选中渠道的卡片，避免首次打开页面时一次性创建所有隐藏渠道。"""
+        existing = self.push_channel_cards.get(channel_id)
+        if existing is not None:
+            return existing
+
+        channel = self._get_channel(channel_id)
+        if channel is None:
+            return []
+
+        channel_cards: list[QWidget] = []
+        if channel.channel_id == 'SMTP':
+            channel_cards.append(self._get_email_service_opt())
+        elif channel.channel_id == 'WEBHOOK':
+            channel_cards.append(self._get_curl_btn())
+
+        for field in channel.config_schema:
+            # QQ 官方机器人的绑定按钮放在接收方字段上方
+            if channel.channel_id == 'QQ_BOT' and field.var_suffix == 'OPENID':
+                channel_cards.append(self._get_qq_bot_bind_card())
+
+            card = self._create_card(channel.channel_id, field)
+            channel_cards.append(card)
+
+        self.channel_group.addSettingCards(channel_cards)
+
+        self.push_channel_cards[channel_id] = channel_cards
+        if self._page_shown:
+            self._init_channel_card_adapters(channel)
+        return channel_cards
+
+    def _get_curl_btn(self) -> MultiPushSettingCard:
+        if not hasattr(self, 'curl_btn'):
+            self.pwsh_curl_btn = PushButton(text='PowerShell 风格', parent=self.channel_group.view)
+            self.pwsh_curl_btn.clicked.connect(lambda: self._generate_curl('pwsh'))
+            self.unix_curl_btn = PushButton(text='Unix 风格', parent=self.channel_group.view)
+            self.unix_curl_btn.clicked.connect(lambda: self._generate_curl('unix'))
+            self.curl_btn = MultiPushSettingCard(
+                icon=FluentIcon.CODE, title='生成 cURL 命令',
+                btn_list=[self.pwsh_curl_btn, self.unix_curl_btn],
+                parent=self.channel_group.view,
+            )
+        return self.curl_btn
+
+    def _get_email_service_opt(self) -> EditableComboBoxSettingCard:
+        if not hasattr(self, 'email_service_opt'):
+            email_services = PushEmailServices.load_services()
+            service_options = [ConfigItem(label=name, value=name, desc="") for name in email_services]
+            self.email_service_opt = EditableComboBoxSettingCard(
+                icon=FluentIcon.MESSAGE,
+                title='邮箱服务选择',
+                options_list=service_options,
+                input_placeholder='选择后自动填充相关配置',
+                parent=self.channel_group.view,
+            )
+            self.email_service_opt.value_changed.connect(lambda idx, val: self._on_email_service_selected(val))
+            self.email_service_opt.combo_box.setFixedWidth(320)
+            self.email_service_opt.combo_box.setCurrentIndex(-1)
+        return self.email_service_opt
+
+    def _get_qq_bot_bind_card(self) -> QQBotBindCard:
+        if not hasattr(self, 'qq_bot_bind_card'):
+            # QQ 官方机器人的接收方 openid 只能从机器人网关收到的事件里取，用绑定按钮自动回填
+            self.qq_bot_bind_card = QQBotBindCard(
+                get_app_credentials=self._get_qq_bot_credentials,
+                parent=self.channel_group.view,
+            )
+            self.qq_bot_bind_card.openid_bound.connect(self._on_qq_bot_openid_bound)
+            self.qq_bot_bind_card.bind_failed.connect(self._show_error_message)
+        return self.qq_bot_bind_card
+
+    def _init_channel_card_adapters(self, channel: PushChannel) -> None:
+        config = self.ctx.push_service.push_config
+        channel_id = channel.channel_id
+        for field in channel.config_schema:
+            var_name = self._get_channel_field_card_name(channel_id, field)
+            config_key = self.ctx.push_service.push_config.get_channel_config_key(channel_id, field.var_suffix)
+            card = getattr(self, var_name, None)
+            if card is not None:
+                card.init_with_adapter(get_prop_adapter(config, config_key))
 
     def _create_card(self, channel_id: str, field: PushChannelConfigField) -> QWidget:
         """
@@ -227,19 +280,19 @@ class SettingPushInterface(VerticalScrollInterface):
                 icon=getattr(FluentIcon, field.icon),
                 title=title,
                 options_list=[ConfigItem(label=opt, value=opt) for opt in options],
-                parent=self,
+                parent=self.channel_group.view,
             )
         elif card_type == FieldTypeEnum.KEY_VALUE:
             card = KeyValueSettingCard(
                 icon=getattr(FluentIcon, field.icon),
                 title=title,
-                parent=self,
+                parent=self.channel_group.view,
             )
         elif card_type == FieldTypeEnum.CODE_EDITOR:
             card = CodeEditorSettingCard(
                 icon=getattr(FluentIcon, field.icon),
                 title=title,
-                parent=self,
+                parent=self.channel_group.view,
             )
         else:  # 默认为 text
             card = TextSettingCard(
@@ -247,7 +300,7 @@ class SettingPushInterface(VerticalScrollInterface):
                 title=title,
                 input_max_width=320,
                 input_placeholder=field.placeholder,
-                parent=self,
+                parent=self.channel_group.view,
             )
 
         card.setObjectName(var_name)
@@ -395,6 +448,8 @@ class SettingPushInterface(VerticalScrollInterface):
     def _update_notification_ui(self):
         """根据选择的通知方式更新界面"""
         selected_method = self.notification_method_opt.getValue()
+        if selected_method is not None:
+            self._ensure_channel_cards(str(selected_method))
 
         for method_name, method_cards in self.push_channel_cards.items():
             is_selected = (method_name == selected_method)
@@ -433,15 +488,12 @@ class SettingPushInterface(VerticalScrollInterface):
         self.proxy_opt.init_with_adapter(get_prop_adapter(config, 'proxy'))
         self.proxy_input_opt.init_with_adapter(get_prop_adapter(self.ctx.env_config, 'personal_proxy'))
 
-        # 动态初始化所有通知卡片
-        for channel in self.ctx.push_service.channels:
-            channel_id = channel.channel_id
-            for field in channel.config_schema:
-                var_name = self._get_channel_field_card_name(channel_id, field)
-                config_key = self.ctx.push_service.push_config.get_channel_config_key(channel_id, field.var_suffix)
-                card = getattr(self, var_name, None)
-                if card is not None:
-                    card.init_with_adapter(get_prop_adapter(config, config_key))
+        # 动态初始化当前已构建渠道的卡片
+        self._page_shown = True
+        for channel_id in list(self.push_channel_cards):
+            channel = self._get_channel(channel_id)
+            if channel is not None:
+                self._init_channel_card_adapters(channel)
 
         # 初始更新界面状态
         self._update_notification_ui()

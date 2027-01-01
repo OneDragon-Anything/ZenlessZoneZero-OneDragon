@@ -127,7 +127,7 @@ def visualize_calculate(mini_map, results: dict):
     # 创建大图，包含多个子图
     fig = plt.figure(figsize=(20, 16))
     fig.suptitle(get_title('小地图角度检测过程可视化', 'Minimap Angle Detection Process'),
-                 fontsize=16, fontweight='bold')
+                 fontsize=16)
 
     # 1. 原始图像和预处理
     ax1 = plt.subplot(3, 4, 1)
@@ -267,7 +267,7 @@ def visualize_calculate_sector_angle(mini_map: MatLike, results: dict):
     # 创建大图，包含多个子图
     fig = plt.figure(figsize=(20, 16))
     fig.suptitle(get_title('小地图扇形角度检测过程可视化', 'Minimap Sector Angle Detection Process'),
-                fontsize=16, fontweight='bold')
+                fontsize=16)
 
     # 1. 原始图像和预处理（与原方法相同）
     ax1 = plt.subplot(3, 4, 1)
@@ -373,9 +373,9 @@ def visualize_calculate_sector_angle(mini_map: MatLike, results: dict):
 
     # 添加角度标注
     plt.text(0.7*np.cos(left_rad), 0.7*np.sin(left_rad), f"{results['left_angle']:.1f}°",
-            fontsize=10, ha='center', va='center', color='red', fontweight='bold')
+            fontsize=10, ha='center', va='center', color='red')
     plt.text(0.7*np.cos(right_rad), 0.7*np.sin(right_rad), f"{results['right_angle']:.1f}°",
-            fontsize=10, ha='center', va='center', color='blue', fontweight='bold')
+            fontsize=10, ha='center', va='center', color='blue')
 
     plt.xlim(-1.2, 1.2)
     plt.ylim(-1.2, 1.2)
@@ -413,7 +413,7 @@ def visualize_calculate_sector_angle(mini_map: MatLike, results: dict):
     plt.axhline(y=0.6, color='green', linestyle='--', alpha=0.7, label=get_title('良好阈值', 'Good Threshold'))
 
     # 添加数值标签
-    plt.text(0, confidence + 0.05, f'{confidence:.3f}', ha='center', va='bottom', fontweight='bold')
+    plt.text(0, confidence + 0.05, f'{confidence:.3f}', ha='center', va='bottom')
     plt.legend()
     plt.grid(True, alpha=0.3)
 

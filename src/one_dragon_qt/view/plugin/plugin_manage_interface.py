@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from typing import TypeVar
@@ -17,10 +18,7 @@ from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QVBoxLayout, QWidget
 from qfluentwidgets import (
     CaptionLabel,
     FluentIcon,
-    InfoBar,
-    InfoBarPosition,
     LineEdit,
-    MessageBox,
     PrimaryPushButton,
     PushButton,
 )
@@ -30,10 +28,13 @@ from one_dragon.base.operation.application.plugin_import_service import (
     PluginPreviewInfo,
 )
 from one_dragon.base.operation.application.plugin_info import PluginInfo
+from one_dragon.base.operation.application.plugin_market import MarketPlugin
 from one_dragon.base.operation.one_dragon_context import OneDragonContext
 from one_dragon.utils.i18_utils import gt
 from one_dragon_qt.services.plugin_cover_service import PluginCoverService
 from one_dragon_qt.view.plugin.plugin_operation_mixin import PluginOperationMixin
+from one_dragon_qt.widgets.dwm_dialog import MessageBox
+from one_dragon_qt.widgets.info_bar import InfoBar, InfoBarPosition
 from one_dragon_qt.widgets.plugin_card import (
     BADGE_FAILED,
     BADGE_INSTALLED,
@@ -60,6 +61,9 @@ class PluginManageInterface(PluginOperationMixin, VerticalScrollInterface):
         parent: QWidget | None = None,
     ) -> None:
         self.init_plugin_operation(ctx, cover_service)
+        self._cards_signature: tuple | None = None
+        self._manage_items: list[tuple[str, str, Callable[[], PluginCard]]] = []
+        self._filtered_items: list[tuple[str, str, Callable[[], PluginCard]]] = []
 
         VerticalScrollInterface.__init__(
             self,
@@ -145,78 +149,76 @@ class PluginManageInterface(PluginOperationMixin, VerticalScrollInterface):
     # ------------------------------------------------------------------
 
     def refresh_cards(self) -> None:
-        """重建已安装插件卡片。"""
-        self.card_grid.clear()
-        self.reset_card_registry()
-
+        """重建已安装插件卡片；数据未变化时复用现有卡片。"""
         plugins = self.ctx.factory_manager.third_party_plugins
-        update_count = 0
-        subscribed_count = 0
-        cards: list[PluginCard] = []
+        failed_loads = self.failed_plugin_loads()
+        row_data: list[tuple[PluginInfo, MarketPlugin | None, bool, str]] = []
+        signature_rows: list[tuple] = []
         for plugin_info in plugins:
             entry = self.find_market_entry(plugin_info)
             subscribed = self.is_subscribed(plugin_info)
             update_version = self.pending_update_version(plugin_info, entry) if subscribed else ''
+            row_data.append((plugin_info, entry, subscribed, update_version))
+            cover_path = plugin_info.cover_path
+            cover_mtime = 0
+            if cover_path is not None:
+                try:
+                    cover_mtime = cover_path.stat().st_mtime_ns
+                except OSError:
+                    cover_mtime = 0
+            signature_rows.append((
+                plugin_info.app_id,
+                plugin_info.app_name,
+                plugin_info.version,
+                plugin_info.author,
+                plugin_info.is_dev,
+                plugin_info.has_both_copies,
+                str(plugin_info.plugin_dir or ''),
+                str(cover_path or ''),
+                cover_mtime,
+                entry.plugin_id if entry is not None else '',
+                entry.cover_url if entry is not None else '',
+                subscribed,
+                update_version,
+            ))
+        failed_signature = tuple((str(package_dir), reason) for package_dir, reason in failed_loads)
+        data_signature = (tuple(signature_rows), failed_signature)
+        if self._cards_signature == data_signature:
+            return
+
+        self.card_grid.clear()
+        self.reset_card_registry()
+
+        update_count = 0
+        subscribed_count = 0
+        items: list[tuple[str, str, Callable[[], PluginCard]]] = []
+        for plugin_info, entry, subscribed, update_version in row_data:
             if subscribed:
                 subscribed_count += 1
             if update_version:
                 update_count += 1
-            if update_version:
-                badge_text = gt('可更新 v{version}').format(version=update_version)
-                badge_kind = BADGE_UPDATE
-            elif subscribed:
-                badge_text = gt('已订阅')
-                badge_kind = BADGE_SUBSCRIBED
-            else:
-                badge_text = gt('已安装')
-                badge_kind = BADGE_INSTALLED
-
-            meta_parts = []
-            if plugin_info.version:
-                meta_parts.append(f'v{plugin_info.version}')
-            if plugin_info.author:
-                meta_parts.append(plugin_info.author)
-
             plugin_id = entry.plugin_id if entry is not None else plugin_info.app_id
-            card = self.make_card(
-                title=plugin_info.app_name,
-                meta_text=' · '.join(meta_parts),
-                seed=plugin_id,
-                cover=self.cover_for(
-                    plugin_id,
-                    entry.cover_url if entry is not None else '',
+            items.append((
+                plugin_info.app_name,
+                plugin_id,
+                partial(
+                    self._make_installed_card,
                     plugin_info,
+                    entry,
+                    subscribed,
+                    update_version,
                 ),
-                badge_text=badge_text,
-                badge_kind=badge_kind,
-                on_click=partial(self.open_installed_detail, plugin_info),
-                parent=self.card_grid,
-            )
-            if plugin_info.is_dev:
-                card.set_channels(CHANNEL_DEV, both=plugin_info.has_both_copies)
-            elif plugin_info.has_both_copies:
-                card.set_channels(CHANNEL_MARKET, both=True)
-            self.remember_card(
-                card, plugin_id, entry.cover_url if entry is not None else ''
-            )
-            self.card_grid.add_card(card)
-            cards.append(card)
+            ))
 
-        failed_loads = self.failed_plugin_loads()
         for package_dir, reason in failed_loads:
-            card = self.make_card(
-                title=package_dir.name,
-                meta_text=gt('加载失败，点击查看原因'),
-                seed=f'failed:{package_dir.name}',
-                badge_text=gt('加载失败'),
-                badge_kind=BADGE_FAILED,
-                on_click=partial(self.open_failed_detail, package_dir, reason),
-                parent=self.card_grid,
-            )
-            self.remember_card(card, f'failed:{package_dir.name}', '')
-            self.card_grid.add_card(card)
-            cards.append(card)
+            failed_key = f'failed:{package_dir}'
+            items.append((
+                package_dir.name,
+                failed_key,
+                partial(self._make_failed_card, package_dir, reason),
+            ))
 
+        self._manage_items = items
         if plugins or failed_loads:
             text = gt('已安装 {count} 个插件').format(count=len(plugins))
             if failed_loads:
@@ -228,13 +230,113 @@ class PluginManageInterface(PluginOperationMixin, VerticalScrollInterface):
         else:
             text = gt('还没有安装任何插件，去插件商店看看吧')
         self._set_status(text)
-        self.set_cards(cards)
+        self.set_card_filter(self._keyword)
+        self._cards_signature = data_signature
+
+    def _make_installed_card(
+        self,
+        plugin_info: PluginInfo,
+        entry: MarketPlugin | None,
+        subscribed: bool,
+        update_version: str,
+    ) -> PluginCard:
+        if update_version:
+            badge_text = gt('可更新 v{version}').format(version=update_version)
+            badge_kind = BADGE_UPDATE
+        elif subscribed:
+            badge_text = gt('已订阅')
+            badge_kind = BADGE_SUBSCRIBED
+        else:
+            badge_text = gt('已安装')
+            badge_kind = BADGE_INSTALLED
+
+        meta_parts = []
+        if plugin_info.version:
+            meta_parts.append(f'v{plugin_info.version}')
+        if plugin_info.author:
+            meta_parts.append(plugin_info.author)
+
+        plugin_id = entry.plugin_id if entry is not None else plugin_info.app_id
+        card = self.make_card(
+            title=plugin_info.app_name,
+            meta_text=' · '.join(meta_parts),
+            seed=plugin_id,
+            cover=self.cover_for(
+                plugin_id,
+                entry.cover_url if entry is not None else '',
+                plugin_info,
+            ),
+            badge_text=badge_text,
+            badge_kind=badge_kind,
+            on_click=partial(self.open_installed_detail, plugin_info),
+            parent=self.card_grid,
+        )
+        if plugin_info.is_dev:
+            card.set_channels(CHANNEL_DEV, both=plugin_info.has_both_copies)
+        elif plugin_info.has_both_copies:
+            card.set_channels(CHANNEL_MARKET, both=True)
+        self.remember_card(
+            card, plugin_id, entry.cover_url if entry is not None else ''
+        )
+        self.card_grid.add_card(card)
+        return card
+
+    def _make_failed_card(self, package_dir: Path, reason: str) -> PluginCard:
+        card = self.make_card(
+            title=package_dir.name,
+            meta_text=gt('加载失败，点击查看原因'),
+            seed=f'failed:{package_dir}',
+            badge_text=gt('加载失败'),
+            badge_kind=BADGE_FAILED,
+            on_click=partial(self.open_failed_detail, package_dir, reason),
+            parent=self.card_grid,
+        )
+        self.remember_card(card, f'failed:{package_dir}', '')
+        self.card_grid.add_card(card)
+        return card
+
+    def set_card_filter(self, keyword: str) -> None:
+        """按关键字过滤已安装插件并只创建当前页卡片。"""
+        self._keyword = (keyword or '').strip()
+        text = self._keyword.casefold()
+        if not text:
+            self._filtered_items = list(self._manage_items)
+        else:
+            self._filtered_items = [
+                item for item in self._manage_items if text in item[0].casefold()
+            ]
+        self._page_index = 0
+        self.update_paging()
+
+    def update_paging(self) -> None:
+        """按当前页创建/复用卡片，其余页不提前创建。"""
+        if not hasattr(self, '_pager'):
+            return
+        self._page_size = self._calc_page_size()
+        page_count = max(
+            1,
+            (len(self._filtered_items) + self._page_size - 1) // self._page_size,
+        )
+        self._page_index = max(0, min(self._page_index, page_count - 1))
+        self._pager.set_page_count(page_count)
+        self._pager.set_current_page(self._page_index)
+
+        start = self._page_index * self._page_size
+        page_cards: list[PluginCard] = []
+        for _title, key, factory in self._filtered_items[start:start + self._page_size]:
+            card = self._cards_by_key.get(key)
+            if card is None:
+                card = factory()
+                # 写任务期间翻页/搜索新建的卡片默认启用，需继承当前忙碌状态
+                card.set_enabled_state(not self._import_busy)
+            page_cards.append(card)
+        self._card_grid.apply_visible(page_cards)
 
     def set_controls_enabled(self, enabled: bool) -> None:
         self.import_btn.setEnabled(enabled)
         self.import_dir_btn.setEnabled(enabled)
         self.refresh_btn.setEnabled(enabled)
-        for card in self._all_cards:
+        for card in self._cards_by_key.values():
             card.set_enabled_state(enabled)
 
     def resizeEvent(self, event: QResizeEvent) -> None:

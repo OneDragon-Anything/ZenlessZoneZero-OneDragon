@@ -5,8 +5,6 @@ from qfluentwidgets import (
     BodyLabel,
     CaptionLabel,
     CheckBox,
-    MessageBoxBase,
-    SubtitleLabel,
 )
 
 from one_dragon.base.config.config_item import ConfigItem
@@ -20,6 +18,8 @@ from one_dragon_qt.services.download_queue_service import (
     ResourceDownloadTaskState,
 )
 from one_dragon_qt.widgets.combo_box import ComboBox
+from one_dragon_qt.widgets.dwm_dialog import MessageBoxBase
+from one_dragon_qt.widgets.label import SubtitleLabel
 
 
 def build_resource_source_options(env_config: EnvConfig) -> list[ConfigItem]:

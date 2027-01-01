@@ -1,6 +1,5 @@
 import os
 from enum import Enum
-from typing import List
 
 from one_dragon.base.config.config_item import ConfigItem
 from one_dragon.base.config.yaml_config import YamlConfig
@@ -74,11 +73,11 @@ class HollowZeroChallengeConfig(YamlConfig):
         self.update('auto_battle', new_value)
 
     @property
-    def resonium_priority(self) -> List[str]:
+    def resonium_priority(self) -> list[str]:
         return self.get('resonium_priority', [])
 
     @resonium_priority.setter
-    def resonium_priority(self, new_value: List[str]):
+    def resonium_priority(self, new_value: list[str]):
         self.update('resonium_priority', new_value)
 
     @property
@@ -86,11 +85,11 @@ class HollowZeroChallengeConfig(YamlConfig):
         return '\n'.join(self.resonium_priority)
 
     @property
-    def event_priority(self) -> List[str]:
+    def event_priority(self) -> list[str]:
         return self.get('event_priority', [])
 
     @event_priority.setter
-    def event_priority(self, new_value: List[str]):
+    def event_priority(self, new_value: list[str]):
         self.update('event_priority', new_value)
 
     @property
@@ -98,11 +97,11 @@ class HollowZeroChallengeConfig(YamlConfig):
         return '\n'.join(self.event_priority)
 
     @property
-    def target_agents(self) -> List[str]:
+    def target_agents(self) -> list[str]:
         return self.get('target_agents', [None, None, None])
 
     @target_agents.setter
-    def target_agents(self, new_value: List[str]):
+    def target_agents(self, new_value: list[str]):
         self.update('target_agents', new_value)
 
     @property
@@ -114,7 +113,7 @@ class HollowZeroChallengeConfig(YamlConfig):
         self.update('path_finding', new_value)
 
     @property
-    def go_in_1_step(self) -> List[str]:
+    def go_in_1_step(self) -> list[str]:
         """
         一步可达时前往
         :return:
@@ -122,11 +121,11 @@ class HollowZeroChallengeConfig(YamlConfig):
         return self.get('go_in_1_step', [])
 
     @go_in_1_step.setter
-    def go_in_1_step(self, new_value: List[str]):
+    def go_in_1_step(self, new_value: list[str]):
         self.update('go_in_1_step', new_value)
 
     @property
-    def waypoint(self) -> List[str]:
+    def waypoint(self) -> list[str]:
         """
         途经点
         :return:
@@ -134,11 +133,11 @@ class HollowZeroChallengeConfig(YamlConfig):
         return self.get('waypoint', [])
 
     @waypoint.setter
-    def waypoint(self, new_value: List[str]):
+    def waypoint(self, new_value: list[str]):
         self.update('waypoint', new_value)
 
     @property
-    def avoid(self) -> List[str]:
+    def avoid(self) -> list[str]:
         """
         避免
         :return:
@@ -146,7 +145,7 @@ class HollowZeroChallengeConfig(YamlConfig):
         return self.get('avoid', [])
 
     @avoid.setter
-    def avoid(self, new_value: List[str]):
+    def avoid(self, new_value: list[str]):
         self.update('avoid', new_value)
 
     @property
@@ -163,12 +162,20 @@ class HollowZeroChallengeConfig(YamlConfig):
 
 
 
-def get_all_hollow_zero_challenge_config(with_sample: bool = True) -> List[HollowZeroChallengeConfig]:
-    config_list: List[HollowZeroChallengeConfig] = []
+_CHALLENGE_CONFIG_NAMES_CACHE: dict[bool, tuple[int, tuple[str, ...]]] = {}
+"""按配置目录修改时间缓存的挑战配置名；仅改名/增删文件时目录 mtime 会变化。"""
+
+
+def get_all_hollow_zero_challenge_config_names(with_sample: bool = True) -> list[str]:
     dir_path = os_utils.get_path_under_work_dir('config', 'hollow_zero_challenge')
-    config_name_list = os.listdir(dir_path)
-    existed_module_set = set()
-    for config_name in config_name_list:
+    mtime_ns = os.stat(dir_path).st_mtime_ns
+    cached = _CHALLENGE_CONFIG_NAMES_CACHE.get(with_sample)
+    if cached is not None and cached[0] == mtime_ns:
+        return list(cached[1])
+
+    module_names: list[str] = []
+    existed_module_set: set[str] = set()
+    for config_name in sorted(os.listdir(dir_path)):
         if not config_name.endswith('.yml'):
             continue
         if config_name.endswith('.sample.yml'):
@@ -177,16 +184,24 @@ def get_all_hollow_zero_challenge_config(with_sample: bool = True) -> List[Hollo
             module_name = config_name[:-11]
         else:
             module_name = config_name[:-4]
-
         if module_name in existed_module_set:
             continue
         existed_module_set.add(module_name)
+        module_names.append(module_name)
 
+    names = tuple(module_names)
+    _CHALLENGE_CONFIG_NAMES_CACHE[with_sample] = (mtime_ns, names)
+    return list(names)
+
+
+def get_all_hollow_zero_challenge_config(with_sample: bool = True) -> list[HollowZeroChallengeConfig]:
+    config_list: list[HollowZeroChallengeConfig] = []
+    for module_name in get_all_hollow_zero_challenge_config_names(with_sample=with_sample):
         try:
             config = HollowZeroChallengeConfig(module_name)
             config_list.append(config)
         except Exception:
-            log.error('配置文件读取错误 跳过 %s', config_name)
+            log.error('配置文件读取错误 跳过 %s', module_name)
     return config_list
 
 
@@ -211,4 +226,4 @@ def get_hollow_zero_challenge_new_name() -> str:
         except Exception:
             pass
 
-    return '%s%02d' % (prefix, max_idx + 1)
+    return f'{prefix}{max_idx + 1:02d}'

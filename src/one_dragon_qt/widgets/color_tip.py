@@ -1,9 +1,18 @@
-from typing import Optional, List, Dict, Any
+from typing import Any, Dict, List, Optional
 
-from PySide6.QtCore import Qt, QSize, QTimer
-from PySide6.QtWidgets import QApplication, QWidget, QVBoxLayout, QHBoxLayout
-from qfluentwidgets import (FlyoutViewBase, TeachingTip, TeachingTipTailPosition,
-                            FluentIcon, SubtitleLabel, BodyLabel, TransparentToolButton, TransparentPushButton)
+from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QVBoxLayout, QWidget
+from qfluentwidgets import (
+    BodyLabel,
+    FluentIcon,
+    FlyoutViewBase,
+    TeachingTip,
+    TeachingTipTailPosition,
+    TransparentPushButton,
+    TransparentToolButton,
+)
+
+from one_dragon_qt.widgets.label import SubtitleLabel
 
 
 class ColorInfoWidget(QWidget):

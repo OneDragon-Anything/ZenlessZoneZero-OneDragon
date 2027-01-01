@@ -33,6 +33,7 @@ from one_dragon.utils.i18_utils import gt
 from one_dragon.utils.log_utils import log
 from one_dragon_qt.mixins.history_mixin import HistoryMixin
 from one_dragon_qt.utils.layout_utils import Margins
+from one_dragon_qt.widgets.column import PageColumn
 from one_dragon_qt.widgets.combo_box import ComboBox
 from one_dragon_qt.widgets.cv2_image import Cv2Image
 from one_dragon_qt.widgets.editable_combo_box import EditableComboBox
@@ -42,6 +43,7 @@ from one_dragon_qt.widgets.row import Row
 from one_dragon_qt.widgets.setting_card.multi_push_setting_card import (
     MultiPushSettingCard,
 )
+from one_dragon_qt.widgets.setting_card.setting_card_column import SettingCardColumn
 from one_dragon_qt.widgets.setting_card.switch_setting_card import SwitchSettingCard
 from one_dragon_qt.widgets.setting_card.text_setting_card import TextSettingCard
 from one_dragon_qt.widgets.teaching_tip import TeachingTip
@@ -64,6 +66,9 @@ class DevtoolsTemplateHelperInterface(VerticalScrollInterface, HistoryMixin):
         self.ctx: OneDragonContext = ctx
         self.chosen_template: TemplateInfo | None = None
         self.last_screen_dir: str | None = None  # 上一次选择的图片路径
+        # 模板下拉选项缓存；只在模板文件增删改后置空，避免每次显示页面都全盘扫描模板
+        self._template_config_list: list[ConfigItem] | None = None
+        self._point_table_signature: tuple | None = None
 
 
     def get_content_widget(self) -> QWidget:
@@ -85,13 +90,10 @@ class DevtoolsTemplateHelperInterface(VerticalScrollInterface, HistoryMixin):
     def _init_left_part(self) -> QWidget:
         scroll_area = FastScrollArea()
 
-        control_widget = QWidget()
-        control_layout = QVBoxLayout(control_widget)
-        control_layout.setContentsMargins(0, 0, 0, 0)
-        control_layout.setSpacing(6)
+        control_widget = PageColumn()
 
         btn_row = Row(spacing=6, margins=Margins(0, 0, 0, 0))
-        control_layout.addWidget(btn_row)
+        control_widget.add_widget(btn_row)
 
         self.existed_yml_btn = EditableComboBox()
         self.existed_yml_btn.setPlaceholderText(gt('选择已有'))
@@ -115,7 +117,7 @@ class DevtoolsTemplateHelperInterface(VerticalScrollInterface, HistoryMixin):
         btn_row.add_widget(self.cancel_btn)
 
         save_row = Row(spacing=6, margins=Margins(0, 0, 0, 0))
-        control_layout.addWidget(save_row)
+        control_widget.add_widget(save_row)
 
         save_row.add_stretch(1)
 
@@ -139,20 +141,23 @@ class DevtoolsTemplateHelperInterface(VerticalScrollInterface, HistoryMixin):
         self.save_mask_btn.clicked.connect(self._on_save_mask_clicked)
         save_row.add_widget(self.save_mask_btn)
 
+        cards = SettingCardColumn(parent=control_widget)
+        control_widget.add_widget(cards)
+
         self.template_sub_dir_opt = TextSettingCard(icon=FluentIcon.HOME, title='画面')
         self.template_sub_dir_opt.line_edit.setFixedWidth(240)
         self.template_sub_dir_opt.value_changed.connect(self._on_template_sub_dir_changed)
-        control_layout.addWidget(self.template_sub_dir_opt)
+        cards.v_layout.addWidget(self.template_sub_dir_opt)
 
         self.template_id_opt = TextSettingCard(icon=FluentIcon.HOME, title='模板ID')
         self.template_id_opt.line_edit.setFixedWidth(240)
         self.template_id_opt.value_changed.connect(self._on_template_id_changed)
-        control_layout.addWidget(self.template_id_opt)
+        cards.v_layout.addWidget(self.template_id_opt)
 
         self.template_name_opt = TextSettingCard(icon=FluentIcon.HOME, title='模板名称')
         self.template_name_opt.line_edit.setFixedWidth(240)
         self.template_name_opt.value_changed.connect(self._on_template_name_changed)
-        control_layout.addWidget(self.template_name_opt)
+        cards.v_layout.addWidget(self.template_name_opt)
 
         self.h_move_input = LineEdit()
         self.h_move_input.setPlaceholderText(gt('横'))
@@ -169,7 +174,7 @@ class DevtoolsTemplateHelperInterface(VerticalScrollInterface, HistoryMixin):
 
         self.move_opt = MultiPushSettingCard(icon=FluentIcon.MOVE, title='微调',
                                              btn_list=[self.h_move_input, self.v_move_input, self.move_btn])
-        control_layout.addWidget(self.move_opt)
+        cards.v_layout.addWidget(self.move_opt)
 
         self.template_shape_opt = ComboBox()
         shape_items = [shape.value for shape in TemplateShapeEnum]
@@ -186,11 +191,11 @@ class DevtoolsTemplateHelperInterface(VerticalScrollInterface, HistoryMixin):
             btn_list=[self.template_shape_opt, self.shape_help_btn]
         )
 
-        control_layout.addWidget(self.template_shape_help_opt)
+        cards.v_layout.addWidget(self.template_shape_help_opt)
 
         self.auto_mask_opt = SwitchSettingCard(icon=FluentIcon.HOME, title='自动生成掩码')
         self.auto_mask_opt.value_changed.connect(self._on_auto_mask_changed)
-        control_layout.addWidget(self.auto_mask_opt)
+        cards.v_layout.addWidget(self.auto_mask_opt)
 
         self.point_table = TableWidget()
         self.point_table.setBorderVisible(True)
@@ -207,9 +212,7 @@ class DevtoolsTemplateHelperInterface(VerticalScrollInterface, HistoryMixin):
         ])
         self.point_table.cellChanged.connect(self._on_point_table_cell_changed)
         self.point_table.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
-        control_layout.addWidget(self.point_table)
-
-        control_layout.addStretch(1)
+        control_widget.add_widget(self.point_table)
 
         scroll_area.setWidget(control_widget)
         return scroll_area
@@ -346,17 +349,38 @@ class DevtoolsTemplateHelperInterface(VerticalScrollInterface, HistoryMixin):
         self._update_all_image_display()
         self._update_point_table_display()
 
+    def _invalidate_template_options(self) -> None:
+        """模板文件发生增删改后丢弃下拉缓存，下次刷新重新扫描磁盘。"""
+        self._template_config_list = None
+
+    @staticmethod
+    def _template_key(sub_dir: str, template_id: str) -> str:
+        return f'{sub_dir}:{template_id}'
+
     def _update_existed_yml_options(self) -> None:
         """
         更新已有的yml选项
         :return:
         """
-        template_info_list: list[TemplateInfo] = self.ctx.template_loader.get_all_template_info_from_disk(need_raw=False, need_config=True)
-        config_list: list[ConfigItem] = [
-            ConfigItem(label=template_info.template_name, value=template_info)
-            for template_info in template_info_list
-        ]
-        self.existed_yml_btn.set_items(config_list, self.chosen_template)
+        if self._template_config_list is None:
+            template_info_list: list[TemplateInfo] = self.ctx.template_loader.get_all_template_info_from_disk(need_raw=False, need_config=True)
+            # 只缓存标识与名称，编辑时按标识从磁盘重建实例，避免编辑会话写回选项缓存
+            self._template_config_list = [
+                ConfigItem(
+                    label=template_info.template_name,
+                    value=self._template_key(template_info.sub_dir, template_info.template_id),
+                )
+                for template_info in template_info_list
+            ]
+        target_value = (
+            None if self.chosen_template is None
+            else self._template_key(self.chosen_template.sub_dir, self.chosen_template.template_id)
+        )
+        self.existed_yml_btn.set_items(self._template_config_list, target_value)
+
+    def _invalidate_point_table_signature(self) -> None:
+        """原地修改点位后清掉签名，避免撤销撞旧签名跳过表格重建。"""
+        self._point_table_signature = None
 
     def _update_point_table_display(self):
         """
@@ -366,6 +390,11 @@ class DevtoolsTemplateHelperInterface(VerticalScrollInterface, HistoryMixin):
         self.point_table.blockSignals(True)
         point_list: list[Point] = [] if self.chosen_template is None else self.chosen_template.point_list
         point_cnt = len(point_list)
+        signature = tuple((point_item.x, point_item.y) for point_item in point_list)
+        if signature == self._point_table_signature:
+            self.point_table.blockSignals(False)
+            return
+        self._point_table_signature = signature
         self.point_table.setRowCount(point_cnt)
 
         # 如果没有数据行，隐藏表格；否则显示表格
@@ -519,7 +548,13 @@ class DevtoolsTemplateHelperInterface(VerticalScrollInterface, HistoryMixin):
         :param idx:
         :return:
         """
-        self.chosen_template: TemplateInfo = self.existed_yml_btn.items[idx].userData
+        if idx < 0 or idx >= len(self.existed_yml_btn.items):
+            return
+        key = self.existed_yml_btn.items[idx].userData
+        if not isinstance(key, str) or ':' not in key:
+            return
+        sub_dir, template_id = key.split(':', 1)
+        self.chosen_template = TemplateInfo(sub_dir, template_id)
         self._update_whole_display()
 
     def _on_create_clicked(self):
@@ -553,6 +588,7 @@ class DevtoolsTemplateHelperInterface(VerticalScrollInterface, HistoryMixin):
             return
 
         self.chosen_template.save_config()
+        self._invalidate_template_options()
         self._update_existed_yml_options()
 
     def _on_save_raw_clicked(self) -> None:
@@ -564,6 +600,7 @@ class DevtoolsTemplateHelperInterface(VerticalScrollInterface, HistoryMixin):
             return
 
         self.chosen_template.save_raw()
+        self._invalidate_template_options()
         self._update_existed_yml_options()
 
     def _on_save_mask_clicked(self) -> None:
@@ -575,6 +612,7 @@ class DevtoolsTemplateHelperInterface(VerticalScrollInterface, HistoryMixin):
             return
 
         self.chosen_template.save_mask()
+        self._invalidate_template_options()
         self._update_existed_yml_options()
 
     def _on_clear_points_clicked(self) -> None:
@@ -601,6 +639,7 @@ class DevtoolsTemplateHelperInterface(VerticalScrollInterface, HistoryMixin):
             return
         self.chosen_template.delete()
         self.chosen_template = None
+        self._invalidate_template_options()
         self._update_whole_display()
 
     def _on_cancel_clicked(self) -> None:
@@ -738,6 +777,7 @@ class DevtoolsTemplateHelperInterface(VerticalScrollInterface, HistoryMixin):
                     'old_points': [Point(p.x, p.y) for p in self.chosen_template.point_list]
                 })
                 self.chosen_template.remove_point_by_idx(row_idx)
+                self._invalidate_point_table_signature()
                 self.point_table.removeRow(row_idx)
                 self._update_all_image_display()
 
@@ -766,6 +806,7 @@ class DevtoolsTemplateHelperInterface(VerticalScrollInterface, HistoryMixin):
                     'old_points': [Point(p.x, p.y) for p in self.chosen_template.point_list]
                 })
                 self.chosen_template.point_list[row] = new_point
+                self._invalidate_point_table_signature()
                 self.chosen_template.point_updated = True
                 self._update_all_image_display()
 
@@ -936,6 +977,7 @@ class DevtoolsTemplateHelperInterface(VerticalScrollInterface, HistoryMixin):
         """应用撤回操作"""
         if self.chosen_template is None:
             return
+        self._invalidate_point_table_signature()
 
         # 恢复到记录的旧状态
         self.chosen_template.point_list = [Point(p.x, p.y) for p in change_record['old_points']]
@@ -947,6 +989,7 @@ class DevtoolsTemplateHelperInterface(VerticalScrollInterface, HistoryMixin):
         """应用恢复操作"""
         if self.chosen_template is None:
             return
+        self._invalidate_point_table_signature()
 
         change_type = change_record['type']
 
