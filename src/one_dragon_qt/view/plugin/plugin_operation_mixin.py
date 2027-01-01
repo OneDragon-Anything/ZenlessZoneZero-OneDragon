@@ -29,6 +29,7 @@ from one_dragon.base.operation.application.plugin_import_service import (
 from one_dragon.base.operation.application.plugin_info import PluginInfo, PluginSource
 from one_dragon.base.operation.application.plugin_market import (
     MarketPlugin,
+    MarketRelease,
     MarketSnapshot,
     PluginMarketService,
 )
@@ -47,6 +48,7 @@ from one_dragon.utils.log_utils import log
 from one_dragon.utils.plugin_module_loader import DEV_PLUGIN_DIR_NAME, find_git_repo
 from one_dragon_qt.services.download_queue_service import (
     DownloadQueueService,
+    ResourceChangelogEntry,
     ResourceDownloadSpec,
     ResourceDownloadTaskState,
 )
@@ -379,6 +381,39 @@ class PluginOperationMixin:
         if ignored and ignored == entry.latest_version:
             return ''
         return entry.latest_version
+
+    @staticmethod
+    def update_changelog(
+        entry: MarketPlugin,
+        installed_version: str,
+    ) -> list[ResourceChangelogEntry]:
+        """返回从已安装版本更新到市场最新版本跨过的各版本日志，新版本在前。
+
+        取已安装版本 < v ≤ 最新版本的发布，不含已安装版本本身；历史发布里缺最新版本时
+        补上最新版本。所有版本都没有日志正文时返回空列表，界面据此不显示入口。
+        """
+        latest = entry.latest
+        if latest is None:
+            return []
+        picked: dict[str, MarketRelease] = {}
+        for release in [*entry.releases, latest]:
+            if (
+                PluginOperationMixin._is_newer(release.version, installed_version)
+                and not PluginOperationMixin._is_newer(release.version, latest.version)
+            ):
+                picked.setdefault(release.version, release)
+        # 能进区间的版本号都已通过 _is_newer 的解析，这里排序不会抛 InvalidVersion
+        releases = sorted(picked.values(), key=lambda item: version.parse(item.version), reverse=True)
+        if not any(release.changelog_html for release in releases):
+            return []
+        return [
+            ResourceChangelogEntry(
+                version=release.version,
+                published_at=release.published_at,
+                html=release.changelog_html,
+            )
+            for release in releases
+        ]
 
     @staticmethod
     def _is_newer(new_ver: str | None, old_ver: str | None) -> bool:
