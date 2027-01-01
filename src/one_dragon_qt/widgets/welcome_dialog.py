@@ -21,6 +21,10 @@ class WelcomeDialog(MessageBoxBase):
         else:
             content_label = LargeTitleLabel(self)
             content_label.setText("This software is completely <font color='red'>Open Source and Free</font><br>\nDo not purchase from <font color='red'>Third-party Channels</font><br>\nBeware of <font color='red'>Scams and Account Theft</font>")
+            # 英文警示较长，为换行后的正文留足高度，避免被下方说明遮住。
+            content_label.setWordWrap(True)
+            content_label.setFixedWidth(720)
+            content_label.setMinimumHeight(content_label.heightForWidth(content_label.width()))
         self.viewLayout.addWidget(content_label)
 
         self._setup_buttons()

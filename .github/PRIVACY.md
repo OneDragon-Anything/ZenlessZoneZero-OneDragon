@@ -1,12 +1,12 @@
 # **ZenlessZoneZero-OneDragon 隐私政策**
 
-**最后更新日期：** 2025年10月15日
+**最后更新日期：** 2026年12月31日
 
 ## **引言**
 
 欢迎使用 ZenlessZoneZero-OneDragon（以下简称“本软件”）。我们深知个人信息对您的重要性，并致力于保护您的隐私。本隐私政策旨在说明作为一款开源的游戏自动化工具，我们如何处理您的信息。
 
-请在使用本软件前，仔细阅读并充分理解本政策。使用本软件即表示您已同意本政策的全部内容。
+请在使用本软件前仔细阅读本政策。使用统计默认关闭，您可以单独决定是否参与。
 
 ### **一、收集的信息及使用目的**
 
@@ -16,10 +16,11 @@
   * **信息内容**：您为使用自动化功能而设置的运行参数配置。
   * **使用目的**：用于实现游戏自动登录、执行自动化任务等核心功能。
   * **保存位置**：仅保存在您的本地设备上。
-* * **运行记录数据**：
-  * **信息内容**：匿名的运行时错误日志、性能指标及基本的用户操作记录。
-  * **使用目的**：用于调试程序错误、优化软件性能、改善用户体验。
-  * **保存位置**：阿里云日志服务。最多保留14天。
+* **可选使用统计**
+  * **如何选择**　您可以在「设置 → 脚本环境 → 使用统计（可选）」开启或关闭，也可以在 `config/telemetry.yml` 将顶层 `enabled` 设为 `true` 或 `false`。此设置对同一安装下的所有游戏账号生效。开启后从下一次初始化起生效，关闭后停止发送，包括本次关闭事件。关闭不影响自动化功能。
+  * **统计内容**　启动和关闭时分别发送事件名（`event_name`）、随机安装标识（`user_id`）、随机会话标识（`session_id`）、程序版本（`app_version`）、代码提交版本（`commit_version`）、启动器版本（`launcher_version`）、系统平台（`platform`）和 UTC 时间（`timestamp`）。关闭事件还包含本次运行秒数（`session_duration_seconds`）。
+  * **标识和用途**　安装标识随机生成，保存在上述本地文件的 `install_id` 中。它可关联同一安装的不同会话，用于统计活跃安装数、版本分布与使用时长。会话标识每次重新生成。这两类事件不包含主机名、游戏账号、密码、配置内容、截图或错误日志。
+  * **保存位置与期限**　统计事件由阿里云日志服务（SLS）处理，按本政策最多保留 14 天。关闭开关只影响后续发送，本地安装标识保留。有关已提交数据的请求，请按第七条联系项目维护者。
 
 ### **二、信息的共享、转让与公开披露**
 
@@ -27,7 +28,7 @@
 
 1. **获得您的明确同意**：在获取您的明确授权后，我们才会与其他方共享您的信息。
 2. **法定情形下的披露**：根据法律法规的规定、司法机关或行政机关的强制性要求，我们可能会对外披露您的信息。
-3. **功能所需的服务提供商**：为实现特定功能（如错误追踪），我们可能会接入第三方服务。详情请参阅文末的“第三方服务列表”。
+3. **功能所需的服务提供商**　部分功能使用第三方服务，详见文末的“第三方服务列表”。
 4. **与游戏服务器通信**：本软件在运行时需要与游戏官方服务器进行通信，相关数据传输将遵循游戏官方的网络及隐私政策。
 
 ### **三、您的权利**
@@ -76,21 +77,21 @@
 2. **文件下载加速**
    * **服务商**：ghfast.top
    * **目的**：为中国大陆用户提供GitHub相关文件的代理加速下载服务。
-3. **错误日志**
-   * **服务商**：阿里云日志服务（SLS）
-   * **收集信息**：设备信息、错误日志信息。
-   * **目的**：帮助我们并分析程序错误，以提升软件稳定性。
+3. **可选使用统计**
+   * **服务商**　阿里云日志服务（SLS）
+   * **收集信息**　第一条所列启动和关闭事件字段。
+   * **目的**　统计活跃安装数、版本分布与使用时长。
    * **隐私政策链接**：[阿里云法律协议及隐私政策](https://terms.aliyun.com/legal-agreement/terms/suit_bu1_ali_cloud/suit_bu1_ali_cloud202112131013_69952.html)
 
 # **ZenlessZoneZero-OneDragon Privacy Policy**
 
-**Last Updated:** October 15, 2025
+**Last Updated** December 31, 2026
 
 ## **Introduction**
 
 Welcome to ZenlessZoneZero-OneDragon (hereinafter referred to as "the Software"). We understand the importance of personal information to you and are committed to protecting your privacy. This Privacy Policy is intended to explain how we, as an open-source game automation tool, handle your information.
 
-Please read and fully understand this policy before using the Software. By using the Software, you agree to the entire contents of this policy.
+Please read this policy before using the Software. Usage statistics are off by default. You can decide separately whether to participate.
 
 ### **I. Information We Collect and Its Purpose**
 
@@ -100,10 +101,11 @@ To ensure the proper functioning and continuous optimization of the Software, we
   * **Information Content**: Operational parameter configurations you set to use automation features.
   * **Purpose of Use**: To implement core functions such as automatic game login and execution of automated tasks.
   * **Storage Location**: Stored only on your local device.
-* **Runtime Record Data**:
-  * **Information Content**: Anonymous runtime error logs, performance metrics, and basic user operation records.
-  * **Purpose of Use**: Used for debugging program errors, optimizing software performance, and improving user experience.
-  * **Storage Location**: Alibaba Cloud Log Service. Retained for up to 14 days.
+* **Optional usage statistics**
+  * In **Settings → Script Environment → Usage statistics (optional)**, turn sharing on or off. You may also set the top-level `enabled` field in `config/telemetry.yml` to `true` or `false`. This setting applies to all game accounts in the installation. Enabling takes effect on the next initialization. Turning it off stops further events, including the current shutdown event. Automation works with sharing turned off.
+  * Launch and shutdown events include the event name (`event_name`), random installation ID (`user_id`), random session ID (`session_id`), app version (`app_version`), commit version (`commit_version`), launcher version (`launcher_version`), operating system family (`platform`) and UTC time (`timestamp`). Shutdown events also include the duration of the session in seconds (`session_duration_seconds`).
+  * The random installation ID is stored locally as `install_id` in the same file. It links sessions of the same installation to measure active installations, version distribution and usage duration. Each session gets a new ID. Neither event includes your hostname, game account, password, configuration contents, screenshots or error logs.
+  * Alibaba Cloud Log Service (SLS) processes these events. This policy limits retention to 14 days. Turning sharing off stops future events and keeps the local installation ID. For requests about previously submitted data, contact the maintainers as described in Section VII.
 
 ### **II. Sharing, Transfer, and Public Disclosure of Information**
 
@@ -111,7 +113,7 @@ We are obligated to maintain the confidentiality of your information and promise
 
 1. **With Your Explicit Consent**: We will only share your information with other parties after obtaining your explicit authorization.
 2. **Disclosure under Legal Requirements**: We may disclose your information as required by laws and regulations, or by mandatory requests from judicial or administrative authorities.
-3. **Service Providers for Essential Functions**: To implement specific features (such as error tracking), we may integrate third-party services. Please refer to the "Third-Party Service List" at the end of this document for details.
+3. **Service providers** Some features use third-party services. See the list at the end of this document.
 4. **Communication with Game Servers**: The Software needs to communicate with official game servers during operation. Related data transmission will adhere to the official network and privacy policies of the game.
 
 ### **III. Your Rights**
@@ -160,8 +162,7 @@ Certain features of this Software may be provided by third-party SDKs or service
 2. **File Download Acceleration**
    * **Provider**: ghfast.top
    * **Purpose**: To provide a proxy download acceleration service for GitHub-related files for users in mainland China.
-3. **Error Log**
-   * **Provider**: Alibaba Cloud Log Service (SLS)
-   * **Information Collected**: Device information, error log information.
-   * **Purpose**: To help us analyze program errors to improve software stability.
+3. **Optional usage statistics**
+   * Alibaba Cloud Log Service (SLS) processes the launch and shutdown fields in Section I.
+   * The project uses these events to measure active installations, version distribution and usage duration.
    * **Privacy Policy Link**: [Alibaba Cloud Legal & Privacy Policy](https://terms.aliyun.com/legal-agreement/terms/suit_bu1_ali_cloud/suit_bu1_ali_cloud202112131013_69952.html)

@@ -260,8 +260,15 @@ try:
         def _check_first_run(self):
             """首次运行时显示防倒卖弹窗"""
             if self.ctx.env_config.is_first_run:
+                from qfluentwidgets import BodyLabel
+
                 from one_dragon_qt.widgets.welcome_dialog import WelcomeDialog
+
                 dialog = WelcomeDialog(self, gt('欢迎使用绝区零一条龙'))
+                notice = BodyLabel(gt('使用统计默认关闭。若愿意分享随机安装和会话标识、版本、平台、启动和关闭时间及运行时长，可在「设置 → 脚本环境」中开启。'), dialog)
+                notice.setMaximumWidth(660)
+                notice.setWordWrap(True)
+                dialog.viewLayout.addWidget(notice)
                 if dialog.exec():
                     self.ctx.env_config.is_first_run = False
 
