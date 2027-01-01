@@ -15,7 +15,10 @@ from zzz_od.operation.zzz_operation import ZOperation
 
 class TransportByCompendium(ZOperation):
 
-    def __init__(self, ctx: ZContext, tab_name: str, category_name: str, mission_type_name: str | None = None):
+    def __init__(
+        self, ctx: ZContext, tab_name: str, category_name: str, mission_type_name: str | None = None,
+        *, auto_confirm_story_warning: bool = False,
+    ):
         """
         使用快捷手册传送 最后不会等待加载完毕
         :param ctx:
@@ -32,6 +35,7 @@ class TransportByCompendium(ZOperation):
         self.tab_name: str = tab_name
         self.category_name: str = category_name
         self.mission_type_name: str | None = mission_type_name
+        self.auto_confirm_story_warning = auto_confirm_story_warning
         if self.mission_type_name == '自定义模板':  # 没法直接传送到自定义
             self.mission_type_name = '基础材料'
 
@@ -69,7 +73,9 @@ class TransportByCompendium(ZOperation):
         if mission_type is None:
             return self.round_fail(status=f'非法的副本分类 {self.mission_type_name}')
 
-        op = CompendiumChooseMissionType(self.ctx, mission_type)
+        op = CompendiumChooseMissionType(
+            self.ctx, mission_type, auto_confirm_story_warning=self.auto_confirm_story_warning,
+        )
         return self.round_by_op_result(op.execute())
 
 

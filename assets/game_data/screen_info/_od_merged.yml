@@ -1174,6 +1174,60 @@
     template_sub_dir: compendium
     template_id: battery
     template_match_threshold: 0.7
+  - area_name: 恶名狩猎-剧情提醒
+    area_type: text
+    pc_rect:
+    - 412
+    - 481
+    - 1490
+    - 555
+    text: 此关卡内的敌人和游戏剧情有较大关联
+    lcs_percent: 1.0
+  - area_name: 恶名狩猎-进入关卡
+    area_type: text
+    pc_rect:
+    - 411
+    - 512
+    - 700
+    - 559
+    text: 仍要进入该关卡吗
+    lcs_percent: 1.0
+  - area_name: 恶名狩猎-不再提示
+    area_type: text
+    pc_rect:
+    - 917
+    - 562
+    - 1032
+    - 607
+    text: 不再提示
+    lcs_percent: 1.0
+  - area_name: 恶名狩猎-剧情确认
+    area_type: text
+    pc_rect:
+    - 1066
+    - 664
+    - 1194
+    - 721
+    text: 确认
+    lcs_percent: 1.0
+  - area_name: 传送提示
+    area_type: text
+    pc_rect:
+    - 829
+    - 489
+    - 1080
+    - 554
+    text: 是否立即传送
+    lcs_percent: 1.0
+  - area_name: 恶名狩猎-消耗提示
+    area_type: text
+    pc_rect:
+    - 410
+    - 475
+    - 1510
+    - 561
+    text: 消耗
+    lcs_percent: 1.0
 - screen_id: compendium_combat
   screen_name: 快捷手册-作战
   pc_alt: false
