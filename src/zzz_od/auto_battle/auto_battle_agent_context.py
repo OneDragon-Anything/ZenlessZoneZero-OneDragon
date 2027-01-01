@@ -301,17 +301,8 @@ class TeamInfo:
             if pos in (2, 3) or target is not self._assist_target:
                 self._assist_prev = pos == 3
                 self._assist_target = target
-            if target is not None:
-                if not pos:
-                    # 优先补齐缺失头像，不把未确认的角色扩展成第四个队员。
-                    pos_to_fill = next((i for i, item in enumerate(self.agent_list) if item.agent is None), None)
-                    if pos_to_fill is not None:
-                        self.agent_list[pos_to_fill] = AgentInfo(target)
-                    elif len(self.agent_list) < 3:
-                        self.agent_list.append(AgentInfo(target))
-                    else:
-                        self.agent_list[0] = AgentInfo(target)
-                offset = self.get_agent_pos(target) - 1
+            if pos:
+                offset = pos - 1
                 self.agent_list = self.agent_list[offset:] + self.agent_list[:offset]
                 self.agent_update_time = max(self.agent_update_time, update_time)
             return self._assist_prev, pos, report

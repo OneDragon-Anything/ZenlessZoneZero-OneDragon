@@ -525,7 +525,7 @@ class AutoBattleContext:
         target = self.agent_context.get_quick_assist_target()
         start_time = time.time()
         prev, pos, report = self.agent_context.team_info.prepare_quick_assist(target, start_time)
-        records = self.agent_context._get_agent_state_records(start_time, switch=True) if target else []
+        records = self.agent_context._get_agent_state_records(start_time, switch=True) if pos else []
         controller = self.ctx.controller
         controller.btn_tap(controller.action_keys['switch_prev' if prev else 'switch_next'])
         finish_time = time.time()
