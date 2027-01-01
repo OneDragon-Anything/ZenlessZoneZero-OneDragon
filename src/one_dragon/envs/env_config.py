@@ -340,6 +340,25 @@ class EnvConfig(YamlConfig):
         self.update('env_source', new_value)
 
     @property
+    def last_env_source(self) -> str:
+        """最近成功的环境源 ID，独立于用户选择的地址。"""
+        return self.get('last_env_source', '')
+
+    @last_env_source.setter
+    def last_env_source(self, source_id: str) -> None:
+        self.update('last_env_source', source_id)
+
+    def get_env_source_candidates(self) -> list[tuple[str, str]]:
+        """按当前选择、最近成功、配置顺序返回去重的 (地址, 源 ID)。"""
+        sources = {
+            item.value.rstrip('/'): item.source_id
+            for item in self.repo_config.get_source_values('env_source')
+        }
+        last = next((url for url, key in sources.items() if key == self.last_env_source), '')
+        urls = dict.fromkeys((self.env_source.rstrip('/'), last, *sources))
+        return [(url, sources.get(url, '')) for url in urls if url]
+
+    @property
     def pip_trusted_host(self) -> str:
         """
         pip源的可信主机
