@@ -43,11 +43,16 @@ class WorldPatrolApp(ZApplication):
 
         self.route_list: list[WorldPatrolRoute] = []
         self.route_idx: int = 0
+        self._route_failures: list[str] = []
 
     @operation_node(name='初始化', is_start_node=True)
     def init_world_patrol(self) -> OperationRoundResult:
         self.ctx.auto_battle_context.init_auto_op(self.config.auto_battle)
 
+        # 续跑只沿用已完成的路线记录，重新检查本次选择的路线。
+        self.route_list.clear()
+        self.route_idx = 0
+        self._route_failures.clear()
         self.ctx.world_patrol_service.load_data()
         for area in self.ctx.world_patrol_service.area_list:
             self.route_list.extend(self.ctx.world_patrol_service.get_world_patrol_routes_by_area(area))
@@ -138,6 +143,11 @@ class WorldPatrolApp(ZApplication):
             log.info(f'开始第 {self.run_record.current_round}/{self.run_record.total_rounds} 轮锄大地')
 
         if self.route_idx >= len(self.route_list):
+            if self._route_failures:
+                return self.round_fail(
+                    status=f'本轮路线失败 {len(self._route_failures)}/{len(self.route_list)}，'
+                           f'首条失败路线：{self._route_failures[0]}'
+                )
             return self.round_success(status='路线已全部完成')
 
         route: WorldPatrolRoute = self.route_list[self.route_idx]
@@ -181,10 +191,11 @@ class WorldPatrolApp(ZApplication):
                     attempt_idx += 1
                     continue
 
-                self.route_idx += 1
                 if action == WorldPatrolConfig.UI_DISAPPEAR_RESTART_RETRY:
-                    return self.round_wait(status=f'界面消失重试耗尽，已重开游戏并跳过路线 {route.full_id}')
-                return self.round_wait(status=f'界面消失已重开游戏并跳过路线 {route.full_id}')
+                    fail_status = '界面消失重试耗尽，已重开游戏并跳过路线'
+                else:
+                    fail_status = '界面消失，已重开游戏并跳过路线'
+                break
 
             if _is_stuck_over_limit_status(result.status):
                 # 「单条路线重试上限」是硬上限：还有额度就传送回当前路线起点重跑，额度用完则跳过该路线
@@ -202,13 +213,14 @@ class WorldPatrolApp(ZApplication):
             fail_status = result.status
             break
 
+        self.route_idx += 1
         if route_finished:
             self.run_record.add_record(route.full_id)
-            self.route_idx += 1
             return self.round_wait(status=f'完成路线 {route.full_id}')
-        else:
-            self.route_idx += 1
-            return self.round_wait(status=f'路线失败 {fail_status} {route.full_id}')
+
+        failure = f'{route.full_id}（{fail_status or "未返回失败原因"}）'
+        self._route_failures.append(failure)
+        return self.round_wait(status=f'路线失败 {failure}')
 
     @node_from(from_name='执行路线', status='路线已全部完成')
     @operation_node(name='轮次结束判定')
