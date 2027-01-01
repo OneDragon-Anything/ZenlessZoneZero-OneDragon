@@ -1,5 +1,8 @@
 from cv2.typing import MatLike
 
+from one_dragon.base.operation.application.application_run_context import (
+    WorldRecoveryRetry,
+)
 from one_dragon.base.operation.operation_edge import node_from
 from one_dragon.base.operation.operation_node import operation_node
 from one_dragon.base.operation.operation_round_result import OperationRoundResult
@@ -50,6 +53,12 @@ class BackToNormalWorld(ZOperation):
         识别游戏画面
         :return:
         """
+        recovery = self.ctx.run_context.try_recover_world(self.last_screenshot, self.last_screenshot_time)
+        if isinstance(recovery, WorldRecoveryRetry):
+            return self.round_wait(recovery.status, wait=0.2)
+        if recovery is not None:
+            return self.round_by_op_result(recovery)
+
         screen_name_list = ['大世界-普通', '大世界-勘域']
         current_screen = self.check_and_update_current_screen()
         if current_screen in screen_name_list:
@@ -70,7 +79,10 @@ class BackToNormalWorld(ZOperation):
 
         mini_map = self.ctx.world_patrol_service.cut_mini_map(self.last_screenshot)
         if mini_map.play_mask_found:
-            return self.round_success(status='发现地图')
+            # 玩法局内也可能显示小地图。尚未确认落点时不要继续点退出或确认。
+            if self.allow_battle:  # 3D 地图传送专用，调用方还需要核对落点并更新小地图缓存。
+                return self.round_success(status='发现地图')
+            return self.round_retry('仅发现小地图，等待大世界画面', wait=1)
 
         # 核对完整入口词，避免把“迷宫诡域”的单个“域”当作返回入口。
         area = self.ctx.screen_loader.get_area('画面-通用', '左上角-区域')

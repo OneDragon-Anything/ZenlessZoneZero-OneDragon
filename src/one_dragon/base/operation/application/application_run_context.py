@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -10,11 +11,14 @@ from one_dragon.base.debug.fault_records import record_system_fault
 from one_dragon.base.operation.context_event_bus import ContextEventBus
 from one_dragon.base.operation.notify_pool import NotifyPool
 from one_dragon.base.operation.operation_base import OperationResult
+from one_dragon.base.screen import screen_utils
 from one_dragon.utils import thread_utils
 from one_dragon.utils.i18_utils import gt
 from one_dragon.utils.log_utils import log
 
 if TYPE_CHECKING:
+    from cv2.typing import MatLike
+
     from one_dragon.base.operation.application.application_config import (
         ApplicationConfig,
     )
@@ -24,6 +28,13 @@ if TYPE_CHECKING:
     from one_dragon.base.operation.application_base import Application
     from one_dragon.base.operation.application_run_record import AppRunRecord
     from one_dragon.base.operation.one_dragon_context import OneDragonContext
+
+
+class WorldRecoveryRetry(OperationResult):
+    """暂停前的入口图已失效，调用方须在下一轮用自己的新图继续。"""
+
+    def __init__(self) -> None:
+        super().__init__(False, '恢复运行后重新识别当前画面')
 
 
 class RunFinishReason(StrEnum):
@@ -95,6 +106,12 @@ class ApplicationRunContext:
         """
         self.ctx: OneDragonContext = ctx
         self._application_factory_map: dict[str, ApplicationFactory] = {}
+        self._recovering_world = False
+        self._world_claim_thread: int | None = None
+        self._world_resume: threading.Condition = threading.Condition()
+        self._pause_epoch: int = 0
+        self._last_resume_at: float | None = None
+        self.world_recovery_failure: OperationResult | None = None
         self._run_state: ApplicationRunContextStateEnum = (
             ApplicationRunContextStateEnum.STOP
         )
@@ -147,6 +164,101 @@ class ApplicationRunContext:
         self._application_factory_map.clear()
         self.default_group_apps.clear()
         self.standalone_apps.clear()
+
+    def try_recover_world(self, screen: MatLike | None, screen_time: float) -> OperationResult | None:
+        """无人认领且原图有效时返回 None。需要重新取图时不记录为恢复失败。"""
+        target = self.ctx.normal_world_screen_name
+        with self._world_resume:
+            if self.world_recovery_failure is not None:
+                return self.world_recovery_failure
+            if target is None or screen is None:
+                return None
+            if self._recovering_world:
+                failure = OperationResult(False, '不能在玩法恢复中再次调用返回大世界')
+                # 只读工厂不能用“未匹配”掩盖递归调用。另一个线程的重复请求只拒绝本次。
+                if self._world_claim_thread == threading.get_ident():
+                    self.world_recovery_failure = failure
+                return failure
+            self._recovering_world = True
+
+        result = None
+        try:
+            result = self._recover_world(screen, screen_time, target)
+        except Exception as exc:
+            log.exception('玩法返回大世界时出错')
+            result = OperationResult(False, f'玩法返回大世界时出错：{exc}')
+        finally:
+            with self._world_resume:
+                self._recovering_world = False
+                if self.is_context_stop:
+                    result = OperationResult(False, '任务已停止，取消自动返回')
+                if result is not None and not result.success and not isinstance(result, WorldRecoveryRetry):
+                    self.world_recovery_failure = result
+        return result
+
+    def _recover_world(self, screen: MatLike, screen_time: float, target: str) -> OperationResult | None:
+        """先完成只读识别，唯一匹配后才允许操作。无论由谁接管，最终落点都由宿主复验。"""
+        completed_by = None
+        epoch = self._pause_epoch
+        while True:
+            with self._world_resume:
+                # 调用方截图后也可能已经暂停又恢复；控制器在开始截图时记录系统时间。
+                refresh = (
+                    completed_by is not None or self.is_context_pause or epoch != self._pause_epoch
+                    or (self._last_resume_at is not None and screen_time <= self._last_resume_at)
+                )
+                self._world_resume.wait_for(lambda: not self.is_context_pause)
+                if self.is_context_stop:
+                    return OperationResult(False, '任务已停止，取消自动返回')
+                epoch = self._pause_epoch
+
+            if refresh:
+                timestamp, screen = self.ctx.controller.screenshot(independent=True)
+                fresh = screen is not None and timestamp > screen_time
+                screen_time = max(screen_time, timestamp)
+                landed = fresh and screen_utils.is_target_screen(self.ctx, screen, screen_name=target)
+                if not self.is_context_running or epoch != self._pause_epoch:
+                    continue
+                if landed:
+                    self.ctx.screen_loader.update_current_screen_name(target)
+                    if epoch != self._pause_epoch:
+                        continue
+                    return OperationResult(True, target)
+                # 一旦执行过插件，后续只复验落点，不能再次操作该玩法。
+                if completed_by is not None:
+                    return OperationResult(False, f'{completed_by} 返回后未能确认{target}')
+                if not fresh:
+                    return OperationResult(False, '恢复运行后未获取到新截图')
+
+            matches = []
+            for app_id, factory in self._application_factory_map.items():
+                self._world_claim_thread = threading.get_ident()
+                try:
+                    candidate = factory.create_world_recovery(screen)
+                finally:
+                    self._world_claim_thread = None
+                if self.world_recovery_failure is not None:
+                    return self.world_recovery_failure
+                if candidate is not None:
+                    matches.append((app_id, candidate))
+                if len(matches) > 1 or epoch != self._pause_epoch:
+                    break
+            if not self.is_context_running or epoch != self._pause_epoch:
+                continue
+            if not matches:
+                # 调用方仍持有原图，不能将已过期的截图交给通用点击逻辑。
+                return WorldRecoveryRetry() if refresh else None
+            if len(matches) > 1:
+                return OperationResult(False, f'多个玩法匹配当前画面，停止自动返回：{matches[0][0]}、{matches[1][0]}')
+
+            owner, recovery = matches[0]
+            log.info('当前画面由 %s 接管，返回 %s', owner, target)
+            if not self.is_context_running or epoch != self._pause_epoch:
+                continue
+            result = recovery.execute()
+            if not result.success:
+                return result
+            completed_by = owner
 
     def clear_application_cache(self) -> None:
         """清理已注册应用工厂缓存的配置和运行记录。
@@ -374,16 +486,17 @@ class ApplicationRunContext:
         dispatch_event: bool = True,
     ) -> ApplicationRunResult:
         """统一收口运行结束逻辑。"""
-        if self.is_context_stop:
-            if self.last_run_result is None:
-                self.last_run_result = result
-            return self.last_run_result
+        with self._world_resume:
+            if self.is_context_stop:
+                if self.last_run_result is None:
+                    self.last_run_result = result
+                return self.last_run_result
 
-        self.last_run_result = result
-        if self.is_context_running:
-            self.switch_context_pause_and_run()
-
-        self._run_state = ApplicationRunContextStateEnum.STOP
+            self.last_run_result = result
+            if self.is_context_running:
+                self.switch_context_pause_and_run()
+            self._run_state = ApplicationRunContextStateEnum.STOP
+            self._world_resume.notify_all()
         if dispatch_event:
             self.event_bus.dispatch_event(
                 ApplicationRunContextStateEventEnum.STOP, result
@@ -400,16 +513,23 @@ class ApplicationRunContext:
         Returns:
             bool: 是否成功开始运行
         """
-        if not self.is_context_stop:
-            log.error("请先结束其他运行中的功能 再启动")
-            return False
+        with self._world_resume:
+            # 停止唤醒恢复线程后，须等它退出，防止旧操作借新任务的运行态继续。
+            if not self.is_context_stop or self._recovering_world:
+                log.error("请先结束其他运行中的功能 再启动")
+                return False
         if self.ctx.controller is None:
             log.error("未初始化控制器")
             return False
 
         if self.ctx.controller.init_before_context_run():
-            self.last_run_result = None
-            self._run_state = ApplicationRunContextStateEnum.RUNNING
+            with self._world_resume:
+                if not self.is_context_stop or self._recovering_world:
+                    return False
+                self.last_run_result = None
+                self.world_recovery_failure = None
+                self._last_resume_at = None
+                self._run_state = ApplicationRunContextStateEnum.RUNNING
             self.event_bus.dispatch_event(
                 ApplicationRunContextStateEventEnum.START, self._run_state
             )
@@ -435,18 +555,20 @@ class ApplicationRunContext:
 
         根据当前状态在暂停和运行之间切换，并发送相应的事件。
         """
-        if self._run_state == ApplicationRunContextStateEnum.RUNNING:
-            log.info("暂停运行")
-            self._run_state = ApplicationRunContextStateEnum.PAUSE
-            self.event_bus.dispatch_event(
-                ApplicationRunContextStateEventEnum.PAUSE, self._run_state
-            )
-        elif self._run_state == ApplicationRunContextStateEnum.PAUSE:
-            log.info("恢复运行")
-            self._run_state = ApplicationRunContextStateEnum.RUNNING
-            self.event_bus.dispatch_event(
-                ApplicationRunContextStateEventEnum.RESUME, self._run_state
-            )
+        with self._world_resume:
+            if self.is_context_running:
+                self._run_state = ApplicationRunContextStateEnum.PAUSE
+                self._pause_epoch += 1
+                event = ApplicationRunContextStateEventEnum.PAUSE
+            elif self.is_context_pause:
+                self._last_resume_at = time.time()
+                self._run_state = ApplicationRunContextStateEnum.RUNNING
+                self._world_resume.notify_all()
+                event = ApplicationRunContextStateEventEnum.RESUME
+            else:
+                return
+            self.event_bus.dispatch_event(event, self._run_state)
+        log.info("暂停运行" if event == ApplicationRunContextStateEventEnum.PAUSE else "恢复运行")
 
     @property
     def run_status_text(self) -> str:
