@@ -1115,6 +1115,13 @@
     - 320
     text: 今日最大活跃度
     lcs_percent: 0.5
+  - area_name: 活跃度进度条
+    area_type: none
+    pc_rect:
+    - 700
+    - 250
+    - 1620
+    - 350
   - area_name: 按钮-退出
     area_type: none
     pc_rect:
