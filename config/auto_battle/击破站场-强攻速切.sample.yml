@@ -20,7 +20,8 @@ scenes:
           - states: "[自定义-失衡时间, 0, 12]"
             sub_handlers:
               - states: "![前台-强攻]"
-                state_template: "双反模板-强攻"
+                sub_handlers:
+                  - state_template: "双反模板-强攻"
               - states: ""
                 sub_handlers:
                   - state_template: "闪A模板-全角色"
