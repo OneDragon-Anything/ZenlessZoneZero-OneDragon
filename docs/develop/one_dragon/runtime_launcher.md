@@ -58,7 +58,24 @@ LauncherBase          → 基础参数解析、run() 入口
 - `one_dragon.launcher` — 启动器自身需要的代码
 - `one_dragon.version` — 版本号
 
-这些模块及其所有父包和子模块会被保留，其余 `one_dragon.*`、`zzz_od.*` 等全部排除。
+这些模块及其所有父包和子模块会被保留，其余 `one_dragon.*`、`zzz_od.*` 等全部排除（通过静态枚举 `src/` 下的模块树，完整覆盖无 `__init__.py` 的 PEP 420 命名空间包且不触发构建期子进程导入）。
+
+### 自定义 Hook、依赖排除与构建规范
+
+三个 `.spec` 文件（`OneDragon-RuntimeLauncher.spec`、`OneDragon-Launcher.spec`、`OneDragon-Installer.spec`）统一通过 PyInstaller 内置变量 `SPECPATH` 定位仓库路径，并通过 `hookspath` 加载 `deploy/hooks/` 目录下的自定义 hook：
+
+- `deploy/hooks/hook-vgamepad.py`：使用 `collect_dynamic_libs('vgamepad')` 并按当前 Python 架构过滤，仅收集匹配的 `ViGEmClient.dll`（由 `vgamepad` 通过 `ctypes.CDLL` 按模块相对路径动态加载，PyInstaller 静态分析无法追踪），不携带异构 DLL 和 `.msi` 安装包。
+- `deploy/hooks/hook-pygit2.py`：声明 `hiddenimports = ['_cffi_backend']`（`pygit2` 的 `_libgit2.pyd` 隐式依赖），避免在多个 `.spec` 中重复硬编码。
+- `deploy/hooks/hook-PySide6.QtQml.py`：覆写内置 `QtQml` hook，过滤未使用的重型 QML 插件子系统（如 `QtWebEngine`、`Qt3D`、`QtQuick3D`、`QtPdf` 等无对应 `.pyd` 的插件树），保留 `QtQml`、`QtQuick`、`QtCore`、`QtNetwork`、`Qt` 等核心 UI 能力。
+
+新增第三方依赖时，若其通过 `ctypes` / `cffi` 按相对路径动态加载原生库或数据文件且上游 `pyinstaller-hooks-contrib` 未覆盖，必须在 `deploy/hooks/` 下新增对应 `hook-<package>.py`，禁止将收集逻辑散落硬编码到单个 `.spec`。
+
+- **禁用 UPX**：三个 `.spec` 均关闭 UPX（`upx=False`），CI 不下载 UPX，降低 Windows Defender 启发式误报风险并避免 DLL 加壳兼容问题。
+- **排除开发期依赖**：`pyproject.toml` 将打包期专属依赖（`pyinstaller`、`pyuac`、`colorama`）拆入 `build` 依赖组（`dev` 通过 `include-group` 继承），`build-release.yml` 仅安装 `--group build` 从源头隔离测试/开发工具；同时 `generate_module_manifest.py` 排除 `one_dragon/devtools`、`one_dragon/utils/mini_map_angle_visualizer.py` 与 `zzz_od/backend`，`OneDragon-RuntimeLauncher.spec` 与 `OneDragon-Installer.spec` 在 `excludes` 中排除 `matplotlib`、`mpl_toolkits`、`pytest`，确保本地装有 `dev` 组时打包产物与 CI 一致。
+
+### 构建后冻结产物校验
+
+`build-release.yml` 与 `deploy/build_full.bat` 在打包完成后调用 `tools/ci/verify_runtime_launcher.py`：校验关键文件与 `--version` 启动、逐条解压反序列化 `PYZ` 归档，并在严格隔离环境（`-X utf8 -I -S`）下验证 `module_manifest.py` 全量导入（`vgamepad` 定向探测 `vgamepad.win.vigem_client` 加载 `ViGEmClient.dll`）、`PIL` PNG 编解码与 `overlay_hud.qml` 离屏 QML 加载。
 
 ### 运行时钩子与路径注入
 
