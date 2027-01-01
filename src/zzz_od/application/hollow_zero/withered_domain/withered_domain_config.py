@@ -81,3 +81,12 @@ class WitheredDomainConfig(ApplicationConfig):
     @extra_exit.setter
     def extra_exit(self, new_value: str):
         self.update('extra_exit', new_value)
+
+    @property
+    def hosting_mode(self) -> bool:
+        """托管模式：自动遍历枯萎之都未初次通关的副本与难度并依次通关，直至全部完成。"""
+        return self.get('hosting_mode', False)
+
+    @hosting_mode.setter
+    def hosting_mode(self, new_value: bool):
+        self.update('hosting_mode', new_value)

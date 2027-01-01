@@ -90,6 +90,7 @@ class WitheredDomainContext:
         self.invalid_map_times: int = 0  # 识别不到正确地图的次数
         self.app_id: str = withered_domain_const.APP_ID  # 当前运行的应用 零号业绩速刷和枯萎之都共用上下文
         self.force_only_boss: bool = False  # 是否强制使用速通寻路 零号业绩速刷使用
+        self.hosting_mode: bool = False  # 是否处于枯萎之都托管模式（强制完整通关，不受周/日次数与提前退出限制）
         self.plugin_click_opens_list: bool | None = None  # 点击邦布插件入口能否打开列表 None为未知 点击/长按可在游戏设置里交换
         self._hollow_avatar_mask: MatLike = np.zeros((_HOLLOW_AVATAR_SIZE[1], _HOLLOW_AVATAR_SIZE[0]), dtype=np.uint8)
         cv2.fillPoly(self._hollow_avatar_mask, [_HOLLOW_AVATAR_MASK_POLYGON], (255,))
@@ -98,16 +99,19 @@ class WitheredDomainContext:
 
     def init_before_run(self, app_id: str = withered_domain_const.APP_ID,
                         challenge_config: HollowZeroChallengeConfig | None = None,
-                        speed_run: bool = False) -> None:
+                        speed_run: bool = False,
+                        hosting_mode: bool = False) -> None:
         """
         应用开始前的初始化
         :param app_id: 当前运行的应用
         :param challenge_config: 应用自己提供的挑战配置 不传时读取枯萎之都的挑战配置
         :param speed_run: 是否为速刷 速刷强制使用速通寻路
+        :param hosting_mode: 是否为托管模式（自动完整通关所有未初通副本）
         """
         self.data_service.reload()
         self.app_id = app_id
         self.force_only_boss = speed_run
+        self.hosting_mode = hosting_mode and (not speed_run)
 
         if challenge_config is not None:
             self.challenge_config = challenge_config

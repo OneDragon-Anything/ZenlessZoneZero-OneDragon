@@ -313,6 +313,10 @@ class HollowRunner(ZOperation):
         :param current_map:
         :return:
         """
+        if self.ctx.withered_domain.hosting_mode:
+            # 托管模式以完整通关为准，不因每日/每周次数或 2/3 层业绩设置提前撤离
+            return False
+
         level_info = self.ctx.withered_domain.level_info
 
         if self.run_record.is_finished_by_day():
@@ -387,6 +391,12 @@ class HollowRunner(ZOperation):
     @node_from(from_name='画面识别', status='通关-完成')
     @operation_node(name='通关-完成', node_max_retry_times=60)
     def mission_complete(self) -> OperationRoundResult:
+        # 优先检查是否已回到枯萎之都入口（避免误点击入口页的副本按钮）
+        result = self.round_by_find_area(self.last_screenshot, '零号空洞-入口', '街区')
+        if result.is_success:
+            self.run_record.add_daily_times()
+            return self.round_success(result.status)
+
         result = self.round_by_find_and_click_area(self.last_screenshot, '零号空洞-事件', '通关-完成')
         if result.is_success:
             reward = self.round_by_find_area(self.last_screenshot, '零号空洞-战斗', '通关-丁尼奖励')
@@ -399,11 +409,16 @@ class HollowRunner(ZOperation):
                 self.run_record.period_reward_complete = False
             return self.round_wait(result.status, wait=1)
 
-        # 一直尝试点击直到出现街区
-        result = self.round_by_find_area(self.last_screenshot, '零号空洞-入口', '街区')
-        if result.is_success:
-            self.run_record.add_daily_times()
-            return self.round_success(result.status)
+        # 初次通关结算后可能弹出奖励/新难度解锁提示弹窗，尝试确认或点击左下安全空白区关闭
+        if self.ctx.withered_domain.hosting_mode:
+            confirm = self.round_by_find_and_click_area(self.last_screenshot, '零号空洞-事件', '消息-确认')
+            if confirm.is_success:
+                return self.round_wait(confirm.status, wait=1)
+            confirm = self.round_by_find_and_click_area(self.last_screenshot, '大世界', '对话框确认')
+            if confirm.is_success:
+                return self.round_wait(confirm.status, wait=1)
+            if self.node_retry_times >= 3:
+                self.round_by_click_area('零号空洞-事件', '空白')
 
         return self.round_retry(result.status, wait=1)
 

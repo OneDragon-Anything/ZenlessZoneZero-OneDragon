@@ -43,6 +43,10 @@ class HollowEvalSpeedConfig(WitheredDomainConfig):
         return HollowZeroExtraExitEnum.LEVEL_3_EVA.value.value
 
     @property
+    def hosting_mode(self) -> bool:
+        return False
+
+    @property
     def target_agents(self) -> list[str | None]:
         return self.get('target_agents', [None, None, None])
 
