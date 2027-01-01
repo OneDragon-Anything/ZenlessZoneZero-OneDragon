@@ -1,3 +1,4 @@
+import ssl
 import tempfile
 import time
 import urllib.parse
@@ -6,6 +7,8 @@ from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+
+import certifi
 
 from one_dragon.utils.i18_utils import gt
 from one_dragon.utils.log_utils import log
@@ -50,7 +53,6 @@ def download_file(
         urllib.request.ProxyHandler({'http': proxy, 'https': proxy})
         if proxy is not None else urllib.request.ProxyHandler({})
     )
-    opener = urllib.request.build_opener(proxy_handler)
 
     started_at = time.monotonic()
     last_log_time = started_at
@@ -138,6 +140,14 @@ def download_file(
         url = urllib.parse.urlparse(download_url)
         if url.scheme not in ('http', 'https'):
             raise ValueError(f"不支持的下载协议：{download_url}")
+
+        # 保留系统默认信任，同时补充 certifi 公共根证书，避免 WithRuntime 的默认 CA 集合不完整。
+        ssl_context = ssl.create_default_context()
+        ssl_context.load_verify_locations(cafile=certifi.where())
+        opener = urllib.request.build_opener(
+            proxy_handler,
+            urllib.request.HTTPSHandler(context=ssl_context),
+        )
 
         request = urllib.request.Request(download_url)
         # 读超时保持较短，避免网络停滞时取消请求长时间无响应。
