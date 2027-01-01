@@ -77,6 +77,7 @@ class Ds4ButtonController(VirtualGamepadController):
             ('ds4_dpad_left', dpad.DS4_BUTTON_DPAD_WEST),
             ('ds4_dpad_right', dpad.DS4_BUTTON_DPAD_EAST),
         ]:
+            self._channels[key] = 'ds4_dpad'
             self._key_bindings[key] = (
                 lambda d=direction: self.pad.directional_pad(direction=d),
                 lambda n=none_dir: self.pad.directional_pad(direction=n),

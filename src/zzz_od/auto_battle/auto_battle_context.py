@@ -521,23 +521,22 @@ class AutoBattleContext:
         finish_time = time.time()
         self.state_record_service.update_state(StateRecord(e, finish_time))
 
-    def quick_assist(self):
-        # 切换角色的状态时间应该是按键开始时间
-        start_time = time.time()
-        pos, state_records = self.agent_context.switch_quick_assist(start_time, False)
-
-        if pos == 2:
-            self.ctx.controller.switch_next()
-            btn_name = BattleStateEnum.BTN_SWITCH_NEXT.value
-        elif pos == 3:
-            self.ctx.controller.switch_prev()
-            btn_name = BattleStateEnum.BTN_SWITCH_PREV.value
-        else:
-            return
-
+    def quick_assist(self) -> None:
+        target = self.agent_context.get_quick_assist_target()
+        # 快速支援由游戏指定入场角色，切人键只负责触发支援。
+        controller = self.ctx.controller
+        controller.btn_tap(controller.action_keys['switch_next'])
         finish_time = time.time()
-        state_records.append(StateRecord(btn_name, finish_time))
-        self.state_record_service.batch_update_states(state_records)
+        pos, report = self.agent_context.team_info.apply_quick_assist(target, finish_time)
+        records = self.agent_context._get_agent_state_records(finish_time, switch=True) if pos else []
+        btn_name = BattleStateEnum.BTN_SWITCH_NEXT.value
+        if report is not None:
+            log.info(
+                f'快速支援同一队序连续尝试3次，队伍={report}，目标={target.agent_name if target else "未知"}，'
+                f'原位置={pos}，已发送{btn_name}'
+            )
+        records.append(StateRecord(btn_name, finish_time))
+        self.state_record_service.batch_update_states(records)
 
     def switch_by_name(self, agent_name: str) -> None:
         """
