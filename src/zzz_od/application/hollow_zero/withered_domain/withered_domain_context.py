@@ -650,6 +650,13 @@ class WitheredDomainContext:
         """
         self.map_service.init_event_yolo()
         self.init_level_info(mission_type_name, mission_name, level, phase)
+        if level == 1 and phase == 1:
+            # 新局可能与上一局的格子同名同位。接力或继续时层数未知，保留原寻路记录。
+            self._visited_nodes.clear()
+            self.last_target_node = None
+            self._last_current_node = None
+            self.invalid_map_times = 0
+            self.map_service.clear_map_result()
         self.agent_list = None
         self.plugin_click_opens_list = None
 

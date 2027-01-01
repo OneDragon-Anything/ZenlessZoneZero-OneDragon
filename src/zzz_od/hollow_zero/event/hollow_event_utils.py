@@ -357,6 +357,12 @@ def check_screen(ctx: ZContext, screen: MatLike, ignore_events: set[str]) -> str
     if old_capital is not None:
         return old_capital
 
+
+def is_normal_world(ctx: ZContext, screen: MatLike) -> bool:
+    """操作器与应用重进前使用同一组大世界标识。"""
+    return screen_utils.is_target_screen(ctx, screen, '大世界-普通')
+
+
 def check_battle_screen(ctx: ZContext, screen: MatLike) -> str | None:
     result = screen_utils.find_area(ctx, screen, '战斗画面', '按键-普通攻击')
 

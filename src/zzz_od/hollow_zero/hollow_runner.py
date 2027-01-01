@@ -49,6 +49,7 @@ from zzz_od.operation.zzz_operation import ZOperation
 
 class HollowRunner(ZOperation):
 
+    STATUS_UNEXPECTED_WORLD: ClassVar[str] = '空洞运行中意外返回大世界'
     STATUS_LEAVE: ClassVar[str] = '离开空洞'
 
     def __init__(self, ctx: ZContext):
@@ -67,6 +68,7 @@ class HollowRunner(ZOperation):
             app_id=self.ctx.withered_domain.app_id,
         )
 
+        self._confirming_world = False
         self._special_event_handlers: dict[str, Type] = {
             HollowZeroSpecialEvent.CALL_FOR_SUPPORT.value.event_name: CallForSupport,
 
@@ -118,10 +120,24 @@ class HollowRunner(ZOperation):
 
         self._handled_events: set[str] = set()  # 当前已处理过的事件 移动后清空
 
+    def handle_init(self) -> None:
+        self._confirming_world = False
+
     @operation_node(name='画面识别', is_start_node=True, node_max_retry_times=60)
     def check_screen(self) -> OperationRoundResult:
 
         result = hollow_event_utils.check_screen(self.ctx, self.last_screenshot, self._handled_events)
+        if result is None and hollow_event_utils.is_normal_world(self.ctx, self.last_screenshot):
+            # 出战加载偶尔闪过大世界。连续两帧确认后交回应用，期间不要点击空洞的空白区域。
+            if self._confirming_world:
+                return self.round_fail(self.STATUS_UNEXPECTED_WORLD)
+            self._confirming_world = True
+            # 只为本轮复核保留一次机会。下一轮框架会重新读取节点上限；
+            # 直接 WAIT 会清空重试计数，画面交替闪现时可能一直等下去。
+            if self.node_retry_times == self.node_max_retry_times:
+                self.node_max_retry_times += 1
+            return self.round_retry('确认是否已返回大世界', wait=1)
+        self._confirming_world = False
         if result is not None and result not in [
             HollowZeroSpecialEvent.HOLLOW_INSIDE.value.event_name,  # 空洞内部比较特殊 仅为识别使用 不做响应处理
             HollowZeroSpecialEvent.RESONIUM_STORE_5.value.event_name,  # 商人格子不会消失 为了防止循环进入商店 仅在移动格子时候触发进入商店 平时出现这个选项不做点击
