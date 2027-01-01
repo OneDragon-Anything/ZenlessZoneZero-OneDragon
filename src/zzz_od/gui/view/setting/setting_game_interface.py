@@ -92,7 +92,6 @@ class SettingGameInterface(VerticalScrollInterface):
         self.input_way_opt = ComboBoxSettingCard(icon=FluentIcon.CLIPPING_TOOL, title='输入方式',
                                                  options_enum=TypeInputWay)
         basic_group.addSettingCard(self.input_way_opt)
-
         self.battle_loading_timeout_opt = SpinBoxSettingCard(
             icon=FluentIcon.STOP_WATCH, title='战斗加载等待上限（秒）',
             content='进入战斗时等待画面加载的最长时间，游戏加载较慢（如机械硬盘）时可调大，加载完成后会立即继续',
