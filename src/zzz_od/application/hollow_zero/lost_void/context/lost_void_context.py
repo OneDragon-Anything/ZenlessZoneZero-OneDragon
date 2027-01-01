@@ -190,7 +190,9 @@ class LostVoidContext:
         return self.ctx.lost_void.detector.run(screen, run_time=screenshot_time,
                                                label_list=to_detect_labels)
 
-    def check_battle_encounter(self, screen: MatLike, screenshot_time: float) -> bool:
+    def check_battle_encounter(
+        self, screen: MatLike, screenshot_time: float, *, text_lcs_percent: float = 0.5,
+    ) -> bool:
         """
         判断是否进入了战斗
         1. 识别右上角文本提示
@@ -198,6 +200,7 @@ class LostVoidContext:
         3. 识别黄光红光
         @param screen: 游戏截图
         @param screenshot_time: 截图时间
+        @param text_lcs_percent: 提示文字匹配阈值，不影响受击与闪光检测
         @return: 是否进入了战斗
         """
         auto_op = self.ctx.auto_battle_context.auto_op
@@ -219,9 +222,11 @@ class LostVoidContext:
                     return True
 
         area = self.ctx.screen_loader.get_area('迷失之地-大世界', '区域-文本提示')
-        if screen_utils.find_by_ocr(self.ctx, screen, target_cn='战斗开始', area=area):
+        if screen_utils.find_by_ocr(self.ctx, screen, target_cn='战斗开始', area=area, lcs_percent=text_lcs_percent):
             return True
-        return screen_utils.find_by_ocr(self.ctx, screen, target_cn='侦测到最后的敌人', area=area)
+        return screen_utils.find_by_ocr(
+            self.ctx, screen, target_cn='侦测到最后的敌人', area=area, lcs_percent=text_lcs_percent,
+        )
 
     def check_battle_encounter_in_period(self, total_check_seconds: float) -> bool:
         """
