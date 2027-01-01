@@ -9,6 +9,7 @@ from zzz_od.context.zzz_context import ZContext
 from zzz_od.game_data.agent import AgentEnum
 from zzz_od.hollow_zero.event import hollow_event_utils
 from zzz_od.hollow_zero.hollow_exit_by_menu import HollowExitByMenu
+from zzz_od.operation.enter_game.enter_game import EnterGame
 from zzz_od.operation.map_transport import MapTransport
 from zzz_od.operation.zzz_operation import ZOperation
 
@@ -44,6 +45,7 @@ class BackToNormalWorld(ZOperation):
     @node_from(from_name='执行传送')
     @node_from(from_name='执行传送', success=False)
     @node_from(from_name='确认脱离卡死', success=False)
+    @node_from(from_name='更新后重新登录')
     @operation_node(name='画面识别', is_start_node=True, node_max_retry_times=60)
     def check_screen_and_run(self) -> OperationRoundResult:
         """
@@ -71,6 +73,12 @@ class BackToNormalWorld(ZOperation):
         mini_map = self.ctx.world_patrol_service.cut_mini_map(self.last_screenshot)
         if mini_map.play_mask_found:
             return self.round_success(status='发现地图')
+
+        # 窗口已存在时不会走启动登录流程。完整提示和确定按钮都匹配才重新登录。
+        if self.round_by_find_area(self.last_screenshot, '打开游戏', '游戏数据更新-重新登录').is_success:
+            return self.round_by_find_and_click_area(
+                self.last_screenshot, '打开游戏', '游戏数据更新-确定', success_wait=3, retry_wait=1,
+            )
 
         # 核对完整入口词，避免把“迷宫诡域”的单个“域”当作返回入口。
         area = self.ctx.screen_loader.get_area('画面-通用', '左上角-区域')
@@ -165,6 +173,19 @@ class BackToNormalWorld(ZOperation):
             return self.round_retry(click_back.status, wait=0.5)
         else:
             return self.round_fail()
+
+    @node_from(from_name='画面识别', status='游戏数据更新-确定')
+    @operation_node(name='更新后重新登录', screenshot_before_round=False)
+    def login_after_update(self) -> OperationRoundResult:
+        """只重新登录已有窗口，成功后仍由返回流程复核普通大世界或勘域。"""
+        login = EnterGame(self.ctx)
+        if self.timeout_seconds != -1:
+            # 同步执行期间父操作无法检查超时，重新登录只可使用剩余时间。
+            remaining = self.timeout_seconds - self.operation_usage_time
+            if remaining <= 0:
+                return self.round_fail(self.STATUS_TIMEOUT)
+            login.timeout_seconds = remaining
+        return self.round_by_op_result(login.execute())
 
     @node_from(from_name='画面识别', status='脱离卡死')
     @operation_node(name='确认脱离卡死')
