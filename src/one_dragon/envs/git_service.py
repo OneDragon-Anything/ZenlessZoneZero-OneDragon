@@ -829,6 +829,35 @@ class GitService:
                 return primary_branch_oid
         return None
 
+    @staticmethod
+    def _retry_import_with_isolated_refs(
+        repo: Repository,
+        remote_path: str,
+        refspecs: list[str],
+        callbacks: RemoteCallbacks,
+    ) -> None:
+        """只共享对象库，不让本地 transport 遍历工具保存的 tree / blob 引用。"""
+        # 子目录随本轮临时仓库清理；正式仓库的检查点从始至终可用。
+        isolated = init_repository(tempfile.mkdtemp(prefix='import_', dir=remote_path), bare=True)
+        try:
+            isolated.set_odb(repo.odb)
+            targets = [spec.rsplit(':', 1)[1] for spec in refspecs]
+            for idx, name in enumerate(targets):
+                if name in repo.references:
+                    old_tip = repo.references[name].resolve().target
+                    if isinstance(repo.get(old_tip), Commit):
+                        isolated.references.create(f'refs/import-base/{idx}', old_tip)
+
+            isolated.remotes.create('source', remote_path)
+            isolated.config['remote.source.tagopt'] = '--no-tags'
+            isolated.remotes['source'].fetch(refspecs=refspecs, depth=0, callbacks=callbacks)
+            # 先确认所有指定引用都已取到，再交给外层原有的回滚范围保护。
+            updates = {name: isolated.references[name].target for name in targets}
+            for name, oid in updates.items():
+                repo.references.create(name, oid, force=True)
+        finally:
+            isolated.free()
+
     def _import_fetch_result(
         self,
         temp_repo_dir: str,
@@ -894,7 +923,14 @@ class GitService:
             active_repo.remotes.create(remote_name, remote_path)
             active_repo.config[f'remote.{remote_name}.tagopt'] = '--no-tags'
             remote = active_repo.remotes[remote_name]
-            remote.fetch(refspecs=refspecs, depth=0, callbacks=callbacks)
+            try:
+                remote.fetch(refspecs=refspecs, depth=0, callbacks=callbacks)
+            except ValueError as error:
+                if str(error) != 'object is not a committish':
+                    raise
+                log.warning('本地 Git 导入遇到非提交引用，使用独立引用库重试')
+                callbacks = _FetchProgressRemoteCallbacks(report_progress, timeout=None)
+                self._retry_import_with_isolated_refs(active_repo, remote_path, refspecs, callbacks)
             callbacks.flush_sideband_progress()
             _sync_shallow_file(
                 active_repo,
