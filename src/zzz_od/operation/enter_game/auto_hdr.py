@@ -33,7 +33,7 @@ class DisableAutoHDR(Operation):
                     value, _ = winreg.QueryValueEx(key, game_path)
                     self.ctx.game_config.original_hdr_value = value
                     log.info('已保存原始HDR设置: %s', value)
-            except WindowsError:
+            except FileNotFoundError:
                 self.ctx.game_config.original_hdr_value = None
                 log.info('没有找到原始HDR设置')
 
@@ -43,15 +43,16 @@ class DisableAutoHDR(Operation):
                 log.info('已设置注册表键值: %s -> AutoHDREnable=2096', game_path)
 
             return self.round_success('已禁用HDR', wait=0.5)
-        except WindowsError as e:
+        except OSError as e:
             log.error('设置注册表失败: %s', str(e))
             return self.round_fail('设置注册表失败')
 
 class EnableAutoHDR(Operation):
     def __init__(self, ctx: ZContext):
         self.ctx: ZContext = ctx
+        # 仅还原启动前保存的设置，窗口未创建或已失效时同样需要执行。
         Operation.__init__(self, ctx, op_name=gt('恢复HDR'),
-                          need_check_game_win=True)
+                           need_check_game_win=False)
 
     @operation_node(name='启用自动HDR', is_start_node=True, screenshot_before_round=False)
     def enable_auto_hdr(self) -> OperationRoundResult:
@@ -67,8 +68,8 @@ class EnableAutoHDR(Operation):
             game_path = self.ctx.game_account_config.game_path
 
             with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, key_path, 0, winreg.KEY_WRITE) as key:
-                if self.ctx.game_config.original_hdr_value:
-                    # 如果有保存的原始值，则恢复
+                if self.ctx.game_config.original_hdr_value is not None:
+                    # 空字符串也是合法原值；只有键值原本不存在才移除临时设置。
                     winreg.SetValueEx(key, game_path, 0, winreg.REG_SZ, self.ctx.game_config.original_hdr_value)
                     log.info('已恢复原始HDR设置: %s', self.ctx.game_config.original_hdr_value)
                 else:
@@ -77,6 +78,6 @@ class EnableAutoHDR(Operation):
                     log.info('已删除HDR设置键值')
 
             return self.round_success('已启用HDR', wait=0.5)
-        except WindowsError as e:
+        except OSError as e:
             log.error('修改注册表失败: %s', str(e))
             return self.round_fail('修改注册表失败')
