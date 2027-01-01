@@ -65,6 +65,42 @@ class LostVoidDetector(Yolov8Detector):
             self.idx_2_class[idx].class_name = canonical_name
             self.class_2_idx[canonical_name] = idx
 
+    @staticmethod
+    def has_golden_bangboos(image: MatLike) -> bool:
+        """在 1080p RGB 画面中查找成组的黄金邦布。只判定是否开战，不提供移动坐标。"""
+        # 只在标准化后的画面使用像素尺寸，避免将缩略图中的其他色块当成敌人。
+        if image.shape[:2] != (1080, 1920):
+            return False
+        # 略过顶部的队伍状态和底部的按键栏。小型敌人状态条随目标移动。
+        height, width = image.shape[:2]
+        hsv = cv2.cvtColor(image[height // 5:height * 4 // 5], cv2.COLOR_RGB2HSV)
+        green = cv2.inRange(hsv, (36, 100, 115), (75, 255, 255))
+        contours, _ = cv2.findContours(green, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        matches = 0
+        for contour in contours:
+            x, y, w, h = cv2.boundingRect(contour)
+            # 状态条左端的绿色块约 14×8。排除细线、零散色点和较大的角色状态条。
+            if not (6 <= h <= 10 and 8 <= w <= 19 and cv2.contourArea(contour) >= 24):
+                continue
+            if x < 48 or y < 16 or x + 28 > width or y + 48 > hsv.shape[0]:
+                continue
+
+            # 右侧两条短槽上蓝下橙；左下方还要有足够大的金色区域，排除单纯的金色服装或特效。
+            right = hsv[y:y + h, x + 13:x + 28]
+            blue = cv2.inRange(right[:h // 2], (88, 85, 100), (121, 255, 255))
+            # 远处的橙槽是半透明的，压缩后饱和度低于蓝槽。
+            orange = cv2.inRange(right[h // 2:], (15, 70, 100), (33, 255, 255))
+            if cv2.countNonZero(blue) < 10 or cv2.countNonZero(orange) < 10:
+                continue
+            body = cv2.inRange(hsv[y - 16:y + 48, x - 48:x], (14, 100, 140), (32, 255, 255))
+            if cv2.countNonZero(body) < body.size // 8:
+                continue
+            # 只接管能同时看到两个目标的情况，孤立状态条仍由原有逻辑判断。
+            matches += 1
+            if matches >= 2:
+                return True
+        return False
+
     def mask_battle_avatars(self, image: MatLike) -> MatLike:
         """
         将战斗画面左上角色头像区域涂黑，避免 YOLO 误检
