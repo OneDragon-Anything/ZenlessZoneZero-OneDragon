@@ -675,7 +675,12 @@ class LostVoidRunLevel(ZOperation):
         elif screen_name == '迷失之地-通用选择':
             interact_op = LostVoidChooseCommon(self.ctx)
         elif screen_name == '迷失之地-邦布商店':
-            interact_type = '邦布商店'
+            # 金牌销售也会打开商店，完成后只跳过这个商人，保留真正的商店入口。
+            if (self.locked_interact_target is not None
+                    and self.locked_interact_target.name == LostVoidInteractNPC.JIN_PAI_XIAO_SHOU.value):
+                interact_type = self.locked_interact_target.name
+            else:
+                interact_type = '邦布商店'
             interact_op = LostVoidBangbooStore(self.ctx)
         elif screen_name == '迷失之地-路径迭换':
             interact_type = '路径迭换'
