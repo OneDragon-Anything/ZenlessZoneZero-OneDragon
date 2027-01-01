@@ -6,6 +6,7 @@ from one_dragon.base.operation.application_run_record import (
 )
 from one_dragon.utils import os_utils
 from zzz_od.application.notorious_hunt.notorious_hunt_config import NotoriousHuntConfig
+from zzz_od.application.notorious_hunt.notorious_hunt_const import WEEKLY_REWARD_TIMES
 
 
 class NotoriousHuntRunRecord(AppRunRecord):
@@ -27,7 +28,7 @@ class NotoriousHuntRunRecord(AppRunRecord):
 
     def reset_record(self) -> None:
         AppRunRecord.reset_record(self)
-        self.left_times = 3
+        self.left_times = WEEKLY_REWARD_TIMES
 
     def get_current_weekday(self) -> int:
         return os_utils.get_current_day_of_week(self.game_refresh_hour_offset)
@@ -68,7 +69,7 @@ class NotoriousHuntRunRecord(AppRunRecord):
 
     @property
     def left_times(self) -> int:
-        return self.get('left_times', 3)
+        return self.get('left_times', WEEKLY_REWARD_TIMES)
 
     @left_times.setter
     def left_times(self, new_value: int) -> None:

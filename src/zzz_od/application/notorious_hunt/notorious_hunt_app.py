@@ -56,6 +56,7 @@ class NotoriousHuntApp(ZApplication):
         """
         self.next_plan: ChargePlanItem | None = None
         self.last_tried_plan: ChargePlanItem | None = None
+        self.run_times_before_hunt: int = 0
 
     @operation_node(name='开始恶名狩猎', is_start_node=True)
     def start_hunt(self) -> OperationRoundResult:
@@ -113,6 +114,7 @@ class NotoriousHuntApp(ZApplication):
     @node_from(from_name='传送')
     @operation_node(name='恶名狩猎')
     def notorious_hunt(self) -> OperationRoundResult:
+        self.run_times_before_hunt = self.next_plan.run_times
         op = NotoriousHunt(self.ctx, self.next_plan, use_charge_power=False)
         return self.round_by_op_result(op.execute())
 
@@ -120,20 +122,39 @@ class NotoriousHuntApp(ZApplication):
     @node_from(from_name='恶名狩猎', success=False)
     @operation_node(name='判断剩余次数')
     def check_left_times(self) -> OperationRoundResult:
-        if self.run_record.left_times == 0:
-            return self.round_success(NotoriousHunt.STATUS_NO_LEFT_TIMES)
+        if self.run_record.left_times <= 0:
+            return self.round_success(NotoriousHunt.STATUS_NO_LEFT_TIMES, wait=0)
 
-        if self.previous_node.is_success:
+        if self.previous_node.is_success and self.next_plan.run_times > self.run_times_before_hunt:
             # 成功完成一次后复位游标，从头重新查找
             self.last_tried_plan = None
         else:
-            # 战斗失败：标记当前计划本轮跳过，避免在同一轮里反复死磕
+            # 战斗失败或次数未增加时，本轮跳过当前计划，避免重复尝试。
             self.next_plan.skipped = True
             self.last_tried_plan = self.next_plan
-        return self.round_success()
+        return self.round_success(wait=0)
 
     @node_from(from_name='判断剩余次数', status=NotoriousHunt.STATUS_NO_LEFT_TIMES)
     @node_from(from_name='恶名狩猎', status=NotoriousHunt.STATUS_NO_LEFT_TIMES)
+    @operation_node(name='返回狩猎列表', node_max_retry_times=10)
+    def return_to_hunt_list(self) -> OperationRoundResult:
+        screen = self.last_screenshot
+        result = self.round_by_find_area(screen, '恢复电量', '标题-恢复电量')
+        if result.is_success:
+            result = self.round_by_find_and_click_area(
+                screen, '恢复电量', '取消', pre_delay=0.3, success_wait=0, retry_wait=0,
+            )
+        elif self.round_by_find_area(screen, '恶名狩猎', '当期剩余奖励次数').is_success:
+            return self.round_success(wait=0)
+        elif self.round_by_find_area(screen, '恶名狩猎', '按钮-街区').is_success:
+            result = self.round_by_click_area('菜单', '返回', pre_delay=0, success_wait=0, retry_wait=0)
+        else:
+            return self.round_retry('等待恶名狩猎画面', wait=0.5)
+
+        # 奖励入口在副本列表，下一轮确认到达列表才继续领奖。
+        return self.round_retry(result.status, wait=1)
+
+    @node_from(from_name='返回狩猎列表')
     @node_from(from_name='查找下一条计划', status=STATUS_NO_PLAN)
     @node_from(from_name='查找下一条计划', status=STATUS_ROUND_FINISHED)
     @operation_node(name='点击奖励入口')
