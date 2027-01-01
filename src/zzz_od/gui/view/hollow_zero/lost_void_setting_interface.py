@@ -14,6 +14,7 @@ from one_dragon_qt.widgets.setting_card.combo_box_setting_card import (
 )
 from one_dragon_qt.widgets.setting_card.help_card import HelpCard
 from one_dragon_qt.widgets.setting_card.spin_box_setting_card import SpinBoxSettingCard
+from one_dragon_qt.widgets.setting_card.switch_setting_card import SwitchSettingCard
 from one_dragon_qt.widgets.vertical_scroll_interface import VerticalScrollInterface
 from zzz_od.application.hollow_zero.lost_void import lost_void_const
 from zzz_od.application.hollow_zero.lost_void.lost_void_challenge_config import (
@@ -26,6 +27,10 @@ from zzz_od.application.hollow_zero.lost_void.lost_void_config import (
 )
 from zzz_od.application.hollow_zero.lost_void.lost_void_run_record import (
     LostVoidRunRecord,
+)
+from zzz_od.application.hollow_zero.lost_void.purge_hosting import (
+    ETHER_HOSTING_MISSIONS,
+    PURGE_DIFFICULTY_OPTIONS,
 )
 
 if TYPE_CHECKING:
@@ -66,11 +71,30 @@ class LostVoidSettingInterface(VerticalScrollInterface, GroupIdMixin):
         self.help_opt = HelpCard(url='https://one-dragon.com/zzz/zh/feat/feat_one_dragon/lost_void.html')
         left_layout.addWidget(self.help_opt)
 
+        self.purge_hosting_mode_opt = SwitchSettingCard(
+            icon=FluentIcon.ROBOT,
+            title='以太活性托管模式',
+            content='战线肃清 / 特遣调查下自动依次通关 0-9 所有未完成以太活性',
+        )
+        self.purge_hosting_mode_opt.value_changed.connect(self._on_purge_hosting_mode_changed)
+        left_layout.addWidget(self.purge_hosting_mode_opt)
+
+        self.purge_hosting_difficulty_opt = ComboBoxSettingCard(
+            icon=FluentIcon.SPEED_HIGH,
+            title='战线肃清难度',
+            content='战线肃清模式下固定挑战的难度（常规与托管通用）',
+        )
+        self.purge_hosting_difficulty_opt.set_options_by_list(
+            [ConfigItem(diff) for diff in PURGE_DIFFICULTY_OPTIONS]
+        )
+        left_layout.addWidget(self.purge_hosting_difficulty_opt)
+
         self.mission_opt = ComboBoxSettingCard(
             icon=FluentIcon.GAME,  # 选择与挑战相关的图标
             title='挑战副本',
             content='选择副本',
         )
+        self.mission_opt.value_changed.connect(self._on_mission_changed)
         left_layout.addWidget(self.mission_opt)
 
         self.task_type_opt = ComboBoxSettingCard(
@@ -138,16 +162,40 @@ class LostVoidSettingInterface(VerticalScrollInterface, GroupIdMixin):
             app_id=lost_void_const.APP_ID,
         )
 
-        self._update_mission_options()
+        self._update_mission_options(hosting_only=self.config.purge_hosting_mode)
         self._update_challenge_config_options()
         self.challenge_config_opt.init_with_adapter(get_prop_adapter(self.config, 'challenge_config'))
 
+        self.purge_hosting_mode_opt.init_with_adapter(get_prop_adapter(self.config, 'purge_hosting_mode'))
+        self.purge_hosting_difficulty_opt.init_with_adapter(get_prop_adapter(self.config, 'purge_hosting_difficulty'))
         self.mission_opt.init_with_adapter(get_prop_adapter(self.config, 'mission_name'))
         self._update_run_record_display()
 
         self.daily_plan_times_opt.init_with_adapter(get_prop_adapter(self.config, 'daily_plan_times'))
         self.task_type_opt.init_with_adapter(get_prop_adapter(self.config, 'extra_task'))
         self.weekly_plan_times_opt.init_with_adapter(get_prop_adapter(self.config, 'weekly_plan_times'))
+        self._update_purge_hosting_state(self.config.purge_hosting_mode)
+
+    def _on_purge_hosting_mode_changed(self, enabled: bool) -> None:
+        self._update_mission_options(hosting_only=enabled)
+        if enabled and self.config.mission_name not in ETHER_HOSTING_MISSIONS:
+            self.config.mission_name = ETHER_HOSTING_MISSIONS[0]
+        self.mission_opt.setValue(self.config.mission_name, emit_signal=False)
+        self._update_purge_hosting_state(enabled)
+
+    def _on_mission_changed(self, _idx: int, _val) -> None:
+        if hasattr(self, 'config') and self.config is not None:
+            self._update_purge_hosting_state(self.config.purge_hosting_mode)
+
+    def _update_purge_hosting_state(self, hosting_enabled: bool) -> None:
+        """托管开启时禁用常规目标/次数设置；只要挑战副本为战线肃清，常规与托管均允许选择难度。"""
+        normal_enabled = not hosting_enabled
+        is_purge = self.config.mission_name == '战线肃清'
+        self.purge_hosting_difficulty_opt.setEnabled(is_purge)
+        self.mission_opt.setEnabled(True)
+        self.task_type_opt.setEnabled(normal_enabled)
+        self.daily_plan_times_opt.setEnabled(normal_enabled)
+        self.weekly_plan_times_opt.setEnabled(normal_enabled)
 
     def _update_run_record_display(self) -> None:
         if self.run_record.bounty_commission_complete:
@@ -161,9 +209,12 @@ class LostVoidSettingInterface(VerticalScrollInterface, GroupIdMixin):
         self.run_record_opt.setContent(content)
         self.weekly_plan_times_opt.setVisible(self.config.extra_task == LostVoidTaskEnum.WEEKLY_PLAN_TIMES.value.value)
 
-    def _update_mission_options(self) -> None:
+    def _update_mission_options(self, hosting_only: bool = False) -> None:
         self.mission_opt.blockSignals(True)
-        mission_list: list[str] = self.ctx.compendium_service.get_lost_void_mission_name_list()
+        if hosting_only:
+            mission_list = list(ETHER_HOSTING_MISSIONS)
+        else:
+            mission_list = self.ctx.compendium_service.get_lost_void_mission_name_list()
         opt_list = [
             ConfigItem(mission_name)
             for mission_name in mission_list

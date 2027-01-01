@@ -65,3 +65,21 @@ class LostVoidConfig(ApplicationConfig):
     @challenge_config.setter
     def challenge_config(self, new_value: str):
         self.update('challenge_config', new_value)
+
+    @property
+    def purge_hosting_mode(self) -> bool:
+        """以太活性托管模式（战线肃清 / 特遣调查）：自动依次通关 0-9 所有未完成的以太活性。"""
+        return self.get('purge_hosting_mode', False)
+
+    @purge_hosting_mode.setter
+    def purge_hosting_mode(self, new_value: bool):
+        self.update('purge_hosting_mode', new_value)
+
+    @property
+    def purge_hosting_difficulty(self) -> str:
+        """战线肃清托管模式的目标难度（如 难度五）。"""
+        return self.get('purge_hosting_difficulty', '难度五')
+
+    @purge_hosting_difficulty.setter
+    def purge_hosting_difficulty(self, new_value: str):
+        self.update('purge_hosting_difficulty', new_value)

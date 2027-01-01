@@ -90,10 +90,21 @@ class LostVoidChooseGear(ZOperation):
                 self.ctx.controller.click(target.rect.center)
                 time.sleep(0.5)
 
-                # 将选择的武备类型鸣徽添加至第一优先级
+                # 将选择的武备类型鸣徽置顶到第 1 级动态优先级，确保商店与奖励优先凑齐 4 枚同系鸣徽升至 3 级
                 text = target.artifact.category
-                self.ctx.lost_void.challenge_config.artifact_priority_in_battle.append(text)
-                log.info('【武备追新】添加开局选择的武备属性至第一优先级: [' + text + ']')
+                if text:
+                    dyn_list = self.ctx.lost_void.dynamic_priority_list
+                    if text in dyn_list:
+                        dyn_list.remove(text)
+                    dyn_list.insert(0, text)
+                    if text in self.ctx.lost_void.dynamic_abandon_list:
+                        self.ctx.lost_void.dynamic_abandon_list.remove(text)
+                    if text not in self.ctx.lost_void.challenge_config.artifact_priority_in_battle:
+                        self.ctx.lost_void.challenge_config.artifact_priority_in_battle.append(text)
+                    log.info(
+                        '【武备追新】已置顶开局武备 [%s] 的属性 [%s] 至第1级动态优先级: %s',
+                        target.artifact.display_name, text, dyn_list,
+                    )
 
                 choose_new = True
                 log.info(f'【武备追新】当前可选未获取武备 {",".join([i.artifact.display_name for i in unlocked_gears])}')
