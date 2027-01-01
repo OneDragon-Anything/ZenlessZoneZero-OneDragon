@@ -3,17 +3,15 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import psutil
-from PySide6.QtWidgets import QWidget
-from qfluentwidgets import FluentIcon, InfoBar, PushButton
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QPushButton, QWidget
+from qfluentwidgets import InfoBar
 
 from one_dragon.base.controller.window_error import WindowAmbiguousError
 from one_dragon.utils.i18_utils import gt
 from one_dragon.utils.log_utils import log
 from one_dragon_qt.view.setting.setting_instance_interface import (
     SettingInstanceInterface,
-)
-from one_dragon_qt.widgets.setting_card.multi_push_setting_card import (
-    MultiPushSettingCard,
 )
 
 if TYPE_CHECKING:
@@ -32,16 +30,18 @@ class ZSettingInstanceInterface(SettingInstanceInterface):
         if not self.custom_win_title_input.text() and not self.ctx.game_account_config.use_custom_win_title:
             self.custom_win_title_input.setText(self.ctx.get_window_titles()[0])
 
-    def _create_game_path_card(self) -> MultiPushSettingCard:
-        """在手动选择旁提供运行窗口路径读取。"""
-        choose_button = PushButton(gt('选择'))
-        choose_button.clicked.connect(self._on_game_path_clicked)
-        read_button = PushButton(gt('从运行游戏读取'))
+    def _get_instanceSettings_group(self) -> QWidget:
+        """在游戏路径卡片上补充从运行窗口读取按钮。"""
+        group = super()._get_instanceSettings_group()
+        read_button = QPushButton(gt('从运行游戏读取'), self.game_path_opt)
         read_button.clicked.connect(self._read_game_path)
-        return MultiPushSettingCard(
-            icon=FluentIcon.FOLDER, title='游戏路径',
-            btn_list=[choose_button, read_button],
-        )
+        btn_index = self.game_path_opt.hBoxLayout.indexOf(self.game_path_opt.button)
+        if btn_index >= 0:
+            self.game_path_opt.hBoxLayout.insertSpacing(btn_index + 1, 16)
+            self.game_path_opt.hBoxLayout.insertWidget(
+                btn_index + 2, read_button, 0, Qt.AlignmentFlag.AlignRight
+            )
+        return group
 
     def _read_game_path(self) -> None:
         """从唯一绑定窗口读取路径，失败不覆盖已有配置。"""
