@@ -1,7 +1,5 @@
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QVBoxLayout, QWidget
-from qfluentwidgets import FluentIcon, IconWidget, ToolTipFilter, ToolTipPosition
+from qfluentwidgets import FluentIcon
 
 from one_dragon.base.operation.application import application_const
 from one_dragon.utils.i18_utils import gt
@@ -65,28 +63,6 @@ class CommissionAssistantRunInterface(AppRunInterface):
         self.pause_in_background_opt = SwitchSettingCard(
             icon=FluentIcon.GAME, title='游戏在后台时暂停'
         )
-        self.pause_in_background_hint_icon = IconWidget(
-            FluentIcon.INFO.colored(QColor('#d97706'), QColor('#fbbf24')),
-            self.pause_in_background_opt,
-        )
-        self.pause_in_background_hint_icon.setFixedSize(16, 16)
-        self.pause_in_background_hint_icon.setToolTip(gt('已被后台模式禁用'))
-        self.pause_in_background_hint_icon.installEventFilter(
-            ToolTipFilter(
-                self.pause_in_background_hint_icon,
-                showDelay=100,
-                position=ToolTipPosition.TOP,
-            )
-        )
-        self.pause_in_background_hint_icon.setVisible(False)
-        btn_index = self.pause_in_background_opt.hBoxLayout.indexOf(self.pause_in_background_opt.btn)
-        self.pause_in_background_opt.hBoxLayout.insertWidget(
-            btn_index,
-            self.pause_in_background_hint_icon,
-            0,
-            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
-        )
-        self.pause_in_background_opt.hBoxLayout.insertSpacing(btn_index + 1, 8)
         right_layout.addWidget(self.pause_in_background_opt)
 
         self.dialog_option_opt = ComboBoxSettingCard(
@@ -118,14 +94,7 @@ class CommissionAssistantRunInterface(AppRunInterface):
         self.auto_battle_switch_opt = KeySettingCard(icon=FluentIcon.GAME, title='自动战斗开关', content='按键后，进入/退出自动战斗')
         right_layout.addWidget(self.auto_battle_switch_opt)
 
-        self.background_mode_opt = SwitchSettingCard(
-            icon=FluentIcon.ROBOT,
-            title='后台模式（专享版）',
-            content='仅控制当前功能是否临时启用后台模式；相关配置请前往「设置 → 游戏设置」调整',
-        )
-        self.background_mode_opt.value_changed.connect(self._on_background_mode_changed)
-        layout.add_widget(self.background_mode_opt)
-
+        self._init_background_mode_ui(layout)
         return layout
 
     def on_interface_shown(self) -> None:
@@ -170,6 +139,42 @@ class CommissionAssistantRunInterface(AppRunInterface):
         self.pause_in_background_opt.btn.setEnabled(not disabled)
         self.pause_in_background_opt.titleLabel.setEnabled(not disabled)
         self.pause_in_background_hint_icon.setVisible(disabled)
+
+    def _init_background_mode_ui(self, layout: QWidget) -> None:
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QColor
+        from qfluentwidgets import IconWidget, ToolTipFilter, ToolTipPosition
+
+        self.pause_in_background_hint_icon = IconWidget(
+            FluentIcon.INFO.colored(QColor('#d97706'), QColor('#fbbf24')),
+            self.pause_in_background_opt,
+        )
+        self.pause_in_background_hint_icon.setFixedSize(16, 16)
+        self.pause_in_background_hint_icon.setToolTip(gt('已被后台模式禁用'))
+        self.pause_in_background_hint_icon.installEventFilter(
+            ToolTipFilter(
+                self.pause_in_background_hint_icon,
+                showDelay=100,
+                position=ToolTipPosition.TOP,
+            )
+        )
+        self.pause_in_background_hint_icon.setVisible(False)
+        btn_index = self.pause_in_background_opt.hBoxLayout.indexOf(self.pause_in_background_opt.btn)
+        self.pause_in_background_opt.hBoxLayout.insertWidget(
+            btn_index,
+            self.pause_in_background_hint_icon,
+            0,
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+        )
+        self.pause_in_background_opt.hBoxLayout.insertSpacing(btn_index + 1, 8)
+
+        self.background_mode_opt = SwitchSettingCard(
+            icon=FluentIcon.ROBOT,
+            title='后台模式（专享版）',
+            content='仅控制当前功能是否临时启用后台模式；相关配置请前往「设置 → 游戏设置」调整',
+        )
+        self.background_mode_opt.value_changed.connect(self._on_background_mode_changed)
+        layout.add_widget(self.background_mode_opt)
 
     def on_interface_hidden(self) -> None:
         AppRunInterface.on_interface_hidden(self)
