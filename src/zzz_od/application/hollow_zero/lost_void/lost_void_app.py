@@ -1,4 +1,6 @@
+import re
 import time
+import unicodedata
 from typing import ClassVar
 
 import cv2
@@ -36,6 +38,16 @@ from zzz_od.operation.compendium.tp_by_compendium import TransportByCompendium
 from zzz_od.operation.deploy import Deploy
 
 
+def parse_bounty_progress(text: str) -> tuple[int, int] | None:
+    """仅接受完整的当前分/目标分；角标、倒计时和孤立数字均不是进度。"""
+    line = unicodedata.normalize('NFKC', text or '').strip()
+    match = re.fullmatch(r'(?:[^0-9/]+:)?\s*(0|[1-9][0-9]{0,4})\s*/\s*([1-9][0-9]{3,4})', line)
+    if not match:
+        return None
+    current, goal = map(int, match.groups())
+    return (current, goal) if current <= goal else None
+
+
 class LostVoidApp(ZApplication):
 
     """零号空洞-迷失之地:周限肉鸽玩法(与枯萎之都共享每周奖励次数)。周限、进入战斗、耗时较长。"""
@@ -69,9 +81,11 @@ class LostVoidApp(ZApplication):
 
         # debug
         self.lost_void_debug = lost_void_debug
+        self._bounty_sample: tuple[int, int] | None = None
 
     @operation_node(name='初始化加载', is_start_node=True)
     def init_for_lost_void(self) -> OperationRoundResult:
+        self._bounty_sample = None
         # 检查分配给今天的任务是否完成
         if self.run_record.is_finished_by_day:
             return self.round_success(LostVoidApp.STATUS_ENOUGH_TIMES)
@@ -149,53 +163,38 @@ class LostVoidApp(ZApplication):
     @node_from(from_name='前往迷失之地-入口')
     @node_from(from_name='通关后处理')
     @node_notify(when=NotifyTiming.CURRENT_DONE, send_image=False, detail=True)
-    @operation_node(name='识别悬赏委托完成进度')
+    @operation_node(name='识别悬赏委托完成进度', node_max_retry_times=5)
     def check_bounty_commission_before(self) -> OperationRoundResult:
-        """
-        识别悬赏委托完成进度
-        通过OCR识别屏幕中 '8000' 出现的次数来判断:
-        - 1次: xxxx/8000 (未完成)
-        - 2次: 8000/8000 (已完成)
-
-        :return: 操作结果
-        """
+        """以当前账号界面为准。两帧一致后才允许开局或标记本周完成。"""
+        again = (self.STATUS_AGAIN_MATRIX if self.config.mission_name == '矩阵行动'
+                 else self.STATUS_AGAIN)
         if not self.config.is_bounty_commission_mode:
-            if self.run_record.is_finished_by_day:
-                return self.round_success(LostVoidApp.STATUS_ENOUGH_TIMES)
-            if self.config.mission_name == '矩阵行动':
-                return self.round_success(LostVoidApp.STATUS_AGAIN_MATRIX)
-            return self.round_success(LostVoidApp.STATUS_AGAIN)
+            return self.round_success(self.STATUS_ENOUGH_TIMES if self.run_record.is_finished_by_day else again)
 
+        previous, self._bounty_sample = self._bounty_sample, None
         result = self.round_by_find_area(self.last_screenshot, '迷失之地-入口', '按钮-悬赏委托')
         if not result.is_success:
             return self.round_retry('未识别到悬赏委托', wait=0.5)
 
-        TARGET_SCORE = '8000'  # 目标分数文本
-
-        # 裁剪悬赏委托进度区域
         area = self.ctx.screen_loader.get_area('迷失之地-入口', '区域-悬赏委托-进度')
         part = cv2_utils.crop_image_only(self.last_screenshot, area.rect)
+        # 上半行是周期剩余时间，下半行才是进度。无需识别整段标题。
+        line = part[part.shape[0] // 2:]
+        text = self.ctx.ocr.run_ocr_single_line(line, threshold=0.85)
+        progress = parse_bounty_progress(text)
+        if progress is None:
+            return self.round_retry('未读到有效悬赏分数', wait=0.5)
+        if progress != previous:
+            self._bounty_sample = progress
+            return self.round_retry(f'复核悬赏分数 {progress[0]}/{progress[1]}', wait=0.3)
 
-        # OCR识别
-        ocr_result_list = self.ctx.ocr.ocr(part)
-
-        # 统计 '8000' 出现次数
-        target_count = sum(ocr_text.data.count(TARGET_SCORE) for ocr_text in ocr_result_list)
-
-        # 根据次数判断完成状态
-        if target_count == 1:
-            # 只有一个 8000,表示 xxxx/8000 (未完成)
-            if self.config.mission_name == '矩阵行动':
-                return self.round_success(LostVoidApp.STATUS_AGAIN_MATRIX)
-            return self.round_success(LostVoidApp.STATUS_AGAIN)
-        elif target_count == 2:
-            # 两个 8000,表示 8000/8000 (已完成)
-            if not self.run_record.bounty_commission_complete:
-                self.run_record.bounty_commission_complete = True
-            return self.round_success(LostVoidApp.STATUS_ENOUGH_TIMES)
-        else:
-            # 未识别到预期的结果(0次或3次以上),返回重试
-            return self.round_retry(wait=0.5)
+        current, goal = progress
+        log.info('【悬赏委托】两帧确认 %d/%d', current, goal)
+        if current < goal:
+            return self.round_success(again)
+        if not self.run_record.bounty_commission_complete:
+            self.run_record.bounty_commission_complete = True
+        return self.round_success(self.STATUS_ENOUGH_TIMES)
 
     # ========== 矩阵行动入口流程节点 ==========
 

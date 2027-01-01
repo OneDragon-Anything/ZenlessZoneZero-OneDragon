@@ -6,7 +6,7 @@ from one_dragon.base.operation.application.application_config import Application
 
 class LostVoidTaskEnum(Enum):
 
-    BOUNTY_COMMISSION = ConfigItem('完成悬赏委托', desc='完成每周8000积分奖励')
+    BOUNTY_COMMISSION = ConfigItem('完成悬赏委托', desc='完成每周悬赏委托积分奖励')
     EVAL_POINT = ConfigItem('刷满业绩点', desc='刷满每周业绩点')
     PERIOD_REWARD = ConfigItem('刷满周期奖励', desc='刷满每周丁尼')
     WEEKLY_PLAN_TIMES = ConfigItem('完成周计划次数', desc='完成配置的每周计划次数')
