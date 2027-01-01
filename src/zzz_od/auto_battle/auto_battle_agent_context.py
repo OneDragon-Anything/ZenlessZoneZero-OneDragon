@@ -296,6 +296,8 @@ class TeamInfo:
 
             pos = self.get_agent_pos(target) if target else 0
             if pos:
+                # 支援头像唯一指定入场角色，发键后的新截图仍可能显示旧前台。
+                # 因此始终按支援目标轮转，仅用时间戳防止更新时间倒退。
                 offset = pos - 1
                 self.agent_list = self.agent_list[offset:] + self.agent_list[:offset]
                 self.agent_update_time = max(self.agent_update_time, update_time)
