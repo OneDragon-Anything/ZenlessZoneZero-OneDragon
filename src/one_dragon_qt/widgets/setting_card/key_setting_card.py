@@ -1,41 +1,23 @@
-from PySide6.QtCore import QObject
-from PySide6.QtCore import Qt
 from PySide6.QtCore import Signal
-from PySide6.QtGui import QIcon
-from PySide6.QtGui import Qt
-from qfluentwidgets import PushButton
-from qfluentwidgets import SettingCard, FluentIconBase
-from typing import Union, Optional
+from PySide6.QtGui import QIcon, Qt
+from qfluentwidgets import FluentIconBase, PushButton, SettingCard
 
 from one_dragon.base.controller.pc_button.pc_button_listener import PcButtonListener
 from one_dragon.utils.i18_utils import gt
-from one_dragon_qt.utils.layout_utils import Margins, IconSize
+from one_dragon_qt.utils.layout_utils import IconSize, Margins
 from one_dragon_qt.widgets.adapter_init_mixin import AdapterInitMixin
 from one_dragon_qt.widgets.setting_card.setting_card_base import SettingCardBase
-from one_dragon_qt.widgets.setting_card.yaml_config_adapter import YamlConfigAdapter
-
-
-class KeyEventWorker(QObject):
-
-    key_pressed = Signal(str)
-
-    def on_key_press(self, key: str) -> None:
-        """
-        按键后触发 发送信号
-        :param key:
-        :return:
-        """
-        self.key_pressed.emit(key)
 
 
 class KeySettingCard(SettingCardBase, AdapterInitMixin):
 
     value_changed = Signal(str)
+    _captured = Signal(object, str)
 
     def __init__(self,
-                 icon: Union[str, QIcon, FluentIconBase], title: str, content: Optional[str]=None,
-                 icon_size: IconSize = IconSize(16, 16),
-                 margins: Margins = Margins(16, 16, 0, 16),
+                 icon: str | QIcon | FluentIconBase, title: str, content: str | None = None,
+                 icon_size: IconSize | None = None,
+                 margins: Margins | None = None,
                  parent=None):
 
         SettingCardBase.__init__(
@@ -43,8 +25,8 @@ class KeySettingCard(SettingCardBase, AdapterInitMixin):
             icon=icon,
             title=title,
             content=content,
-            icon_size=icon_size,
-            margins=margins,
+            icon_size=icon_size or IconSize(16, 16),
+            margins=margins or Margins(16, 16, 0, 16),
             parent=parent
         )
         AdapterInitMixin.__init__(self)
@@ -55,10 +37,8 @@ class KeySettingCard(SettingCardBase, AdapterInitMixin):
         self.btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.btn.clicked.connect(self._on_btn_clicked)
 
-        # 初始化监听器和键盘事件工作者
-        self.button_listener = None  # 按键监听
-        self.key_worker = KeyEventWorker()
-        self.key_worker.key_pressed.connect(self._on_key_signal)
+        self.button_listener: PcButtonListener | None = None
+        self._captured.connect(self._on_key_signal, Qt.ConnectionType.QueuedConnection)
 
         # 布局处理
         self.hBoxLayout.addWidget(self.btn, 1, Qt.AlignmentFlag.AlignRight)
@@ -70,29 +50,22 @@ class KeySettingCard(SettingCardBase, AdapterInitMixin):
         :return:
         """
         if self.button_listener is None:
-            self.button_listener = PcButtonListener(
-                self._on_key_press, listen_keyboard=True, listen_mouse=True
+            listener = PcButtonListener(
+                lambda key: self._captured.emit(listener, key), listen_keyboard=True, listen_mouse=True, ordered=True
             )
+            listener.start()
+            self.button_listener = listener
+            self.destroyed.connect(listener.stop)
             self.btn.setText(gt('请按键'))
-            self.button_listener.start()
         else:
             self._stop_listener()
             self.btn.setText(self.value.upper())
 
-    def _on_key_press(self, key):
-        """
-        按键时触发
-        :param key:
-        :return:
-        """
+    def _on_key_signal(self, listener: PcButtonListener, key: str) -> None:
+        # 取消或重新录制后，旧订阅仍可能有信号排在 Qt 队列中。
+        if listener is not self.button_listener:
+            return
         self._stop_listener()
-        self.key_worker.on_key_press(key)
-
-    def _on_key_signal(self, key: str) -> None:
-        """
-        :param key:
-        :return:
-        """
         self.setValue(key)
 
         if self.adapter is not None:
@@ -124,6 +97,7 @@ class KeySettingCard(SettingCardBase, AdapterInitMixin):
         :return:
         """
         if self.button_listener is not None:
+            self.destroyed.disconnect(self.button_listener.stop)
             self.button_listener.stop()
             self.button_listener = None
 

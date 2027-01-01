@@ -12,6 +12,7 @@ from qfluentwidgets import (
     SubtitleLabel,
 )
 
+from one_dragon.base.controller.pc_button.raw_input import KEYBOARD, Subscription
 from one_dragon.utils.i18_utils import gt
 from zzz_od.gui.view.devtools.agent_template_widgets import ShortcutButton
 
@@ -83,7 +84,8 @@ class HotkeyListener(QObject):
         self.recording: bool = False
         self._modifiers: set[str] = set()
         self._pressed: set[str] = set()
-        self._listener: keyboard.Listener | None = None
+        self._listener: Subscription | None = None
+        self._input.connect(self._dispatch, Qt.ConnectionType.QueuedConnection)
 
     @property
     def is_running(self) -> bool:
@@ -94,13 +96,21 @@ class HotkeyListener(QObject):
             return
         self._modifiers.clear()
         self._pressed.clear()
-        self._listener = keyboard.Listener(on_press=self._on_press, on_release=self._on_release)
-        self._listener.start()
+        listener = Subscription(KEYBOARD, lambda key, down: self._input.emit(listener, key, down))
+        listener.start()
+        self._listener = listener
+        self.destroyed.connect(listener.stop)
+
+    _input = Signal(object, object, bool)
+
+    def _dispatch(self, listener: Subscription, key: keyboard.Key | keyboard.KeyCode, down: bool) -> None:
+        if listener is self._listener:
+            (self._on_press if down else self._on_release)(key)
 
     def stop(self) -> None:
-        listener = self._listener
-        self._listener = None
+        listener, self._listener = self._listener, None
         if listener is not None:
+            self.destroyed.disconnect(listener.stop)
             listener.stop()
 
     def _current_modifiers(self) -> list[str]:
