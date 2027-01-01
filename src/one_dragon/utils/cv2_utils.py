@@ -45,14 +45,15 @@ def read_image(file_path: str) -> Optional[MatLike]:
         return image
 
 
-def save_image(img: MatLike, file_path: str) -> None:
+def save_image(img: MatLike, file_path: str, *, raise_on_error: bool = False) -> None:
     """
     保存图片(RGB)。用 ``cv2.imencode`` + ``ndarray.tofile``,兼容非 ASCII(如中文)路径——
     ``cv2.imwrite`` 在 Windows 走 C stdlib,中文路径会写失败。webp 用无损质量(q=100)。
-    写盘失败(目录缺失等)静默跳过,与原 ``cv2.imwrite`` 的 best-effort 行为一致。
+    默认忽略写盘失败。需要向调用方确认保存结果时，使用 ``raise_on_error=True``。
 
     :param img: RGB 格式图片。
     :param file_path: 保存路径(支持中文等非 ASCII)。
+    :param raise_on_error: 编码返回失败或写盘失败时抛出 OSError。
     """
     if img.ndim == 3:
         img = cv2.cvtColor(img, cv2.COLOR_RGB2BGR)
@@ -60,11 +61,15 @@ def save_image(img: MatLike, file_path: str) -> None:
     ext = '.' + file_type.lower()
     params = [cv2.IMWRITE_WEBP_QUALITY, 100] if file_type.lower() == 'webp' else []
     ok, buf = cv2.imencode(ext, img, params)
-    if ok:
-        try:
-            buf.tofile(file_path)  # 兼容非 ASCII;目录缺失等 OSError 静默(同 imwrite best-effort)
-        except OSError:
-            pass
+    if not ok:
+        if raise_on_error:
+            raise OSError(f'图片编码失败: {file_path}')
+        return
+    try:
+        buf.tofile(file_path)
+    except OSError:
+        if raise_on_error:
+            raise
 
 
 def get_image_file_type(file_path: str) -> str:

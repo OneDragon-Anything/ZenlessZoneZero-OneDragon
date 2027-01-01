@@ -45,10 +45,14 @@ def print_message(message: str, level: str = "INFO", flush: bool = False) -> Non
         "PASS": Fore.GREEN,
     }
     color = colors.get(level, Fore.WHITE)
-    if flush:
-        print(f"{timestamp} | {color}{level}{Style.RESET_ALL} | {message}", end='\r', flush=True)
-    else:
-        print(f"{timestamp} | {color}{level}{Style.RESET_ALL} | {message}")
+    line = f"{timestamp} | {color}{level}{Style.RESET_ALL} | {message}"
+    end = '\r' if flush else '\n'
+    try:
+        print(line, end=end, flush=flush)
+    except UnicodeEncodeError:
+        # 重定向输出可能使用旧代码页。只转义显示内容，不改变实际路径和进程编码。
+        encoding = getattr(sys.stdout, 'encoding', None) or 'ascii'
+        print(line.encode(encoding, 'backslashreplace').decode(encoding), end=end, flush=flush)
 
 
 def create_git_progress_callback():
@@ -90,14 +94,14 @@ def verify_working_directory() -> str:
     os.chdir(cwd)
     print_message(f"当前工作目录：{cwd}", "INFO")
 
-    # 验证路径是否存在问题
-    if any('\u4e00' <= char <= '\u9fff' for char in cwd):
-        print_message("路径包含中文字符", "ERROR")
-        sys.exit(1)
-    if ' ' in cwd:
-        print_message("路径中存在空格", "ERROR")
-        sys.exit(1)
-    print_message("目录核验通过", "PASS")
+    if not cwd.isascii() or ' ' in cwd:
+        print_message(
+            "工作目录含非 ASCII 字符或空格，将在原目录启动。若外部组件无法读取文件，"
+            "请关闭程序后将整个安装目录移至纯英文且无空格的路径再试。",
+            "WARNING",
+        )
+    else:
+        print_message("目录核验通过", "PASS")
 
     return cwd
 

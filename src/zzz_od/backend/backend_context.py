@@ -407,7 +407,7 @@ def _screen_not_found_error(screen_loader: 'ScreenContext', screen_name: str,
 
 
 def _save_screenshot(image: 'MatLike') -> str:
-    """将 RGB 截图以 BGR 写盘到 ``.debug/zzz_od_mcp/screenshot/``,返回绝对路径。
+    """将 RGB 截图保存到 ``.debug/zzz_od_mcp/screenshot/``，返回绝对路径。
 
     Args:
         image: backend ``capture`` / ``analyze`` 截到的 RGB ``ndarray``。
@@ -416,16 +416,20 @@ def _save_screenshot(image: 'MatLike') -> str:
         保存后的截图文件绝对路径。
 
     Raises:
-        RuntimeError: ``cv2.imwrite`` 写盘失败时抛出。
+        RuntimeError: 截图编码或写盘失败时抛出。
     """
     import cv2
 
-    screenshot_dir = Path(os_utils.get_path_under_work_dir('.debug', 'zzz_od_mcp', 'screenshot'))
-    screenshot_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        screenshot_dir = Path(os_utils.get_path_under_work_dir('.debug', 'zzz_od_mcp', 'screenshot'))
+        screenshot_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise RuntimeError('截图写盘失败: 无法创建截图目录') from exc
     img_path = screenshot_dir / f"screenshot_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}.png"
-    bgr_image = cv2.cvtColor(image, cv2.COLOR_RGB2BGR)
-    if not cv2.imwrite(str(img_path), bgr_image):
-        raise RuntimeError(f'截图写盘失败: {img_path}')
+    try:
+        cv2_utils.save_image(image, str(img_path), raise_on_error=True)
+    except (OSError, cv2.error) as exc:
+        raise RuntimeError(f'截图写盘失败: {img_path}') from exc
     return str(img_path)
 
 
