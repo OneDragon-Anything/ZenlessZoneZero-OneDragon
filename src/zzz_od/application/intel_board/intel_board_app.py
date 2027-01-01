@@ -86,9 +86,11 @@ class IntelBoardApp(ZApplication):
 
     @node_from(from_name='检查进度', success=False)
     @node_from(from_name='接取委托', success=False)
+    @node_from(from_name='接取失败', success=True, status='已确认')
     @operation_node(name='刷新委托')
     def refresh_commission(self) -> OperationRoundResult:
         self.scroll_times = 0
+        self.current_commission_type = None
         if self.has_filtered:
             return self.round_by_find_and_click_area(
                 screen_name='情报板', area_name='刷新按钮',
@@ -223,7 +225,11 @@ class IntelBoardApp(ZApplication):
     @node_from(from_name='下一步', status='接取失败')
     @operation_node(name='接取失败')
     def accept_failed(self) -> OperationRoundResult:
-        return self.round_by_ocr_and_click(self.last_screenshot, '确认')
+        # 先关闭失败弹窗；确认后必须回到列表重选，避免刷新按钮一直找不到。
+        result = self.round_by_ocr_and_click(self.last_screenshot, '确认', success_wait=1, retry_wait=1)
+        if result.is_success:
+            return self.round_success('已确认', wait=1)
+        return result
 
     @node_from(from_name='下一步')
     @operation_node(name='选择预备编队')
