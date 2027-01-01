@@ -652,9 +652,8 @@ class LostVoidMoveByDet(ZOperation):
     def check_interact_stop(self, screen: MatLike, frame_result: DetectFrameResult) -> bool:
         """
         判断是否应该为交互停下来
-        1. 先检查交互按钮，如果有则返回True
-        2. 检测图标是否变大，如果变大则返回True
-        3. 检查普攻按钮是否丢失，如果丢失则停下（停下动作每5秒最多触发一次）
+        有交互按钮并且目标图标足够大时停下，特殊场景允许只看按钮。
+        入口首次到达时记录当前帧的近处入口类型。没有交互按钮时保留普攻丢失保护。
         @param screen: 游戏画面
         @param frame_result: 识别结果
         @return:
@@ -681,20 +680,29 @@ class LostVoidMoveByDet(ZOperation):
             return True
 
         # 2. 检测图标是否变大
-        for result in frame_result.results:
-            if result.detect_class.class_name == LostVoidDetector.CLASS_DISTANCE:
+        nearby_entries: list[DetectObjectResult] = []
+        for obj in frame_result.results:
+            if obj.detect_class.class_name == LostVoidDetector.CLASS_DISTANCE:
                 # 不考虑 [距离]白点
                 continue
 
-            if result.detect_class.class_name == LostVoidDetector.CLASS_INTERACT:
-                min_width = 70  # 感叹号的图标会大一点
-            else:
-                min_width = 50  # 普通入口的图标
+            is_interact = obj.detect_class.class_name == LostVoidDetector.CLASS_INTERACT
+            min_width = 70 if is_interact else 50  # 感叹号的图标会大一点
+            if obj.width > min_width and obj.height > min_width:
+                if is_interact:
+                    return True  # 可能是 NPC，不用旁边的入口推断楼层
+                nearby_entries.append(obj)
 
-            if result.width > min_width and result.height > min_width:
-                return True
+        if not nearby_entries:
+            return False
 
-        return False
+        # 转向或首次移动时可能已到达，此时 move_towards 还没记录入口名。
+        if self.target_type == LostVoidDetector.CLASS_ENTRY and self.last_target_name is None:
+            nearby = DetectFrameResult(frame_result.raw_image, nearby_entries, frame_result.run_time)
+            entry = self.get_entry_target(nearby)
+            if entry is not None:
+                self.last_target_name = entry.leftest_target_name
+        return True
 
     @node_from(from_name='移动前转向', status=STATUS_NO_FOUND)
     @node_from(from_name='移动', status=STATUS_NO_FOUND)
