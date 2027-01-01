@@ -233,3 +233,17 @@ def random_in_range(r: Union[List[float], float]) -> float:
         return r[0]
     else:
         return r[0] + (r[1] - r[0]) * random()
+
+
+def min_in_range(r: list[float] | float | None) -> float:
+    """
+    返回 random_in_range 可能取到的最小值，不消耗随机数。
+
+    用于在提交异步检查前跳过必然还没到期的调用；最终是否执行仍由 random_in_range 判断。
+    """
+    if r is None:
+        return 0
+    elif isinstance(r, list):
+        return min(r) if len(r) > 0 else 0
+    else:
+        return r
