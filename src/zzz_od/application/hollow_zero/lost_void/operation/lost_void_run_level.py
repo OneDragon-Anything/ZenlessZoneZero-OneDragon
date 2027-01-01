@@ -1196,7 +1196,8 @@ class LostVoidRunLevel(ZOperation):
                     area_name='按钮-挑战-确认',
                 )
 
-                if screen_name in not_in_battle_screen_name_list or interact_result.is_success or confirm_result.is_success:
+                if (screen_name in not_in_battle_screen_name_list or interact_result.is_success
+                        or confirm_result.is_success or self.ctx.lost_void.is_avenger_dialogue(self.last_screenshot)):
                     self.not_in_battle_times += 1
                 else:
                     self.not_in_battle_times = 0
