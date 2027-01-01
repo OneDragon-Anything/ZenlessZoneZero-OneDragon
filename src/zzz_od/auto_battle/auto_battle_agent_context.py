@@ -80,6 +80,10 @@ class TeamInfo:
 
     def __init__(self, agent_names: list[str] | None = None):
         self.agent_list: list[AgentInfo] = []
+        self._assist_order: tuple[str, ...] = ()
+        self._assist_attempts: int = 0
+        self._assist_target: Agent | None = None
+        self._assist_prev: bool = False
 
         self.should_check_all_agents: bool = agent_names is None  # 是否应该检查所有角色
         self.agent_list_diff_since: float = 0  # 名单开始持续不一致的时间 0 表示还没开始计
@@ -281,6 +285,36 @@ class TeamInfo:
             #           update_time)
 
             return True
+
+    def prepare_quick_assist(self, target: Agent | None, update_time: float) -> tuple[bool, int, str | None]:
+        """按支援头像预测前台。返回是否上切、切换前位置及第三次尝试的队序。"""
+        with self.update_agent_lock:
+            order = tuple(item.agent.agent_name if item.agent else '未知' for item in self.agent_list)
+            if order != self._assist_order:
+                self._assist_order = order
+                self._assist_attempts = 0
+            self._assist_attempts += 1
+            report = (' → '.join(order) or '未知') if self._assist_attempts == 3 else None
+
+            pos = self.get_agent_pos(target) if target else 0
+            # 上次预测的前台可能尚未真正入场，重复支援时沿用同一方向。
+            if pos in (2, 3) or target is not self._assist_target:
+                self._assist_prev = pos == 3
+                self._assist_target = target
+            if target is not None:
+                if not pos:
+                    # 优先补齐缺失头像，不把未确认的角色扩展成第四个队员。
+                    pos_to_fill = next((i for i, item in enumerate(self.agent_list) if item.agent is None), None)
+                    if pos_to_fill is not None:
+                        self.agent_list[pos_to_fill] = AgentInfo(target)
+                    elif len(self.agent_list) < 3:
+                        self.agent_list.append(AgentInfo(target))
+                    else:
+                        self.agent_list[0] = AgentInfo(target)
+                offset = self.get_agent_pos(target) - 1
+                self.agent_list = self.agent_list[offset:] + self.agent_list[:offset]
+                self.agent_update_time = max(self.agent_update_time, update_time)
+            return self._assist_prev, pos, report
 
     def get_agent_pos(self, agent: Agent) -> int:
         """
@@ -768,14 +802,8 @@ class AutoBattleAgentContext:
             return records
         return []
 
-    def switch_quick_assist(self, update_time: float, update_state: bool = True) -> tuple[int, list[StateRecord]]:
-        """
-        切换到快速支援的角色
-        :param update_time: 更新时间
-        :param update_state: 是否更新状态
-        :return:
-        """
-        # 由于快速支援没法固定是上一个或者下一个 因此要靠快速支援的识别结果来判断是哪个角色
+    def get_quick_assist_target(self) -> Agent | None:
+        """使用最近一次支援头像决定预期前台，缺少头像时仍允许发键。"""
         switch_agent: Agent | None = None
         latest_recorder: StateRecorder | None = None
         for agent_enum in AgentEnum:
@@ -789,16 +817,7 @@ class AutoBattleAgentContext:
                 latest_recorder = state_recorder
                 switch_agent = agent
 
-        if switch_agent is None:
-            return 0, []
-
-        target_agent_pos = self.team_info.get_agent_pos(switch_agent)
-        if target_agent_pos == 2:  # 在下一个
-            return target_agent_pos, self.switch_next_agent(update_time, update_state=update_state)
-        elif target_agent_pos == 3:  # 在上一个
-            return target_agent_pos, self.switch_prev_agent(update_time, update_state=update_state)
-        else:
-            return 0, []
+        return switch_agent
 
     def chain_left(self, update_time: float, update_state: bool = True) -> list[StateRecord]:
         """
