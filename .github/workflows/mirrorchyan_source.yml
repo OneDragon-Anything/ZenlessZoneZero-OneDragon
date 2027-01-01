@@ -1,0 +1,52 @@
+name: mirrorchyan_source
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["Build Running Resources", "Update Redemption Codes", "Update Contributors"]
+    branches: [main]
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mirrorchyan-source-ZZZ-OneDragon-Source-stable
+  cancel-in-progress: false
+
+jobs:
+  mirrorchyan:
+    if: >-
+      github.repository_owner == 'OneDragon-Anything' &&
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.event != 'pull_request'))
+    runs-on: ubuntu-latest
+    env:
+      UPLOAD_TOKEN: ${{ secrets.MirrorChyanUploadToken }}
+    steps:
+      - name: Skip without upload token
+        if: env.UPLOAD_TOKEN == ''
+        run: echo "MirrorChyanUploadToken is not set, skip uploading"
+
+      - id: checkout
+        uses: actions/checkout@v4
+        if: env.UPLOAD_TOKEN != ''
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - id: upload
+        uses: MirrorChyan/git-pack-uploading-action@v1
+        # 自动任务未推送新提交时，保留原推送的更新日志。
+        if: >-
+          env.UPLOAD_TOKEN != '' &&
+          (github.event_name != 'workflow_run' || steps.checkout.outputs.commit != github.event.workflow_run.head_sha)
+        with:
+          mirrorchyan_rid: ZZZ-OneDragon-Source
+          upload_token: ${{ env.UPLOAD_TOKEN }}
+          branch: main
+          channel: stable

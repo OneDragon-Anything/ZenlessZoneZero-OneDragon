@@ -207,6 +207,9 @@ jobs:
 
   release:
     runs-on: windows-latest
+    permissions:
+      contents: write
+      actions: write
     needs:
       - version
       - build
@@ -345,3 +348,12 @@ jobs:
         if ($response.success -ne $true) {
           throw "CNB build trigger failed: $($response.message)"
         }
+
+    - name: Trigger MirrorChyanUploading
+      shell: bash
+      run: |
+        gh workflow run --repo "$GITHUB_REPOSITORY" mirrorchyan_release.yml -f tag="$RELEASE_TAG"
+        gh workflow run --repo "$GITHUB_REPOSITORY" mirrorchyan_release_note.yml -f tag="$RELEASE_TAG"
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        RELEASE_TAG: ${{ needs.version.outputs.version }}

@@ -76,7 +76,7 @@ if not getattr(sys, 'frozen', False):
     import zipfile
     from PIL import Image, ImageDraw, ImageFont
     from PySide6 import QtCore
-    from PySide6.QtCore import QAbstractAnimation, QAbstractListModel, QByteArray, QEasingCurve, QEvent, QEventLoop, QMimeData, QModelIndex, QObject, QPoint, QPointF, QProcess, QPropertyAnimation, QRect, QRectF, QRegularExpression, QRunnable, QSize, QThread, QThreadPool, QTimer, QUrl, Qt, Signal
+    from PySide6.QtCore import QAbstractAnimation, QAbstractListModel, QByteArray, QEasingCurve, QEvent, QEventLoop, QMimeData, QModelIndex, QObject, QPoint, QPointF, QProcess, QPropertyAnimation, QRect, QRectF, QRegularExpression, QRunnable, QSize, QThread, QThreadPool, QTimer, QUrl, Qt, SIGNAL, Signal, Slot
     from PySide6.QtGui import QBrush, QCloseEvent, QColor, QCursor, QDesktopServices, QDrag, QDragEnterEvent, QDragLeaveEvent, QDragMoveEvent, QDropEvent, QEnterEvent, QFont, QFontMetrics, QGuiApplication, QIcon, QImage, QImageReader, QIntValidator, QKeyEvent, QKeySequence, QLinearGradient, QMouseEvent, QPaintEvent, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient, QResizeEvent, QShowEvent, QSyntaxHighlighter, QTextCharFormat, QValidator, QWheelEvent, Qt
     from PySide6.QtMultimedia import QMediaPlayer
     from PySide6.QtMultimediaWidgets import QGraphicsVideoItem
@@ -97,7 +97,7 @@ if not getattr(sys, 'frozen', False):
     from ctypes.wintypes import DWORD, HANDLE, RECT, SHORT, UINT, WCHAR, WORD
     from cv2.typing import MatLike
     from dataclasses import asdict, dataclass, field, fields, replace
-    from datetime import datetime, timedelta
+    from datetime import UTC, datetime, timedelta
     from email.header import Header
     from email.mime.image import MIMEImage
     from email.mime.multipart import MIMEMultipart
@@ -105,9 +105,11 @@ if not getattr(sys, 'frozen', False):
     from email.utils import formataddr
     from enum import Enum, IntEnum, StrEnum
     from functools import cached_property, lru_cache, partial, wraps
+    from html import escape
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     from importlib import metadata
     from io import BytesIO
+    from itertools import chain
     from logging import DEBUG
     from logging.handlers import TimedRotatingFileHandler
     from math import gcd, isfinite
@@ -115,8 +117,8 @@ if not getattr(sys, 'frozen', False):
     from pathlib import Path, PurePosixPath, PureWindowsPath
     from pyautogui import screenshot
     from pygetwindow import Win32Window
-    from pygit2 import Blob, Commit, Oid, Remote, RemoteCallbacks, Repository, Walker, discover_repository, init_repository, settings
-    from pygit2.enums import CheckoutStrategy, ConfigLevel, ResetMode, SortMode
+    from pygit2 import Blob, Commit, GitError, Oid, Remote, RemoteCallbacks, Repository, Walker, discover_repository, init_repository, settings
+    from pygit2.enums import CheckoutStrategy, ConfigLevel, ObjectType, RepositoryState, ResetMode, SortMode
     from pynput import keyboard, mouse
     from pynput.keyboard import Controller, Key
     from qfluentwidgets import Action, BodyLabel, BreadcrumbBar, CaptionLabel, CardWidget, CheckBox, CheckableMenu, ColorDialog, ComboBox, Dialog, DisplayLabel, DoubleSpinBox, EditableComboBox, ExpandSettingCard, FlowLayout, FluentIcon, FluentIconBase, FluentStyleSheet, FluentThemeColor, FluentWindow, FlyoutViewBase, HorizontalFlipView, HorizontalSeparator, HyperlinkButton, HyperlinkCard, IconWidget, ImageLabel, IndeterminateProgressBar, IndicatorPosition, InfoBar, InfoBarIcon, InfoBarManager, InfoBarPosition, LargeTitleLabel, LineEdit, ListItemDelegate, ListWidget, MSFluentWindow, MaskDialogBase, MenuAnimationType, MessageBox, MessageBoxBase, NavigationBar, NavigationBarPushButton, NavigationItemPosition, PillPushButton, PipsPager, PipsScrollButtonDisplayMode, Pivot, PixmapLabel, PlainTextEdit, PopUpAniStackedWidget, PrimaryPushButton, ProgressBar, ProgressRing, PushButton, PushSettingCard, RoundMenu, ScrollArea, SearchLineEdit, SegmentedWidget, SettingCard, SettingCardGroup, SimpleCardWidget, Slider, SpinBox, SplashScreen, SplitTitleBar, StrongBodyLabel, StyleSheetBase, SubtitleLabel, SwitchButton, TableWidget, TeachingTip, TeachingTipTailPosition, TextBrowser, Theme, TitleLabel, ToolButton, ToolTip, ToolTipFilter, ToolTipPosition, TransparentPushButton, TransparentToolButton, VBoxLayout, drawIcon, getFont, isDarkTheme, qconfig, qrouter, setCustomStyleSheet, setFont, setTheme, setThemeColor, themeColor
@@ -140,9 +142,12 @@ if not getattr(sys, 'frozen', False):
     from shapely.geometry import Polygon
     from shiboken6 import isValid
     from soundcard.mediafoundation import SoundcardRuntimeWarning
-    from threading import Event, Lock
+    from tempfile import NamedTemporaryFile, TemporaryDirectory
+    from threading import Event, Lock, get_ident
+    from time import time
     from types import ModuleType, TracebackType
-    from typing import Any, Callable, ClassVar, Dict, IO, Iterable, List, Literal, NamedTuple, Optional, Protocol, TYPE_CHECKING, Tuple, Type, TypeVar, Union, cast
-    from urllib.parse import urlencode, urljoin, urlparse, urlsplit
+    from typing import Any, Callable, ClassVar, Dict, IO, Iterable, List, Literal, NamedTuple, Optional, ParamSpec, Protocol, TYPE_CHECKING, Tuple, Type, TypeVar, Union, cast
+    from urllib.parse import parse_qsl, unquote, urlencode, urljoin, urlparse, urlsplit
     from uuid import uuid4
     from yaml import CSafeLoader, SafeLoader
+    from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile

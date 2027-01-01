@@ -51,6 +51,7 @@ from one_dragon_qt.widgets.setting_card.combo_box_setting_card import (
 from one_dragon_qt.widgets.setting_card.expand_setting_card_group import (
     ExpandSettingCardGroup,
 )
+from one_dragon_qt.widgets.setting_card.mirrorchyan_settings import MirrorChyanSettings
 from one_dragon_qt.widgets.setting_card.password_switch_setting_card import (
     PasswordSwitchSettingCard,
 )
@@ -110,6 +111,8 @@ class ResourceManagementInterface(VerticalScrollInterface):
         self.ctx: OneDragonContext = ctx
         self.download_queue: DownloadQueueService = download_queue
         self._last_proxy_type: str = ctx.env_config.proxy_type
+        self._last_code_source: str = ctx.env_config.code_update_source
+        self._syncing: bool = False
 
         VerticalScrollInterface.__init__(
             self,
@@ -134,6 +137,7 @@ class ResourceManagementInterface(VerticalScrollInterface):
         content_widget.v_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
 
         self.code_card = CodeInstallCard(self.ctx)
+        self.code_card.use_update_source = True
         self.code_card.titleLabel.setText(gt('代码同步'))
         self.code_card.iconLabel.setIcon(FluentIcon.CODE)
         self.code_card.git_branch_opt.hide()
@@ -158,7 +162,7 @@ class ResourceManagementInterface(VerticalScrollInterface):
         )
         self.repository_url_opt = ComboBoxSettingCard(
             icon=FluentIcon.APPLICATION,
-            title='代码源',
+            title='Git 仓库源',
             content='自动模式优先使用上次成功源',
             options_list=self.ctx.repo_config.repository_options,
         )
@@ -191,10 +195,10 @@ class ResourceManagementInterface(VerticalScrollInterface):
             password_hash='9eccbf284f363f3a5f416e879aa9bcb2c8d8445997f97740270fccc98d360a33'
         )
 
-        self.code_settings_group = SettingCardGroup(gt('代码设置'))
-        self.code_settings_group.addSettingCard(self.repository_url_opt)
-        self.code_settings_group.addSettingCard(self.git_branch_opt)
-        self.code_settings_group.addSettingCard(self.force_update_opt)
+        self.code_settings_group = Column(spacing=2)
+        self.code_settings_group.add_widget(self.repository_url_opt)
+        self.code_settings_group.add_widget(self.git_branch_opt)
+        self.code_settings_group.add_widget(self.force_update_opt)
 
         self.developer_code_group = SettingCardGroup(gt('开发者选项'))
         self.developer_code_group.addSettingCard(self.auto_update_code_opt)
@@ -248,17 +252,30 @@ class ResourceManagementInterface(VerticalScrollInterface):
         page_layout.addStretch(1)
         return page_widget
 
-    def _add_resource_content(self, content_widget: Column) -> None:
-        """添加框架通用资源和项目资源。"""
-        self.download_settings_group = SettingCardGroup('下载设置')
+    def _add_download_settings(self, content_widget: Column) -> None:
+        """仅在总入口选择 Mirror 酱，模型等资源的下载弹窗仍只列普通源。"""
+        self.download_settings_group = SettingCardGroup(gt('下载设置'))
+        self.source_group: ExpandSettingCardGroup = ExpandSettingCardGroup(
+            icon=FluentIcon.GLOBE, title='下载源', content_wrap=True,
+        )
         self.resource_source_opt = ComboBoxSettingCard(
             icon=FluentIcon.GLOBE,
             title='下载源',
-            content='自动模式优先使用上次成功源，失败后继续尝试其他源',
-            options_list=build_resource_source_options(self.ctx.env_config),
+            options_list=[
+                *build_resource_source_options(self.ctx.env_config),
+                ConfigItem('Mirror 酱', 'mirrorchyan'),
+            ],
         )
         self.resource_source_opt.combo_box.setFixedWidth(160)
-        self.download_settings_group.addSettingCard(self.resource_source_opt)
+        self.resource_source_opt.value_changed.connect(self._on_download_source_changed)
+        self.source_group.addHeaderWidget(self.resource_source_opt.combo_box)
+        self.mirror_settings: MirrorChyanSettings = MirrorChyanSettings(self.ctx)
+        self.code_card.btn_layout.insertWidget(1, self.mirror_settings.check_button)
+        self.mirror_settings.version_message.connect(self.code_card.setContent)
+        self.mirror_settings.state_changed.connect(self._update_code_actions)
+        self.code_card.git_checking_changed.connect(self._update_code_actions)
+        self.source_group.addSettingCard(self.mirror_settings)
+        self.download_settings_group.addSettingCard(self.source_group)
 
         self.proxy_group = ExpandSettingCardGroup(
             icon=FluentIcon.WIFI,
@@ -315,6 +332,9 @@ class ResourceManagementInterface(VerticalScrollInterface):
         self.download_settings_group.addSettingCard(self.auto_download_opt)
         content_widget.add_widget(self.download_settings_group)
 
+    def _add_resource_content(self, content_widget: Column) -> None:
+        """添加框架通用资源和项目资源。"""
+        self._add_download_settings(content_widget)
         self.download_items_group = SettingCardGroup('更新与下载')
         self.download_items_group.addSettingCard(self.code_card)
         self.launcher_opt = LauncherDownloadCard(self.ctx)
@@ -602,6 +622,11 @@ class ResourceManagementInterface(VerticalScrollInterface):
             self.code_settings_dialog.widget.setMinimumWidth(720)
         self.code_settings_dialog.exec()
 
+    def on_interface_hidden(self) -> None:
+        if self._init:
+            self.mirror_settings.cdk_input.setText('')
+        super().on_interface_hidden()
+
     def on_interface_shown(self) -> None:
         """
         子界面显示时 进行初始化
@@ -609,12 +634,14 @@ class ResourceManagementInterface(VerticalScrollInterface):
         """
         VerticalScrollInterface.on_interface_shown(self)
         self._refresh_code_settings()
+        self._update_code_source_ui()
         self.code_card.git_branch_opt.init_with_value(
             self.ctx.env_config.git_branch
         )
-        self.code_card.check_and_update_display()
+        if not self._syncing and not self.mirror_settings.checking:
+            self.code_card.check_and_update_display()
         self.resource_source_opt.init_with_adapter(
-            self.ctx.env_config.get_prop_adapter('resource_source')
+            self.ctx.env_config.get_prop_adapter('download_source')
         )
         self.proxy_type_opt.init_with_adapter(
             self.ctx.env_config.get_prop_adapter('proxy_type')
@@ -657,16 +684,55 @@ class ResourceManagementInterface(VerticalScrollInterface):
         self.custom_git_branch_lineedit.setText(self.ctx.env_config.git_branch)
         self._update_developer_visibility()
 
+    def _on_download_source_changed(self) -> None:
+        # 普通资源源之间切换无需重新联网检查 Git。
+        if self._last_code_source == self.ctx.env_config.code_update_source:
+            return
+        self._update_code_source_ui()
+        self.code_card.check_and_update_display()
+
+    def _update_code_source_ui(self) -> None:
+        self._last_code_source = self.ctx.env_config.code_update_source
+        mirror = self._last_code_source == 'mirrorchyan'
+        source = gt('Mirror 酱') if mirror else 'Git'
+        self.code_card.titleLabel.setText(f'{gt("代码同步")} · {source}')
+        self.history_button.setVisible(not mirror)
+        self.mirror_settings.check_button.setVisible(mirror)
+        self.settings_button.setVisible(not mirror or self.ctx.env_config.developer_mode)
+        self.code_settings_group.setVisible(not mirror)
+        self.custom_git_branch_opt.setVisible(not mirror)
+        self.source_group.card.expandButton.setEnabled(mirror)
+        self.source_group.card.setContent(
+            gt('仅代码同步和代码自动更新使用 Mirror 酱')
+            if mirror else gt('自动模式优先使用上次成功源，失败后继续尝试其他源')
+        )
+        self.source_group.setExpand(mirror)
+        if mirror and not self.mirror_settings.checking:
+            self.mirror_settings.refresh()
+        elif not mirror:
+            self.mirror_settings.cdk_input.setText('')
+        self._update_code_actions()
+
+    def _update_code_actions(self) -> None:
+        # Git 查版会拉取远端，必须等它退出才能切换来源或启动同步。
+        mirror = self.ctx.env_config.code_update_source == 'mirrorchyan'
+        busy = self._syncing or self.code_card.git_checking or self.mirror_settings.checking
+        can_sync = not busy and not (mirror and self.mirror_settings.has_draft)
+        self.resource_source_opt.combo_box.setEnabled(not busy)
+        self.settings_button.setEnabled(not busy)
+        self.history_button.setEnabled(not busy)
+        self.mirror_settings.setEnabled(mirror and not self._syncing)
+        self.mirror_settings.check_button.setEnabled(mirror and can_sync)
+        self.code_card.install_btn.setEnabled(can_sync)
+
     def _start_code_sync(self) -> None:
         """从摘要卡片开始代码同步。"""
-        self._update_code_header(gt('同步中'))
-        self.code_card.start_progress()
-
-    def _update_code_header(self, status: str) -> None:
-        """刷新摘要卡片中的分支和同步状态。"""
-        self.code_card.setContent(
-            f'{gt("当前分支")} {self.ctx.env_config.git_branch} · {status}'
-        )
+        if not self.code_card.install_btn.isEnabled():
+            return
+        self._syncing = True
+        self._update_code_actions()
+        self.code_card.setContent(gt('同步中'))
+        self.code_card.start_manual_sync()
 
     def _update_developer_visibility(self) -> None:
         """按开发者模式显示代码高级选项。"""
@@ -758,8 +824,9 @@ class ResourceManagementInterface(VerticalScrollInterface):
         :param success: 是否成功
         :return:
         """
-        self._update_code_header(gt('同步完成') if success else gt('同步失败'))
-        if not success:
+        self._syncing = False
+        self._update_code_actions()
+        if not success or self.ctx.env_config.code_update_source == 'mirrorchyan':
             return
 
         self.pager.setCurrentIndex(0)
