@@ -768,6 +768,7 @@ class LostVoidApp(ZApplication):
         if self.use_priority_agent:
             self.run_record.complete_task_force_with_up = True
 
+        self.ctx.lost_void.reset_challenge_priorities()
         return self.round_success()
 
     def _find_ocr_text_mr(self, ocr_result_map: dict[str, MatchResultList], target_text: str) -> MatchResult | None:
