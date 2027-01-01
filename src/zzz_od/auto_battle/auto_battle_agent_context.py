@@ -82,8 +82,6 @@ class TeamInfo:
         self.agent_list: list[AgentInfo] = []
         self._assist_order: tuple[str, ...] = ()
         self._assist_attempts: int = 0
-        self._assist_target: Agent | None = None
-        self._assist_prev: bool = False
 
         self.should_check_all_agents: bool = agent_names is None  # 是否应该检查所有角色
         self.agent_list_diff_since: float = 0  # 名单开始持续不一致的时间 0 表示还没开始计
@@ -286,8 +284,8 @@ class TeamInfo:
 
             return True
 
-    def prepare_quick_assist(self, target: Agent | None, update_time: float) -> tuple[bool, int, str | None]:
-        """按支援头像预测前台。返回是否上切、切换前位置及第三次尝试的队序。"""
+    def apply_quick_assist(self, target: Agent | None, update_time: float) -> tuple[int, str | None]:
+        """按支援头像校正前台，返回轮转前的位置和第三次尝试的队序。"""
         with self.update_agent_lock:
             order = tuple(item.agent.agent_name if item.agent else '未知' for item in self.agent_list)
             if order != self._assist_order:
@@ -297,15 +295,11 @@ class TeamInfo:
             report = (' → '.join(order) or '未知') if self._assist_attempts == 3 else None
 
             pos = self.get_agent_pos(target) if target else 0
-            # 上次预测的前台可能尚未真正入场，重复支援时沿用同一方向。
-            if pos in (2, 3) or target is not self._assist_target:
-                self._assist_prev = pos == 3
-                self._assist_target = target
             if pos:
                 offset = pos - 1
                 self.agent_list = self.agent_list[offset:] + self.agent_list[:offset]
                 self.agent_update_time = max(self.agent_update_time, update_time)
-            return self._assist_prev, pos, report
+            return pos, report
 
     def get_agent_pos(self, agent: Agent) -> int:
         """

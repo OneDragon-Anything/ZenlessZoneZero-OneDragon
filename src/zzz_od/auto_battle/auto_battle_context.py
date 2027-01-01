@@ -523,13 +523,13 @@ class AutoBattleContext:
 
     def quick_assist(self) -> None:
         target = self.agent_context.get_quick_assist_target()
-        start_time = time.time()
-        prev, pos, report = self.agent_context.team_info.prepare_quick_assist(target, start_time)
-        records = self.agent_context._get_agent_state_records(start_time, switch=True) if pos else []
+        # 快速支援由游戏指定入场角色，切人键只负责触发支援。
         controller = self.ctx.controller
-        controller.btn_tap(controller.action_keys['switch_prev' if prev else 'switch_next'])
+        controller.btn_tap(controller.action_keys['switch_next'])
         finish_time = time.time()
-        btn_name = BattleStateEnum.BTN_SWITCH_PREV.value if prev else BattleStateEnum.BTN_SWITCH_NEXT.value
+        pos, report = self.agent_context.team_info.apply_quick_assist(target, finish_time)
+        records = self.agent_context._get_agent_state_records(finish_time, switch=True) if pos else []
+        btn_name = BattleStateEnum.BTN_SWITCH_NEXT.value
         if report is not None:
             log.info(
                 f'快速支援同一队序连续尝试3次，队伍={report}，目标={target.agent_name if target else "未知"}，'
