@@ -52,6 +52,8 @@
 - `_block_external_network`:上面说的外网拦截。
 - `_allow_net_for_marked`:带 `requires_secrets` 标记的测试放行外网,并且只有这类测试才采用 `.env` 里的 `ENV_PERSONAL_PROXY` 和 `PUSH_PROXY`。
 
+**Qt 区域格式测试**：在 Windows 上用独立子进程设置 `LANG` 和 `QT_QPA_PLATFORM=offscreen`，避免 Qt 缓存的格式影响其他用例。复测战斗助手的截图间隔时，`zh-Hans-HK` 下应显示 `0.04`，`de-DE` 下应保留 `0,04`。直接构造 `QLocale('zh_Hans_HK')` 只使用 Qt 内置数据，不能复现 Windows 的数字替换。
+
 **标记**:
 
 - `slow`:慢速集。`zzz-od-test/slow_marks.txt` 每行写一条用例节点路径的后缀,节点路径以某一行结尾的用例会被打上这个标记。
