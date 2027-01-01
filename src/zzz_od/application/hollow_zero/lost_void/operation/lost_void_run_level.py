@@ -19,6 +19,7 @@ from one_dragon.yolo.detect_utils import DetectFrameResult
 from zzz_od.application.hollow_zero.lost_void import lost_void_const
 from zzz_od.application.hollow_zero.lost_void.context.lost_void_detector import (
     LostVoidDetector,
+    detect_battle_targets,
 )
 from zzz_od.application.hollow_zero.lost_void.lost_void_challenge_config import (
     LostVoidRegionType,
@@ -1116,20 +1117,15 @@ class LostVoidRunLevel(ZOperation):
             ):
                 self.last_det_time = self.last_screenshot_time
                 not_in_battle = False
+                event_marker = False
                 found_next_region_hint = False
 
                 # 尝试识别下层入口 (道中危机 和 终结之役 不需要识别)
                 if self.region_type not in [LostVoidRegionType.ELITE, LostVoidRegionType.BOSS]:
                     try:
-                        # 为了不随意打断战斗 这里的识别阈值要高一点
-                        frame_result: DetectFrameResult = self.detector.run(
-                            image=self.last_screenshot,
-                            conf=0.9,
-                            run_time=self.last_screenshot_time,
+                        not_in_battle, event_marker = detect_battle_targets(
+                            self.ctx, self.detector, self.region_type, self.last_screenshot, self.last_screenshot_time,
                         )
-                        with_interact, with_distance, with_entry = self.detector.is_frame_with_all(frame_result)
-                        if with_interact or with_distance or with_entry:
-                            not_in_battle = True
                     except Exception as e:
                         # 刚开始可能有一段时间识别报错 有可能是一张图同时在两个onnx里面跑 加入第二次截图观察
                         log.error('战斗中识别交互出现异常', exc_info=e)
@@ -1162,12 +1158,13 @@ class LostVoidRunLevel(ZOperation):
                     self.not_in_battle_times = 0
                     return self.round_success('识别需移动交互')
 
-                if not_in_battle:
+                if not_in_battle or event_marker:
                     self.not_in_battle_times += 1
                 else:
                     self.not_in_battle_times = 0
 
                 if self.not_in_battle_times >= 10:
+                    self.not_in_battle_times = 0
                     self.ctx.auto_battle_context.stop_auto_battle()
                     return self.round_success('识别需移动交互')
 
