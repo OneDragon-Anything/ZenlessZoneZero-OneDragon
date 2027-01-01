@@ -9,11 +9,18 @@ if TYPE_CHECKING:
     from zzz_od.context.zzz_context import ZContext
 
 
-def apply_battle_assistant_input_mode(ctx: ZContext) -> tuple[bool, str]:
+def apply_battle_assistant_input_mode(
+    ctx: ZContext,
+    background_mode: bool | None = None,
+) -> tuple[bool, str]:
     """按游戏助手临时后台开关和全局后台配置切换 controller。"""
-    config = ctx.battle_assistant_config
+    use_background_mode = (
+        ctx.battle_assistant_config.background_mode
+        if background_mode is None
+        else background_mode
+    )
 
-    if config.background_mode:
+    if use_background_mode:
         gamepad_type = ctx.game_config.background_gamepad_type
 
         if not pc_button_utils.is_vgamepad_installed():
