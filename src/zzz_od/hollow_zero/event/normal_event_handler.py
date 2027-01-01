@@ -1,5 +1,8 @@
+import cv2
+
 from one_dragon.base.operation.operation_node import operation_node
 from one_dragon.base.operation.operation_round_result import OperationRoundResult
+from one_dragon.utils import cv2_utils
 from one_dragon.utils.i18_utils import gt
 from zzz_od.context.zzz_context import ZContext
 from zzz_od.hollow_zero.event import hollow_event_utils
@@ -30,6 +33,7 @@ class NormalEventHandler(ZOperation):
         :param ctx:
         """
         event_name = event.event_name
+        self._medical_pod = event_name == '全自动医疗仓'
         ZOperation.__init__(
             self, ctx,
             op_name=gt(event_name, 'game')
@@ -66,10 +70,39 @@ class NormalEventHandler(ZOperation):
 
     @operation_node(name='画面识别', is_start_node=True)
     def check_screen(self) -> OperationRoundResult:
+        if self._medical_pod:
+            return self._check_medical_pod()
         return hollow_event_utils.check_event_text_and_run(
             self, self.last_screenshot, self._handlers,
             force_bottom_fallback=self.ctx.withered_domain.force_only_boss,
         )
+
+    def _check_medical_pod(self) -> OperationRoundResult:
+        """按原配置选择可用选项，避免白字过滤把「启动医疗仓」识别成其他文字。"""
+        area = hollow_event_utils.get_event_text_area(self.ctx)
+        part = cv2_utils.crop_image_only(self.last_screenshot, area.rect)
+        text = self.ctx.ocr.run_ocr(part)
+        if hollow_event_utils.is_medical_pod_departure(text):
+            return hollow_event_utils.click_empty(self)
+        if gt('全自动医疗仓', 'game') not in text:
+            return self.round_retry('未识别到全自动医疗仓', wait=1)
+
+        for handler in self._handlers:
+            if handler.is_event_mark or handler.status not in ('启动医疗仓', '暂时离开'):
+                continue
+            matches = text.get(gt(handler.target_cn, 'game'))
+            if matches is None or matches.max is None:
+                continue
+            rect = matches.max.rect
+            # 原图也会识别置灰按钮和橙色说明，只点击有白字的选项。
+            option = cv2_utils.crop_image_only(part, rect)
+            white = cv2.inRange(option, (230, 230, 230), (255, 255, 255))
+            # 缩放还原样本的白字占比最低约 0.5%，同时排除置灰文字上的孤立亮点。
+            if cv2.countNonZero(white) < white.size * 0.003:
+                continue
+            rect.add_offset(area.left_top)
+            return hollow_event_utils.click_rect(self, handler.status, rect, wait=handler.click_wait)
+        return self.round_retry('未识别到医疗仓可用选项', wait=1)
 
 
 def __debug_opts():
