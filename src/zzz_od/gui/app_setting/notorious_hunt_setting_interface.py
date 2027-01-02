@@ -4,22 +4,22 @@ from qfluentwidgets import (
     CaptionLabel,
     FluentIcon,
     LineEdit,
-    MessageBoxBase,
     PrimaryPushButton,
-    SubtitleLabel,
     ToolButton,
 )
 
 from one_dragon.base.config.config_item import ConfigItem
-from one_dragon.utils.i18_utils import gt
+from one_dragon.utils.i18_utils import get_default_lang, gt
 from one_dragon_qt.services.app_setting.app_setting_provider import GroupIdMixin
 from one_dragon_qt.utils.config_utils import get_prop_adapter
-from one_dragon_qt.widgets.column import Column
+from one_dragon_qt.widgets.column import PageColumn
 from one_dragon_qt.widgets.combo_box import ComboBox
 from one_dragon_qt.widgets.draggable_list import DraggableList, DraggableListItem
+from one_dragon_qt.widgets.dwm_dialog import MessageBoxBase
 from one_dragon_qt.widgets.horizontal_setting_card_group import (
     HorizontalSettingCardGroup,
 )
+from one_dragon_qt.widgets.label import SubtitleLabel
 from one_dragon_qt.widgets.setting_card.combo_box_setting_card import (
     ComboBoxSettingCard,
 )
@@ -224,9 +224,11 @@ class NotoriousHuntSettingInterface(VerticalScrollInterface, GroupIdMixin):
         )
 
         self.config: NotoriousHuntConfig | None = None
+        self._displayed_config: NotoriousHuntConfig | None = None
+        self._displayed_plan_signature: tuple | None = None
 
     def get_content_widget(self) -> QWidget:
-        self.content_widget = Column()
+        self.content_widget = PageColumn()
 
         self.weekly_challenge_start_weekday_opt = ComboBoxSettingCard(
             icon=FluentIcon.CALENDAR,
@@ -242,13 +244,10 @@ class NotoriousHuntSettingInterface(VerticalScrollInterface, GroupIdMixin):
         )
 
         self.content_widget.add_widget(
-            HorizontalSettingCardGroup([self.weekly_challenge_start_weekday_opt, self.loop_opt], spacing=6)
+            HorizontalSettingCardGroup([self.weekly_challenge_start_weekday_opt, self.loop_opt])
         )
 
         self.drag_list = DraggableList()
-        drag_list_layout = self.drag_list.layout()
-        if drag_list_layout is not None:
-            drag_list_layout.setSpacing(0)
         self.drag_list.order_changed.connect(self._on_order_changed)
         self.content_widget.add_widget(self.drag_list)
 
@@ -256,9 +255,18 @@ class NotoriousHuntSettingInterface(VerticalScrollInterface, GroupIdMixin):
 
         self.plus_btn = PrimaryPushButton(text=gt('新增'))
         self.plus_btn.clicked.connect(self._on_add_clicked)
-        self.content_widget.add_widget(self.plus_btn, stretch=1)
+        self.content_widget.add_widget(self.plus_btn)
 
         return self.content_widget
+
+    def _plan_list_signature(self) -> tuple:
+        # 下拉选项还依赖编队名、自动战斗配置和当前语言，跨页改动后也需要刷新卡片
+        return (
+            tuple(tuple(plan.to_dict().items()) for plan in self.config.plan_list),
+            tuple((team.idx, team.name) for team in self.ctx.team_config.team_list),
+            tuple(item.value for item in get_auto_battle_op_config_list(sub_dir='auto_battle')),
+            get_default_lang(),
+        )
 
     def update_plan_list_display(self) -> None:
         plan_list = self.config.plan_list
@@ -275,10 +283,9 @@ class NotoriousHuntSettingInterface(VerticalScrollInterface, GroupIdMixin):
 
             self.card_list.append(card)
             self.drag_list.add_list_item(card)
-            card_layout = card.layout()
-            if card_layout is not None:
-                card_layout.setContentsMargins(0, 4, 0, 4)
             idx += 1
+        self._displayed_config = self.config
+        self._displayed_plan_signature = self._plan_list_signature()
 
     def on_interface_shown(self) -> None:
         VerticalScrollInterface.on_interface_shown(self)
@@ -293,7 +300,11 @@ class NotoriousHuntSettingInterface(VerticalScrollInterface, GroupIdMixin):
             get_prop_adapter(self.config, 'weekly_challenge_start_weekday')
         )
         self.loop_opt.init_with_adapter(get_prop_adapter(self.config, 'loop'))
-        self.update_plan_list_display()
+        if (
+            self._displayed_config is not self.config
+            or self._displayed_plan_signature != self._plan_list_signature()
+        ):
+            self.update_plan_list_display()
 
     def on_interface_hidden(self) -> None:
         VerticalScrollInterface.on_interface_hidden(self)
@@ -306,6 +317,7 @@ class NotoriousHuntSettingInterface(VerticalScrollInterface, GroupIdMixin):
 
     def _on_plan_item_changed(self, idx: int, plan: ChargePlanItem) -> None:
         self.config.update_plan(idx, plan)
+        self._displayed_plan_signature = self._plan_list_signature()
 
     def _on_plan_item_deleted(self, idx: int) -> None:
         self.config.delete_plan(idx)
@@ -329,6 +341,7 @@ class NotoriousHuntSettingInterface(VerticalScrollInterface, GroupIdMixin):
 
         for idx, card in enumerate(self.card_list):
             card.update_item(card.data, idx)
+        self._displayed_plan_signature = self._plan_list_signature()
 
 
 class NotoriousHuntDialog(MessageBoxBase):

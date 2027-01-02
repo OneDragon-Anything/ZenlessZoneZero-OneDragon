@@ -7,10 +7,10 @@ from qfluentwidgets import FluentIcon, ToolButton
 from one_dragon.base.operation.application import application_const
 from one_dragon_qt.utils.gamepad_hint import check_background_mode_available
 from one_dragon_qt.view.app_run_interface import AppRunInterface
-from one_dragon_qt.widgets.column import Column
 from one_dragon_qt.widgets.setting_card.editable_combo_box_setting_card import (
     EditableComboBoxSettingCard,
 )
+from one_dragon_qt.widgets.setting_card.setting_card_column import SettingCardColumn
 from one_dragon_qt.widgets.setting_card.switch_setting_card import SwitchSettingCard
 from zzz_od.application.battle_assistant.auto_battle_config import (
     get_auto_battle_config_file_path,
@@ -44,7 +44,7 @@ class OperationDebugInterface(AppRunInterface):
         )
 
     def get_widget_at_top(self) -> QWidget:
-        top_widget = Column()
+        top_widget = SettingCardColumn()
 
         self.config_opt = EditableComboBoxSettingCard(
             icon=FluentIcon.GAME, title='指令配置',

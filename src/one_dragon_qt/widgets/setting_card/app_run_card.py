@@ -42,39 +42,41 @@ class AppRunCard(DraggableListItem):
         self.app: ApplicationGroupConfigItem = app
         self.run_record: AppRunRecord | None = run_record
 
-        self.setting_btn = TransparentToolButton(FluentIcon.SETTING, None)
-        self.setting_btn.setToolTip(gt('应用设置'))
-        self.setting_btn.clicked.connect(self._on_setting_clicked)
+        # 低频菜单按需创建，避免为每张卡预先构建 RoundMenu 及其动作列表
+        self.more_menu: RoundMenu | None = None
+        self.notify_action: Action | None = None
+        self.move_top_action: Action | None = None
+        self._actions_enabled: bool = True
+        self._notify_visible: bool = True
 
-        self.more_btn = TransparentToolButton(FluentIcon.MORE, None)
-        self.more_btn.setToolTip(gt('更多'))
-        self.more_btn.clicked.connect(self._show_more_menu)
-
-        self.more_menu = RoundMenu()
-        self.notify_action = Action(FluentIcon.MESSAGE, gt('通知设置'), self.more_menu)
-        self.notify_action.triggered.connect(lambda _checked=False: self._on_notify_clicked())
-        self.move_top_action = Action(FluentIcon.PIN, gt('移到顶部'), self.more_menu)
-        self.move_top_action.triggered.connect(lambda _checked=False: self._on_move_top_clicked())
-        self.more_menu.addAction(self.notify_action)
-        self.more_menu.addAction(self.move_top_action)
-
-        self.run_btn = TransparentToolButton(FluentIcon.PLAY, None)
-        self.run_btn.setToolTip(gt('运行'))
-        self.run_btn.clicked.connect(self._on_run_clicked)
-
-        self.switch_btn = SwitchButton()
-        self.switch_btn.setOnText('')
-        self.switch_btn.setOffText('')
-        self.switch_btn.setChecked(switch_on)
-        self.switch_btn.checkedChanged.connect(self._on_switch_changed)
-
-        # 创建 MultiPushSettingCard 作为 content_widget
         content_widget = MultiPushSettingCard(
-            btn_list=[self.setting_btn, self.more_btn, self.run_btn, self.switch_btn],
+            btn_list=[],
             icon=FluentIcon.GAME,
             title=self.app.app_name,
             parent=parent,
         )
+
+        self.setting_btn = TransparentToolButton(FluentIcon.SETTING, content_widget)
+        self.setting_btn.setToolTip(gt('应用设置'))
+        self.setting_btn.clicked.connect(self._on_setting_clicked)
+        content_widget.add_button(self.setting_btn)
+
+        self.more_btn = TransparentToolButton(FluentIcon.MORE, content_widget)
+        self.more_btn.setToolTip(gt('更多'))
+        self.more_btn.clicked.connect(self._show_more_menu)
+        content_widget.add_button(self.more_btn)
+
+        self.run_btn = TransparentToolButton(FluentIcon.PLAY, content_widget)
+        self.run_btn.setToolTip(gt('运行'))
+        self.run_btn.clicked.connect(self._on_run_clicked)
+        content_widget.add_button(self.run_btn)
+
+        self.switch_btn = SwitchButton(content_widget)
+        self.switch_btn.setOnText('')
+        self.switch_btn.setOffText('')
+        self.switch_btn.setChecked(switch_on)
+        self.switch_btn.checkedChanged.connect(self._on_switch_changed)
+        content_widget.add_button(self.switch_btn)
 
         # 调用 DraggableListItem 的 __init__
         DraggableListItem.__init__(
@@ -116,12 +118,34 @@ class AppRunCard(DraggableListItem):
         """
         self.move_top.emit(self.app.app_id)
 
+    def _ensure_more_menu(self) -> RoundMenu:
+        """首次使用更多菜单时创建并缓存。"""
+        if self.more_menu is not None:
+            return self.more_menu
+
+        menu = RoundMenu()
+        notify_action = Action(FluentIcon.MESSAGE, gt('通知设置'), menu)
+        notify_action.triggered.connect(lambda _checked=False: self._on_notify_clicked())
+        notify_action.setVisible(self._notify_visible)
+        move_top_action = Action(FluentIcon.PIN, gt('移到顶部'), menu)
+        move_top_action.triggered.connect(lambda _checked=False: self._on_move_top_clicked())
+        menu.addAction(notify_action)
+        menu.addAction(move_top_action)
+        notify_action.setEnabled(self._actions_enabled)
+        move_top_action.setEnabled(self._actions_enabled)
+
+        self.more_menu = menu
+        self.notify_action = notify_action
+        self.move_top_action = move_top_action
+        return menu
+
     def _show_more_menu(self) -> None:
         """
         显示低频操作菜单。
         """
+        menu = self._ensure_more_menu()
         pos = self.more_btn.mapToGlobal(self.more_btn.rect().bottomLeft())
-        self.more_menu.popup(pos)
+        menu.popup(pos)
 
     def _on_run_clicked(self) -> None:
         """
@@ -152,11 +176,14 @@ class AppRunCard(DraggableListItem):
         self.update_display()
 
     def setDisabled(self, arg__1: bool) -> None:
+        self._actions_enabled = not arg__1
         self.content_widget.setDisabled(arg__1)
         self.setting_btn.setDisabled(arg__1)
         self.more_btn.setDisabled(arg__1)
-        self.notify_action.setEnabled(not arg__1)
-        self.move_top_action.setEnabled(not arg__1)
+        if self.notify_action is not None:
+            self.notify_action.setEnabled(self._actions_enabled)
+        if self.move_top_action is not None:
+            self.move_top_action.setEnabled(self._actions_enabled)
         self.run_btn.setDisabled(arg__1)
         self.switch_btn.setDisabled(arg__1)
 
@@ -167,7 +194,9 @@ class AppRunCard(DraggableListItem):
         """
         设置通知菜单项是否可见。
         """
-        self.notify_action.setVisible(visible)
+        self._notify_visible = visible
+        if self.notify_action is not None:
+            self.notify_action.setVisible(visible)
 
     def _on_setting_clicked(self) -> None:
         """

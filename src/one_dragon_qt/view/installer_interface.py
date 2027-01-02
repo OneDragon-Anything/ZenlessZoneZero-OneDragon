@@ -1,3 +1,4 @@
+import time
 import webbrowser
 
 from PySide6.QtCore import QSize, Qt, QTimer, Signal
@@ -19,8 +20,6 @@ from qfluentwidgets import (
     ProgressBar,
     ProgressRing,
     PushButton,
-    SubtitleLabel,
-    TitleLabel,
 )
 
 from one_dragon.base.operation.one_dragon_env_context import OneDragonEnvContext
@@ -34,6 +33,7 @@ from one_dragon_qt.widgets.install_card.launcher_install_card import LauncherIns
 from one_dragon_qt.widgets.install_card.python_install_card import PythonInstallCard
 from one_dragon_qt.widgets.install_card.uv_install_card import UVInstallCard
 from one_dragon_qt.widgets.install_card.venv_install_card import VenvInstallCard
+from one_dragon_qt.widgets.label import SubtitleLabel
 from one_dragon_qt.widgets.log_display_card import LogReceiver
 from one_dragon_qt.widgets.vertical_scroll_interface import VerticalScrollInterface
 
@@ -355,6 +355,7 @@ class InstallerInterface(VerticalScrollInterface):
         self.install_steps = []
         self.is_all_completed = False
         self.is_advanced_mode = False
+        self.advanced_widget: QWidget | None = None
 
     def get_content_widget(self) -> QWidget:
         content_widget = QWidget()
@@ -366,16 +367,19 @@ class InstallerInterface(VerticalScrollInterface):
         self.basic_widget = self.create_basic_widget()
         self.main_stack.addWidget(self.basic_widget)
 
-        # 创建高级界面
-        self.advanced_widget = self.create_advanced_widget()
-        self.main_stack.addWidget(self.advanced_widget)
-
         # 设置布局
         main_layout = QVBoxLayout(content_widget)
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.addWidget(self.main_stack)
 
         return content_widget
+
+    def _ensure_advanced_widget(self) -> QWidget:
+        """首次进入自定义安装时才创建步骤向导。"""
+        if self.advanced_widget is None:
+            self.advanced_widget = self.create_advanced_widget()
+            self.main_stack.addWidget(self.advanced_widget)
+        return self.advanced_widget
 
     def create_basic_widget(self) -> QWidget:
         content_widget = QWidget()
@@ -454,6 +458,7 @@ class InstallerInterface(VerticalScrollInterface):
         self.log_update_timer = QTimer()
         self.log_update_timer.timeout.connect(self.update_log_display)
         self.log_update_timer.setInterval(500)  # 每500ms更新一次
+        self._last_install_cards_check: float = 0.0
 
         button_vlayout.addStretch(1)
         center_hlayout.addWidget(button_widget, stretch=2)
@@ -494,7 +499,7 @@ class InstallerInterface(VerticalScrollInterface):
         main_layout.setSpacing(20)
 
         # 主标题
-        title_label = TitleLabel(gt('一条龙安装向导'))
+        title_label = SubtitleLabel(gt('一条龙安装向导'))
         title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         main_layout.addWidget(title_label, stretch=1)
 
@@ -641,6 +646,8 @@ class InstallerInterface(VerticalScrollInterface):
         self.log_display_label.setVisible(False)
         if success:
             if self.extra_install_cards:
+                # 步骤列表在高级向导首次创建时才填充
+                self._ensure_advanced_widget()
                 self.current_step = len(self.install_steps) - 1
                 self._from_one_click_install = True
                 self.show_advanced()
@@ -661,6 +668,7 @@ class InstallerInterface(VerticalScrollInterface):
 
     def show_advanced(self):
         """切换到高级安装界面"""
+        self._ensure_advanced_widget()
         self.is_advanced_mode = True
         self.main_stack.setCurrentIndex(1)
         self.update_step_display()
@@ -899,8 +907,12 @@ class InstallerInterface(VerticalScrollInterface):
         self.progress_ring.setVisible(False)
         self.progress_label.setVisible(False)
 
-    def update_all_install_cards(self):
-        """更新所有安装卡的状态"""
+    def update_all_install_cards(self, min_interval: float = 0.0):
+        """更新所有安装卡的状态；显示回调可限制刷新间隔，避免反复切页启动全部检查线程。"""
+        now = time.monotonic()
+        if min_interval > 0 and now - self._last_install_cards_check < min_interval:
+            return
+        self._last_install_cards_check = now
         for card in self.all_install_cards:
             if card:
                 card.check_and_update_display()
@@ -911,7 +923,7 @@ class InstallerInterface(VerticalScrollInterface):
         self.show_install_options()
 
         # 更新所有安装卡的状态
-        self.update_all_install_cards()
+        self.update_all_install_cards(min_interval=30.0)
 
         # 如果是高级模式，检查所有步骤的状态
         if self.is_advanced_mode:

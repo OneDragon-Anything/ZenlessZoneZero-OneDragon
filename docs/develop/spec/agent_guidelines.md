@@ -64,7 +64,7 @@ uv run --group dev pre-commit run --files src/你修改的文件.py
   - **类型注解导入**: 仅用于类型注解的导入应使用`TYPE_CHECKING`。
 - **构造函数参数声明**: 类的构造函数`__init__`必须显式声明所有必需的和可选的参数，禁止 `**kwargs`。
 - **不暴露任何模块**: 没有收到指示的情况下，不要在 `__init__.py` 中新增暴露任何模块。
-- **Fluent设计**: 前端组件优先使用 pyside6-fluent-widgets 库中现有组件。如需实现新组件，需按照 Fluent Design 实现样式效果。配置绑定通过 `YamlConfigAdapter` + `AdapterInitMixin` 混入实现。
+- **Fluent设计**: 前端组件优先使用 pyside6-fluent-widgets 库中现有组件。如需实现新组件，需按照 Fluent Design 实现样式效果。配置绑定通过 `YamlConfigAdapter` + `AdapterInitMixin` 混入实现。界面工程规范见本文「项目 UI/UX 规范」及对应 skill。
 - **代码格式化**: 使用 ruff 进行代码格式化。
 
 ## 异常处理
@@ -98,3 +98,49 @@ uv run --group dev pre-commit run --files src/你修改的文件.py
 - 截图区域在 `assets/game_data/screen_info/*.yml` 中声明式定义，不要硬编码在 Python 中。
 - 区域坐标是硬编码的 1080p 像素值 `[x1, y1, x2, y2]`，允许硬编码，不要建议分辨率适配。
 - Operation 中通过 `self.round_by_find_area`、`self.round_by_find_and_click_area`、`self.round_by_goto_screen` 等辅助方法使用。
+
+## 项目 UI/UX 规范
+
+完整的方法与测量判据见 `zzz-od-dev-ui-ux` skill（当前桌面实现为 PySide6 / Qt Widgets，含组件封装与主题约定）。以下为所有界面代码必须满足的项目硬约束。
+
+### 页面生命周期与线程
+
+- 页面必须区分「构建一次」与「每次显示时的轻量同步」。`__init__` 禁止磁盘扫描、网络请求、图片解码、大配置解析和批量控件创建；首次显示可以一次性构建静态骨架，重复进入不得重建。
+- `on_interface_shown` 只允许同步状态、按缓存/脏标记增量刷新或启动短时轮询。禁止无条件重扫目录、清空重建列表/卡片、重新解码未变化图片、重建静态下拉选项与 completer。
+- 页面隐藏或离开时禁止等待后台线程（`wait` / `sleep` / 同步 IO）；线程只发起停止请求，在完成信号中清理引用并释放，应用退出时才允许有限等待。
+- 缓存必须同时具备明确的失效入口和完整的缓存键；数据变化后页面显示必须与磁盘/配置一致。
+
+### 延迟创建与控件组织
+
+- 永远不要提前创建下一级：折叠区、未选中的 tab / 渠道 / 模式、菜单、弹窗、二级及更深页面只在首次真正需要时创建，并复用同一实例。
+- 控件构造时直接传入最终 `parent`；批量添加使用容器批量 API，合并重复布局刷新，禁止在循环内逐项触发布局或隐式显示。
+- 隐藏或尚未显示的页面容器优先使用原生 `QVBoxLayout` 或项目 `Column`，避免使用会逐项调用 `show()` 的封装布局。
+- 可能上百行或持续增长的列表使用 Model/View 或项目列表组件，禁止为每一行创建一个 QWidget。
+
+### 布局、间距与字号
+
+- 页面根容器统一使用 `PageColumn`，由它维护页面区块间距和尾部弹性占位。禁止在页面里覆盖根布局 spacing、重复添加尾部 stretch，或直接操作 `v_layout` 绕过容器 API；只有页面存在显式 `stretch=1` 撑满剩余高度的子项时才传 `tail_stretch=False`。
+- 间距必须取自 `LayoutSpacing` token，由容器统一拥有：页面区块 `PAGE` 为 8px；`SettingCardGroup` 内堆叠卡片 `CARD_STACK` 为 2px、标题距上方 24px（页面 8px + 组内 16px）、距首张卡片 8px；`HorizontalSettingCardGroup` 内并排卡片 `CARD_ROW` 为 2px；`SettingCardColumn` 为 2px；`DraggableList` 为 4px。页面不得散写间距数字或覆盖卡片外边距。
+- 卡片分组必须使用项目封装的 `SettingCardGroup` / `HorizontalSettingCardGroup`，不得直接使用 qfluentwidgets 原版 `SettingCardGroup`；没有分组标题的平铺卡片栈使用 `SettingCardColumn`；横向/纵向容器使用 `Row` / `Column`。
+- 禁止使用任何粗体，包括 `StrongBodyLabel`、qfluentwidgets 的 `SubtitleLabel` / `TitleLabel` / `LargeTitleLabel` / `DisplayLabel`、`font-weight: bold` / `600+`、`QFont.Weight.DemiBold` / `Bold` 和 `setBold(True)`。层级只靠字号区分，统一使用 `12 / 14 / 16 / 20` 四档：正文与行标题 12~14px，区块/卡片组标题 16px，页面大标题 20px。
+- 标签从 `one_dragon_qt.widgets.label` 导入，InfoBar 从 `one_dragon_qt.widgets.info_bar` 导入，不直接使用组件库中的粗体标签。
+
+### 动画、样式与主题
+
+- 禁止对整页或大面积区域制作动画：每帧改变容器高度、整块位移或整页透明度都会触发布局重算与大面积重绘。手风琴展开收起、页面切换、分组显隐必须直接切换可见性与最终尺寸；仅允许对不触发布局重算的局部小控件做轻量动画。
+- 禁止在循环中、每次显示时或每个子控件上调用 `setStyleSheet`。自定义样式必须通过 `setCustomStyleSheet` 或统一主题适配入口处理；深浅色跟随使用 `Theme.AUTO`，主题色使用 `setThemeColor`。
+- 全屏遮罩对话框必须从 `one_dragon_qt.widgets.dwm_dialog` 导入项目封装，禁止在业务中直接使用 qfluentwidgets 的 `MessageBoxBase` / `MaskDialogBase` / `MessageBox`。
+- 不得以性能优化为由删除页面容器的透明背景等主题样式；样式、背景、主题改动必须在真实 Windows 界面验证明暗主题，不能用 offscreen 结果代替。
+
+### 组件复用与配置绑定
+
+- 组件选型按顺序优先使用项目 `one_dragon_qt/widgets/` 封装，其次参考 qfluentwidgets 官方组件文档，最后才使用库原版组件；不得绕过项目封装重复造轮子。
+- 设置页继承 `VerticalScrollInterface`；每张设置卡通过 `AdapterInitMixin` + `YamlConfigAdapter` 建立双向同步，控件回调不得直接修改 YAML。新增设置卡继承 `SettingCardBase` 并混入 `AdapterInitMixin`。
+- 图标使用 `FluentIcon` 枚举；项目自定义图标继承 `FluentIconBase`，不得直接塞图片路径。
+- 高度复杂的页面（复杂表单、富交互、频繁状态切换、大量动态内容或数据可视化等）必须直接使用 WebView 组件实现，不得用大量 Qt Widget 控件与 QSS 硬拼；Qt 侧只负责基础操作、窗口/导航/页面生命周期、配置读写、后端调用和系统集成。简单设置页、普通列表、卡片与基础对话框仍使用原生 Qt Widgets 和项目封装。
+
+### 性能验收
+
+- 重复进入已打开且数据未变的页面，不得触发全盘扫描、静态控件重建、重复解码或 UI 线程等待，同步耗时目标低于 50ms。
+- 页面隐藏与导航切换必须立即返回；首次打开的一次性重活要可控，可延后或后台执行的部分不得放在构造阶段。
+- 优化前必须先测量并定位瓶颈，优化后使用同一路径对比并说明验证范围；offscreen 测量不能替代真实界面视觉与主题验收。

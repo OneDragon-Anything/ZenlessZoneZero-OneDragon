@@ -4,13 +4,11 @@ import contextlib
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QAbstractItemView, QHBoxLayout, QListWidgetItem, QWidget
+from PySide6.QtWidgets import QAbstractItemView, QListWidgetItem, QWidget
 from qfluentwidgets import (
     FluentIcon,
     FluentIconBase,
-    MessageBoxBase,
     PrimaryPushButton,
-    SubtitleLabel,
     getFont,
 )
 
@@ -19,6 +17,8 @@ from one_dragon.base.operation.one_dragon_context import OneDragonContext
 from one_dragon.utils.i18_utils import gt
 from one_dragon_qt.view.app_run_interface import SplitAppRunInterface
 from one_dragon_qt.widgets.column import Column
+from one_dragon_qt.widgets.dwm_dialog import MessageBoxBase
+from one_dragon_qt.widgets.label import SubtitleLabel
 from one_dragon_qt.widgets.multi_select_list import MultiSelectListWidget
 from one_dragon_qt.widgets.selectable_app_list import SelectableAppList
 from one_dragon_qt.windows.main_app_window_base import MainAppWindowBase
@@ -65,11 +65,7 @@ class StandaloneRunInterface(SplitAppRunInterface):
             text=gt('添加应用'), icon=FluentIcon.ADD
         )
         self.add_app_btn.clicked.connect(self._on_add_app_clicked)
-        btn_container = QWidget()
-        btn_layout = QHBoxLayout(btn_container)
-        btn_layout.setContentsMargins(0, 0, 16, 0)
-        btn_layout.addWidget(self.add_app_btn)
-        left.add_widget(btn_container, alignment=Qt.AlignmentFlag(0))
+        left.add_widget(self.add_app_btn, alignment=Qt.AlignmentFlag(0))
 
         left.add_stretch(1)
         return left

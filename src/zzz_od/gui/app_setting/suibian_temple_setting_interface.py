@@ -6,7 +6,6 @@ from qfluentwidgets import FluentIcon
 from one_dragon.base.config.config_item import ConfigItem
 from one_dragon_qt.services.app_setting.app_setting_provider import GroupIdMixin
 from one_dragon_qt.utils.config_utils import get_prop_adapter
-from one_dragon_qt.widgets.column import Column
 from one_dragon_qt.widgets.combo_box import ComboBox
 from one_dragon_qt.widgets.setting_card.combo_box_setting_card import (
     ComboBoxSettingCard,
@@ -14,6 +13,7 @@ from one_dragon_qt.widgets.setting_card.combo_box_setting_card import (
 from one_dragon_qt.widgets.setting_card.multi_push_setting_card import (
     MultiPushSettingCard,
 )
+from one_dragon_qt.widgets.setting_card.setting_card_column import SettingCardColumn
 from one_dragon_qt.widgets.setting_card.spin_box_setting_card import SpinBoxSettingCard
 from one_dragon_qt.widgets.setting_card.switch_setting_card import SwitchSettingCard
 from one_dragon_qt.widgets.vertical_scroll_interface import VerticalScrollInterface
@@ -43,7 +43,7 @@ class SuibianTempleSettingInterface(VerticalScrollInterface, GroupIdMixin):
         self.config: SuibianTempleConfig | None = None
 
     def get_content_widget(self) -> QWidget:
-        content_widget = Column()
+        content_widget = SettingCardColumn()
 
         self.auto_manage_switch = SwitchSettingCard(
             icon=FluentIcon.GAME,

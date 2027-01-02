@@ -64,15 +64,18 @@ class LostVoidContext:
         self.dynamic_abandon_list = []
         self.had_interacted_ophelia_on_current_level = False
         self.init_lost_void_det_model()
-        self.load_artifact_data()
+        self.load_artifact_data(force=True)
         self.load_challenge_config()
-        self.load_investigation_strategy()
+        self.load_investigation_strategy(force=True)
 
-    def load_artifact_data(self) -> None:
+    def load_artifact_data(self, force: bool = False) -> None:
         """
         加载 武备、鸣徽 信息
+        @param force: 强制重新读取静态资源文件
         @return:
         """
+        if not force and self.all_artifact_list:
+            return
         self.all_artifact_list = []
         self.gear_by_name = {}
         self.cate_2_artifact = {}
@@ -89,11 +92,14 @@ class LostVoidContext:
                 self.cate_2_artifact[artifact.category] = []
             self.cate_2_artifact[artifact.category].append(artifact)
 
-    def load_investigation_strategy(self) -> None:
+    def load_investigation_strategy(self, force: bool = False) -> None:
         """
         加载调查策略
+        :param force: 强制重新读取静态资源文件
         :return:
         """
+        if not force and self.investigation_strategy_list:
+            return
         self.investigation_strategy_list = []
         file_path = os.path.join(
             os_utils.get_path_under_work_dir('assets', 'game_data', 'hollow_zero', 'lost_void'),

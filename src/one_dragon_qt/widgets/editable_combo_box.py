@@ -10,6 +10,7 @@ class EditableComboBox(qtEditableComboBox):
 
     def __init__(self, parent=None):
         qtEditableComboBox.__init__(self, parent)
+        self._completer_options: list[str] | None = None
 
     def _onReturnPressed(self):
         """
@@ -29,9 +30,21 @@ class EditableComboBox(qtEditableComboBox):
         更新选项
         且尽量复用原来的选项
         """
+        old_data = self.currentData() if target_value is None else target_value
+        if self.count() == len(items) and all(
+            self.itemText(i) == items[i].ui_text and self.itemData(i) == items[i].value
+            for i in range(len(items))
+        ):
+            if self.currentData() != old_data:
+                self.blockSignals(True)
+                self.setCurrentIndex(self.findData(old_data))
+                self.blockSignals(False)
+            if self._completer_options is None:
+                self.set_completer_options(items)
+            return
+
         self.blockSignals(True)
 
-        old_data = self.currentData() if target_value is None else target_value
         old_len, new_len = len(self.items), len(items)
         new_idx = -1
 
@@ -70,6 +83,9 @@ class EditableComboBox(qtEditableComboBox):
     def set_completer_options(self, options_list: List[ConfigItem]) -> None:
         """初始化自动补全器"""
         completion_strings = [item.ui_text for item in options_list]
+        if completion_strings == self._completer_options:
+            return
+        self._completer_options = completion_strings
         completer = QCompleter(completion_strings)
         completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)  # 设置大小写不敏感
         completer.setFilterMode(Qt.MatchFlag.MatchContains)  # 设置匹配模式为包含

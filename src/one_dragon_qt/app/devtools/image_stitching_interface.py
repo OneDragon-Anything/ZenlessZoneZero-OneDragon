@@ -9,6 +9,7 @@ from one_dragon.utils import cv2_utils
 from one_dragon.utils.log_utils import log
 from one_dragon_qt.widgets.image_viewer_widget import ImageViewerWidget
 from one_dragon_qt.widgets.setting_card.multi_push_setting_card import MultiPushSettingCard
+from one_dragon_qt.widgets.setting_card.setting_card_column import SettingCardColumn
 from one_dragon_qt.widgets.vertical_scroll_interface import VerticalScrollInterface
 
 
@@ -69,10 +70,8 @@ class ImageStitchingInterface(VerticalScrollInterface):
         Returns:
             QWidget: 配置好的控制面板组件
         """
-        control_widget = QWidget()
-        control_layout = QVBoxLayout(control_widget)
-        control_layout.setContentsMargins(0, 0, 0, 0)
-        control_layout.setSpacing(12)
+        control_widget = SettingCardColumn()
+        control_layout = control_widget.v_layout
 
         # 图像加载
         self.load_base_btn = PushButton(text='加载底图')

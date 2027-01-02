@@ -10,15 +10,24 @@ import sys
 from enum import Enum
 
 from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
-
 from qfluentwidgets import (
-    setTheme, Theme, qconfig, FluentIcon,
-    PushButton, FluentWindow,
-    SubtitleLabel, BodyLabel, CaptionLabel, StrongBodyLabel
+    BodyLabel,
+    CaptionLabel,
+    FluentIcon,
+    FluentWindow,
+    PushButton,
+    Theme,
+    qconfig,
+    setTheme,
 )
-from one_dragon_qt.widgets.multi_selection_combo_box import MultiSelectionComboBox
-from one_dragon_qt.widgets.setting_card.multi_selection_combo_box_setting_card import MultiSelectionComboBoxSettingCard
+
 from one_dragon.base.config.config_item import ConfigItem
+from one_dragon_qt.services.styles_manager import configure_ui_font
+from one_dragon_qt.widgets.label import StrongBodyLabel, SubtitleLabel
+from one_dragon_qt.widgets.multi_selection_combo_box import MultiSelectionComboBox
+from one_dragon_qt.widgets.setting_card.multi_selection_combo_box_setting_card import (
+    MultiSelectionComboBoxSettingCard,
+)
 
 
 class ModeEnum(Enum):
@@ -94,6 +103,7 @@ class MultiSelectionComboBoxDemo(FluentWindow):
 
         # 1. 基础组件（固定宽度）
         basic_title = StrongBodyLabel("1. 基础组件（固定宽度 400px）")
+        basic_title.pixelFontSize = 16
         layout.addWidget(basic_title)
 
         self.combo_box = MultiSelectionComboBox(
@@ -114,6 +124,7 @@ class MultiSelectionComboBoxDemo(FluentWindow):
 
         # 2. SettingCard（使用 min/max_width，在 setting card 可用宽度内自适应）
         card_title = StrongBodyLabel("2. 设置卡片 (SettingCard, min=200px, max=自动计算)")
+        card_title.pixelFontSize = 16
         layout.addWidget(card_title)
 
         self.setting_card = MultiSelectionComboBoxSettingCard(
@@ -150,6 +161,7 @@ class MultiSelectionComboBoxDemo(FluentWindow):
 def main() -> None:
     """主函数"""
     app = QApplication(sys.argv)
+    configure_ui_font()
     window = MultiSelectionComboBoxDemo()
     window.show()
     sys.exit(app.exec())

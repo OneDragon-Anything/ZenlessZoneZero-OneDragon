@@ -48,7 +48,7 @@ from qfluentwidgets import (
 
 from one_dragon.utils import os_utils
 from one_dragon.utils.log_utils import log
-from one_dragon_qt.services.styles_manager import OdQtStyleSheet
+from one_dragon_qt.services.styles_manager import UI_FONT_FAMILIES, OdQtStyleSheet
 from one_dragon_qt.utils.image_utils import scale_pixmap_for_high_dpi
 from one_dragon_qt.widgets.pivot import PhosPivot
 
@@ -563,32 +563,34 @@ class NoticeCard(SimpleCardWidget):
         self.pivot.hBoxLayout.setContentsMargins(12, 0, 0, 0)
         right_layout.addWidget(self.pivot)
 
-        # 下方链接列表
+        # 下方链接列表：只创建当前选中的分类，其余分类在首次切换时再建
         self.stackedWidget = QStackedWidget(self)
         self.stackedWidget.setContentsMargins(0, 0, 0, 0)
         # 占据剩余空间
         self.stackedWidget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self._post_widgets: dict[str, ListWidget] = {}
+        self._post_widget_attrs: dict[str, str] = {
+            "announcements": "announcementsWidget",
+            "software_research": "softwareResearchWidget",
+            "game_guides": "gameGuidesWidget",
+        }
 
-        # 创建三个列表组件
-        widgets = [ListWidget() for _ in range(3)]
-        self.announcementsWidget, self.softwareResearchWidget, self.gameGuidesWidget = widgets
-
-        types = ["announcements", "software_research", "game_guides"]
-        type_names = ["公告要闻", "软件科研", "游戏攻略"]
-
-        for widget, post_type, name in zip(widgets, types, type_names, strict=False):
-            widget.setSpacing(0)
-            widget.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-            widget.setItemDelegate(NoticePostDelegate(widget))
-            self.add_posts_to_widget(widget, post_type)
-            widget.itemClicked.connect(
-                lambda _, w=widget, t=post_type: self.open_post_link(w, t)
+        type_names = [
+            ("announcements", "公告要闻"),
+            ("software_research", "软件科研"),
+            ("game_guides", "游戏攻略"),
+        ]
+        for post_type, name in type_names:
+            self.pivot.addItem(
+                routeKey=post_type,
+                text=name,
+                onClick=lambda _checked=False, pt=post_type: self._show_post_type(pt),
             )
-            self.addSubInterface(widget, post_type, name)
 
         self.stackedWidget.currentChanged.connect(self.onCurrentIndexChanged)
-        self.stackedWidget.setCurrentWidget(self.announcementsWidget)
-        self.pivot.setCurrentItem(self.announcementsWidget.objectName())
+        announcements_widget = self._ensure_post_widget("announcements")
+        self.stackedWidget.setCurrentWidget(announcements_widget)
+        self.pivot.setCurrentItem(announcements_widget.objectName())
         right_layout.addWidget(self.stackedWidget)
 
         # 将右侧区域添加到水平布局，占据剩余宽度
@@ -626,11 +628,8 @@ class NoticeCard(SimpleCardWidget):
         if len(self.banners) > 1 and self.auto_scroll_enabled:
             self._start_auto_scroll()
 
-        # 清空并重新添加posts
-        widgets = [self.announcementsWidget, self.softwareResearchWidget, self.gameGuidesWidget]
-        types = ["announcements", "software_research", "game_guides"]
-
-        for widget, post_type in zip(widgets, types, strict=False):
+        # 清空并重新填充已创建的分类列表
+        for post_type, widget in self._post_widgets.items():
             widget.clear()
             self.add_posts_to_widget(widget, post_type)
 
@@ -728,6 +727,31 @@ class NoticeCard(SimpleCardWidget):
             self._stop_auto_scroll()
             self._start_auto_scroll()
 
+    def _ensure_post_widget(self, post_type: str) -> ListWidget:
+        """首次切换到某分类时才创建对应列表并填充条目。"""
+        widget = self._post_widgets.get(post_type)
+        if widget is not None:
+            return widget
+        widget = ListWidget()
+        widget.setObjectName(post_type)
+        widget.setSpacing(0)
+        widget.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        widget.setItemDelegate(NoticePostDelegate(widget))
+        widget.itemClicked.connect(
+            lambda _, w=widget, t=post_type: self.open_post_link(w, t)
+        )
+        self._post_widgets[post_type] = widget
+        attr_name = self._post_widget_attrs.get(post_type)
+        if attr_name is not None:
+            setattr(self, attr_name, widget)
+        self.add_posts_to_widget(widget, post_type)
+        self.stackedWidget.addWidget(widget)
+        return widget
+
+    def _show_post_type(self, post_type: str) -> None:
+        widget = self._ensure_post_widget(post_type)
+        self.stackedWidget.setCurrentWidget(widget)
+
     def addSubInterface(self, widget: ListWidget, objectName: str, text: str):
         widget.setObjectName(objectName)
         self.stackedWidget.addWidget(widget)
@@ -768,8 +792,8 @@ class NoticePostDelegate(QStyledItemDelegate):
 
     def __init__(self, parent=None):
         QStyledItemDelegate.__init__(self, parent)
-        self.title_font = QFont("Microsoft YaHei", 10)
-        self.date_font = QFont("Microsoft YaHei", 10)
+        self.title_font = QFont(UI_FONT_FAMILIES, 10)
+        self.date_font = QFont(UI_FONT_FAMILIES, 10)
         self._hover_row = -1
 
     def setHoverRow(self, row: int):
