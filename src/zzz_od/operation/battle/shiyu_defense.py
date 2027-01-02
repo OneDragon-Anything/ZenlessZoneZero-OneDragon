@@ -67,8 +67,8 @@ class ShiyuDefenseBattleOp(BattleOpBase):
             self._move_one_step(MoveTarget(pos=self.distance_pos.center,
                                            distance=self.ctx.auto_battle_context.last_check_distance,
                                            source='distance'), cap=4)
-        elif self.ctx.auto_battle_context.without_distance_times >= 10:
-            # 距离持续失败 10 次 → 直接开战(对齐原 :71-77)
+        elif self.ctx.auto_battle_context.without_distance_times >= (3 if self._move_times > 0 else 10):
+            # 距离持续失败 → 直接开战(已移动接敌时缩短阈值)
             self.start_auto_battle()
             self._move_times = 0
             return self.round_success(status='返回战斗')

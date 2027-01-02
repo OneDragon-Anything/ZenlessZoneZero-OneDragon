@@ -49,6 +49,7 @@ class ShiyuDefenseBattle(ZOperation):
         self.ctx.auto_battle_context.init_auto_op(
             sub_dir='auto_battle',
             op_name=self.ctx.battle_assistant_config.auto_battle_config if self.team_config is None else self.team_config.auto_battle,
+            agent_keys=None if self.team_config is None else self.team_config.agent_id_list,
         )
         return self.round_success()
 
@@ -69,7 +70,8 @@ class ShiyuDefenseBattle(ZOperation):
         self.check_distance(self.last_screenshot)
 
         if self.distance_pos is None:
-            if self.ctx.auto_battle_context.without_distance_times >= 10:
+            without_threshold = 3 if self.move_times > 0 else 10
+            if self.ctx.auto_battle_context.without_distance_times >= without_threshold:
                 self.ctx.auto_battle_context.start_auto_battle()
                 self.move_times = 0
                 return self.round_success()
@@ -94,7 +96,7 @@ class ShiyuDefenseBattle(ZOperation):
             press_time = min(press_time, 4)
             self.ctx.controller.move_w(press=True, press_time=press_time, release=True)
             self.move_times += 1
-            return self.round_wait(wait=0.5)
+            return self.round_wait(wait=0.1)
 
     @node_from(from_name='向前移动准备战斗')
     @node_from(from_name='战斗后移动', status='返回战斗')
