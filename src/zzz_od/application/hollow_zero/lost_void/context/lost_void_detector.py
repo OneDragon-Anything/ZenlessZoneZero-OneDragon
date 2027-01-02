@@ -15,6 +15,11 @@ class LostVoidDetector(Yolov8Detector):
     CLASS_DISTANCE: ClassVar[str] = '0001-距离'
     CLASS_ENTRY: ClassVar[str] = 'xxxx-入口'
 
+    # 模型 labels.csv 类别名与游戏内交互文本不一致时在此归一，避免训练侧缩写渗透到业务层
+    _CLASS_NAME_ALIAS: ClassVar[dict[str, str]] = {
+        '0015-迷雾': '0015-迷雾区域',
+    }
+
     # 战斗画面左上头像整片区域(1080p)，包住 头像-3-1/3-2/3-3
     # 角色头像易被误检为目标，推理前统一涂黑
     BATTLE_AVATAR_MASK_RECT: ClassVar[tuple[int, int, int, int]] = (104, 40, 844, 110)
@@ -50,6 +55,15 @@ class LostVoidDetector(Yolov8Detector):
             keep_result_seconds=keep_result_seconds,
             debug_trace_bus=debug_trace_bus
         )
+
+    def _load_detect_classes(self, model_dir_path: str) -> None:
+        Yolov8Detector._load_detect_classes(self, model_dir_path)
+        for raw_name, canonical_name in LostVoidDetector._CLASS_NAME_ALIAS.items():
+            idx = self.class_2_idx.pop(raw_name, None)
+            if idx is None:
+                continue
+            self.idx_2_class[idx].class_name = canonical_name
+            self.class_2_idx[canonical_name] = idx
 
     def mask_battle_avatars(self, image: MatLike) -> MatLike:
         """

@@ -13,7 +13,7 @@ from zzz_od.operation.transport import Transport
 
 
 class HouHouBakeryApp(ZApplication):
-    """吼吼饼铺 每日签到
+    """吼吼饼铺 每日抽签
 
     流程: 传送到布亚斯特城区-吼吼饼铺 -> 与吼吼先生交互 -> 领取每日「零食盲盒」奖励 -> 返回大世界。
     与刮刮卡/卦象集录同类, 每日刷新后最多领取一次。

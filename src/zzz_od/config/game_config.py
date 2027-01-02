@@ -194,7 +194,7 @@ class GameConfig(BasicGameConfig):
 
     @property
     def xbox_key_press_time(self) -> float:
-        return self.get('xbox_key_press_time', 0.02)
+        return self.get('xbox_key_press_time', 0.05)
 
     @xbox_key_press_time.setter
     def xbox_key_press_time(self, new_value: float) -> None:
@@ -202,7 +202,7 @@ class GameConfig(BasicGameConfig):
 
     @property
     def ds4_key_press_time(self) -> float:
-        return self.get('ds4_key_press_time', 0.02)
+        return self.get('ds4_key_press_time', 0.05)
 
     @ds4_key_press_time.setter
     def ds4_key_press_time(self, new_value: float) -> None:

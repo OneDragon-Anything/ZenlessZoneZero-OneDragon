@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import threading
-from concurrent.futures import ThreadPoolExecutor, Future
-from typing import List, Any, Tuple, Dict, TYPE_CHECKING
+from concurrent.futures import Future
+from typing import TYPE_CHECKING, Any, Dict, List, Tuple
 
 from cv2.typing import MatLike
 
 from one_dragon.base.conditional_operation.state_recorder import StateRecord
+from one_dragon.utils import thread_utils
 from one_dragon.utils.log_utils import log
 from zzz_od.auto_battle.target_state.target_state_checker import TargetStateChecker
 from zzz_od.context.zzz_context import ZContext
@@ -17,7 +18,7 @@ if TYPE_CHECKING:
 
 
 # 模块私有的独立线程池，用于并行处理状态检测任务
-_target_context_executor = ThreadPoolExecutor(thread_name_prefix='od_target_context', max_workers=8)
+_target_context_executor = thread_utils.RunContextExecutor(thread_name_prefix='od_target_context', max_workers=8)
 
 
 class AutoBattleTargetContext:

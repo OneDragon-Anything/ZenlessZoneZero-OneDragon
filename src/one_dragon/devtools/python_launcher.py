@@ -124,13 +124,84 @@ def configure_environment(ctx: OneDragonEnvContext, cwd):
     print_message(f"PYTHONPATH：{os.environ['PYTHONPATH']}", "PASS")
     print_message(f"UV_DEFAULT_INDEX：{os.environ['UV_DEFAULT_INDEX']}", "PASS")
 
+def _collect_process_tree_pids(tracked_pids: set[int]) -> tuple[set[int], bool]:
+    """收集已知进程树中的所有后代 PID，并返回是否仍有进程存活。"""
+    import psutil
+
+    alive = False
+    for pid in list(tracked_pids):
+        try:
+            proc = psutil.Process(pid)
+        except psutil.NoSuchProcess:
+            continue
+        if proc.is_running():
+            alive = True
+        with contextlib.suppress(psutil.Error):
+            tracked_pids.update(child.pid for child in proc.children(recursive=True))
+    return tracked_pids, alive
+
+
+def _has_visible_pyside_window(pids: set[int]) -> bool:
+    """检查目标进程集合中是否已出现可见的 PySide 顶层窗口。"""
+    if os.name != 'nt' or not pids:
+        return False
+
+    import win32gui
+
+    user32 = ctypes.windll.user32
+    found = False
+
+    def _enum_cb(hwnd: int, _extra: object) -> bool:
+        nonlocal found
+        if found or not win32gui.IsWindowVisible(hwnd):
+            return True
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(wintypes.HWND(hwnd), ctypes.byref(pid))
+        if pid.value not in pids:
+            return True
+        class_name = win32gui.GetClassName(hwnd)
+        if class_name.startswith('Qt') and 'QWindow' in class_name:
+            found = True
+        return True
+
+    win32gui.EnumWindows(_enum_cb, None)
+    return found
+
+
+def wait_for_pyside_window(
+        process: subprocess.Popen[bytes] | subprocess.Popen[str],
+        timeout: float = 60.0,
+        poll_interval: float = 0.2,
+) -> bool:
+    """轮询等待子进程树的可见 PySide 窗口出现。"""
+    tracked_pids: set[int] = {process.pid}
+    deadline = time.monotonic() + timeout
+
+    while True:
+        tracked_pids, has_alive = _collect_process_tree_pids(tracked_pids)
+        if _has_visible_pyside_window(tracked_pids):
+            print_message("主界面已弹出", "PASS")
+            return True
+
+        if process.poll() is not None and not has_alive:
+            print_message("子进程已退出，未检测到主界面窗口", "WARNING")
+            return False
+
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            print_message(f"等待主界面超时（{timeout:.0f}秒），启动器即将退出", "WARNING")
+            return False
+
+        time.sleep(min(poll_interval, remaining))
+
+
 def execute_python_script(
         ctx: OneDragonEnvContext,
         app_path: list[str],
         no_windows: bool,
         args: list[str] | None = None,
         piped: bool = False,
-) -> None:
+) -> bool:
     uv_path = ctx.env_config.uv_path
     app_module_parts = app_path.copy()
     module_name = app_module_parts[-1]
@@ -150,14 +221,6 @@ def execute_python_script(
     if args:
         run_args.extend(args)
         print_message(f"传递参数：{' '.join(args)}", "INFO")
-
-    # 构建 PowerShell 命令参数列表
-    def escape_powershell_arg(arg):
-        # 转义 PowerShell 中的特殊字符
-        return arg.replace("'", "''").replace('"', '""')
-
-    escaped_args = [escape_powershell_arg(arg) for arg in run_args]
-    arg_list = ', '.join(f"'{arg}'" for arg in escaped_args)
 
     if piped and os.name == 'nt':
 
@@ -265,23 +328,25 @@ def execute_python_script(
         # 如果子进程退出码不为0，则以同样的退出码退出当前程序
         if exit_code != 0:
             sys.exit(exit_code)
+        return False
     else:
-        # 构建 PowerShell 命令
-        powershell_command = [
-            "Start-Process",
-            f"'{escape_powershell_arg(uv_path)}'",
-            "-ArgumentList",
-            f"@({arg_list})",
-            "-NoNewWindow",
-            "-PassThru"
-        ]
-        full_command = " ".join(powershell_command)
-        # 使用 subprocess.Popen 启动新的 PowerShell 窗口并执行命令
-        subprocess.Popen(
-            ["powershell", "-NoProfile", "-NonInteractive", "-Command", full_command],
-            creationflags=subprocess.CREATE_NO_WINDOW if no_windows else 0
-        )
+        if os.name == 'nt':
+            creationflags = (
+                subprocess.CREATE_NO_WINDOW if no_windows else subprocess.CREATE_NEW_CONSOLE
+            ) | subprocess.CREATE_NEW_PROCESS_GROUP
+            process = subprocess.Popen(
+                [uv_path, *run_args],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL if no_windows else None,
+                stderr=subprocess.DEVNULL if no_windows else None,
+                creationflags=creationflags,
+            )
+            print_message("等待主界面弹出...", "INFO")
+            return wait_for_pyside_window(process)
+
+        subprocess.Popen([uv_path, *run_args])
         print_message("等待主界面弹出...", "INFO")
+        return False
 
 def fetch_latest_code(ctx: OneDragonEnvContext) -> None:
     """
@@ -326,8 +391,14 @@ def sync_dependencies(ctx: OneDragonEnvContext) -> None:
         sys.exit(1)
 
 
-def run_python(app_path, no_windows: bool = True, args: list[str] | None = None, piped: bool = False) -> None:
+def run_python(
+        app_path: list[str],
+        no_windows: bool = True,
+        args: list[str] | None = None,
+        piped: bool = False,
+) -> None:
     # 主函数
+    window_detected = False
     try:
         from one_dragon.version import __version__
         print_message(f"OneDragon 启动器 {__version__}", "INFO")
@@ -337,11 +408,12 @@ def run_python(app_path, no_windows: bool = True, args: list[str] | None = None,
         configure_environment(ctx, cwd)
         fetch_latest_code(ctx)
         sync_dependencies(ctx)
-        execute_python_script(ctx, app_path, no_windows, args, piped)
+        window_detected = execute_python_script(ctx, app_path, no_windows, args, piped)
     except SystemExit as e:
         print_message(f"程序已退出，状态码：{e.code}", "ERROR")
         raise
     except Exception as e:
         print_message(f"出现未处理的异常：{e}", "ERROR")
     finally:
-        time.sleep(5)
+        if not window_detected:
+            time.sleep(5)

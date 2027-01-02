@@ -626,8 +626,17 @@ class AgentEnum(Enum):
                   state_list=[
                       AgentStateDef('知更鸟-星耀值', AgentStateCheckWay.FOREGROUND_COLOR_RANGE_LENGTH,
                                     template_id='robin_star',
-                                    hsv_color=(100, 30, 100), hsv_color_diff=(15, 20, 100),
+                                    # 条亮起时低值是近白的低饱和像素（S 18~29, V 126~174）、高值是满亮蓝紫
+                                    # （S 101~176, V 244~255），故 S 不设限、V 下限取 120；暗底只有 V 40~43，
+                                    # H 下限 60 用来排掉条右端的红色标记（H≈10）。
+                                    hsv_color=(95, 100, 190), hsv_color_diff=(35, 155, 70),
                                     max_length=160)
                   ])
 
-    KAFKA = Agent('kafka', '卡芙卡', RareTypeEnum.S, AgentTypeEnum.ANOMALY, DmgTypeEnum.ELECTRIC, ['kafka'])
+    KAFKA = Agent('kafka', '卡芙卡', RareTypeEnum.S, AgentTypeEnum.ANOMALY, DmgTypeEnum.ELECTRIC, ['kafka'],
+                  state_list=[AgentStateDef('卡芙卡-即兴宣奏', AgentStateCheckWay.FOREGROUND_COLOR_RANGE_LENGTH,
+                                            template_id='kafka',
+                                            # 条内紫色渐变 H 134~143 / S 107~161 / V 213~243，满条转粉 H 162~164 / S 61~156 / V 250~255；
+                                            # 90 点探针 H 161~164 / S 92~99 / V 119~184、空槽 V=27，V 下限 220 都排掉
+                                            hsv_color=(149, 105, 255), hsv_color_diff=(15, 60, 35),
+                                            max_length=120)])

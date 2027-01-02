@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import random
+import threading
 from concurrent.futures import Future, ThreadPoolExecutor
-from typing import TYPE_CHECKING, List, Optional
+from typing import TYPE_CHECKING
 
+import cv2
+import numpy as np
 from cv2.typing import MatLike
 
 from one_dragon.base.geometry.point import Point
@@ -35,30 +38,63 @@ if TYPE_CHECKING:
 
 _withered_domain_context_executor = ThreadPoolExecutor(thread_name_prefix='withered_domain_context_executor', max_workers=16)
 
+# 零号空洞角色头像画布 (w, h) 与平行四边形掩码顶点（对齐 avatar_hollow_template/config.yml）
+_HOLLOW_AVATAR_SIZE: tuple[int, int] = (108, 38)
+_HOLLOW_AVATAR_MASK_POLYGON = np.array([(13, 0), (0, 38), (95, 38), (108, 0)], dtype=np.int32)
+# 战斗 1、2 号位头像到零号空洞头像的仿射参数: (scale, dx, dy)
+# 旧版 1 号位模板宽 150px（新版 134px），左侧多出 16px，x 偏移需多扣 16px
+_AVATAR_1_AFFINE: tuple[float, float, float] = (1.18, 14.0, 6.0)
+_AVATAR_1_LEGACY_WIDTH: int = 150
+_AVATAR_1_LEGACY_DX: float = 30.0
+_AVATAR_2_AFFINE: tuple[float, float, float] = (1.55, 11.0, 7.0)
+
+
+def _warp_hollow_avatar(
+    img: MatLike,
+    scale: float,
+    dx: float,
+    dy: float,
+    interpolation: int = cv2.INTER_CUBIC,
+) -> MatLike:
+    """将战斗头像原图或掩码仿射变换到零号空洞头像画布（输入输出通道口径一致）。"""
+    matrix = np.array([[scale, 0.0, -dx], [0.0, scale, -dy]], dtype=np.float32)
+    return cv2.warpAffine(
+        img,
+        matrix,
+        _HOLLOW_AVATAR_SIZE,
+        flags=interpolation,
+        borderMode=cv2.BORDER_CONSTANT,
+        borderValue=(0,),
+    )
+
 
 class WitheredDomainContext:
 
     def __init__(self, ctx: ZContext):
         self.ctx: ZContext = ctx
 
-        self.challenge_config: Optional[HollowZeroChallengeConfig] = None
+        self.challenge_config: HollowZeroChallengeConfig | None = None
 
-        self.agent_list: Optional[List[Agent]] = None
+        self.agent_list: list[Agent] | None = None
 
         self.data_service: HallowZeroDataService = HallowZeroDataService()
         self.level_info: HollowLevelInfo = HollowLevelInfo()
 
         self.map_service: HollowZeroMapService = HollowZeroMapService(ctx, self.data_service)
 
-        self.map_results: List[HollowZeroMap] = []  # 识别的地图结果
-        self._visited_nodes: List[HollowZeroMapNode] = []  # 已经去过的点
-        self.last_target_node: Optional[HollowZeroMapNode] = None  # 上一次想前往的节点
-        self._last_current_node: Optional[HollowZeroMapNode] = None  # 上一次当前所在的点
+        self.map_results: list[HollowZeroMap] = []  # 识别的地图结果
+        self._visited_nodes: list[HollowZeroMapNode] = []  # 已经去过的点
+        self.last_target_node: HollowZeroMapNode | None = None  # 上一次想前往的节点
+        self._last_current_node: HollowZeroMapNode | None = None  # 上一次当前所在的点
         self.speed_up_clicked: bool = False  # 是否已经点击加速
         self.invalid_map_times: int = 0  # 识别不到正确地图的次数
         self.app_id: str = withered_domain_const.APP_ID  # 当前运行的应用 零号业绩速刷和枯萎之都共用上下文
         self.force_only_boss: bool = False  # 是否强制使用速通寻路 零号业绩速刷使用
         self.plugin_click_opens_list: bool | None = None  # 点击邦布插件入口能否打开列表 None为未知 点击/长按可在游戏设置里交换
+        self._hollow_avatar_mask: MatLike = np.zeros((_HOLLOW_AVATAR_SIZE[1], _HOLLOW_AVATAR_SIZE[0]), dtype=np.uint8)
+        cv2.fillPoly(self._hollow_avatar_mask, [_HOLLOW_AVATAR_MASK_POLYGON], (255,))
+        self._hollow_avatar_cache: dict[str, tuple[MatLike, MatLike] | None] = {}
+        self._hollow_avatar_cache_lock: threading.Lock = threading.Lock()
 
     def init_before_run(self, app_id: str = withered_domain_const.APP_ID,
                         challenge_config: HollowZeroChallengeConfig | None = None,
@@ -88,28 +124,75 @@ class WitheredDomainContext:
         else:
             self.challenge_config = HollowZeroChallengeConfig(config.challenge_config)
 
-    def _match_agent_in(self, img: MatLike, possible_agents: Optional[List[Agent]] = None) -> Optional[Agent]:
+    def _get_hollow_avatar_template(self, template_id: str) -> tuple[MatLike, MatLike] | None:
+        """基于战斗 1、2 号位模板动态合成零号空洞头像与掩码（RGB + 单通道掩码）。
+
+        1 号位分辨率更高，作为主图；其左下角被技能图标遮挡的掩码外区域用 2 号位补齐。
         """
-        在候选列表中匹配角色
-        :return:
-        """
-        prefix = 'avatar_'
+        with self._hollow_avatar_cache_lock:
+            if template_id in self._hollow_avatar_cache:
+                return self._hollow_avatar_cache[template_id]
+
+        t1 = self.ctx.template_loader.get_template('battle', f'avatar_1_{template_id}')
+        t2 = self.ctx.template_loader.get_template('battle', f'avatar_2_{template_id}')
+
+        a1 = a1_mask = None
+        if t1 is not None and t1.raw is not None:
+            scale1, dx1, dy1 = _AVATAR_1_AFFINE
+            if t1.raw.shape[1] == _AVATAR_1_LEGACY_WIDTH:
+                dx1 = _AVATAR_1_LEGACY_DX
+            a1 = _warp_hollow_avatar(t1.raw, scale1, dx1, dy1)
+            if t1.mask is not None:
+                a1_mask = _warp_hollow_avatar(t1.mask, scale1, dx1, dy1, cv2.INTER_NEAREST)
+
+        a2 = (
+            _warp_hollow_avatar(t2.raw, *_AVATAR_2_AFFINE)
+            if t2 is not None and t2.raw is not None
+            else None
+        )
+
+        if a1 is not None and a2 is not None:
+            raw = np.where(a1_mask[:, :, None] > 0, a1, a2) if a1_mask is not None else a1
+            result: tuple[MatLike, MatLike] | None = (raw, self._hollow_avatar_mask)
+        elif a1 is not None:
+            mask = cv2.bitwise_and(self._hollow_avatar_mask, a1_mask) if a1_mask is not None else self._hollow_avatar_mask
+            result = (a1, mask)
+        elif a2 is not None:
+            result = (a2, self._hollow_avatar_mask)
+        else:
+            result = None
+
+        with self._hollow_avatar_cache_lock:
+            self._hollow_avatar_cache[template_id] = result
+        return result
+
+    def _match_agent_in(self, img: MatLike, possible_agents: list[Agent] | None = None) -> Agent | None:
+        """在候选列表中匹配角色，返回置信度最高且达到阈值的角色（输入为 RGB 头像裁剪图）。"""
         if possible_agents is None:
             possible_agents = [agent_enum.value for agent_enum in AgentEnum]
+        best_agent: Agent | None = None
+        best_confidence: float = 0.0
         for agent in possible_agents:
             if agent is None:
                 continue
             for template_id in agent.template_id_list:
-                template_name = prefix + template_id
-                if self.ctx.template_loader.get_template('hollow', template_name) is None:
+                hollow_template = self._get_hollow_avatar_template(template_id)
+                if hollow_template is None:
                     continue
-                mrl = self.ctx.tm.match_template(img, 'hollow', template_name, threshold=0.8)
-                if mrl.max is not None:
-                    return agent
+                template_raw, template_mask = hollow_template
+                mrl = cv2_utils.match_template(
+                    img, template_raw, threshold=0.8, mask=template_mask,
+                    only_best=True, ignore_inf=True,
+                )
+                if mrl.max is not None and mrl.max.confidence > best_confidence:
+                    best_confidence = mrl.max.confidence
+                    best_agent = agent
+                    if best_confidence >= 0.9:
+                        return best_agent
 
-        return None
+        return best_agent
 
-    def get_next_to_move(self, current_map: HollowZeroMap) -> Optional[HollowZeroMapNode]:
+    def get_next_to_move(self, current_map: HollowZeroMap) -> HollowZeroMapNode | None:
         """
         获取下一步的需要点击的节点
         :param current_map:
@@ -126,7 +209,7 @@ class WitheredDomainContext:
                         node.path_first_need_step_node = node
                         node.path_step_cnt = 999
                         node.path_node_cnt = 1
-                        log.info(f"优先级 [空白已通行]")
+                        log.info("优先级 [空白已通行]")
                         self.invalid_map_times = 0
                         return node
             # 没有识别到[当前]节点的话 就不需要寻路移动了
@@ -141,7 +224,7 @@ class WitheredDomainContext:
                                                        target_entry_list=self._get_go_in_1_step())
         target = self.try_target_node(current_map, target)
         if target is not None:
-            log.info(f"优先级 [一步]")
+            log.info("优先级 [一步]")
             return target
 
         go_priority_list = self._get_waypoint()
@@ -151,7 +234,7 @@ class WitheredDomainContext:
             target = self.try_target_node(current_map, target)
             if target is None:
                 continue
-            log.info(f"优先级 [途经]")
+            log.info("优先级 [途经]")
             return target
 
         # 是一定能走到的出口
@@ -165,14 +248,14 @@ class WitheredDomainContext:
             target = hollow_pathfinding.get_route_by_entry(current_map, to_go, self._visited_nodes)
             target = self.try_target_node(current_map, target)
             if target is not None:
-                log.info(f"优先级 [终点]")
+                log.info("优先级 [终点]")
                 return target
 
             # 如果之前走过，但走不到 说明可能中间有格子识别错了 这种情况就一格一格地走
             target = hollow_pathfinding.get_route_by_entry(current_map, to_go, [])
             target = self.try_target_node(current_map, target)
             if target is not None:
-                log.info(f"优先级 [终点]")
+                log.info("优先级 [终点]")
                 target.path_go_way = 0
                 return target
 
@@ -181,29 +264,27 @@ class WitheredDomainContext:
                                                         target_entry_list=self.data_service.get_no_battle_list())
         target = self.try_target_node(current_map, target)
         if target is not None:
-            log.info(f"优先级 [随机一步]")
+            log.info("优先级 [随机一步]")
             return target
 
         # 没有匹配到特殊点的时候 按副本类型走特定方向
         direction = 'w'
         if self.level_info.level >= 2 and self.level_info.phase == 1:
             direction = 'w'
-        elif self.level_info.mission_type_name == '施工废墟':
-            direction = 'd'
-        elif self.level_info.mission_type_name == '巨厦遗骸':
+        elif self.level_info.mission_type_name == '施工废墟' or self.level_info.mission_type_name == '巨厦遗骸':
             direction = 'd'
 
         target = hollow_pathfinding.get_route_by_direction(current_map, direction)
         target = self.try_target_node(current_map, target)
         if target is not None:
-            log.info(f"优先级 [方向]")
+            log.info("优先级 [方向]")
             return target
 
         # 兜底 走一步能到的
         target = hollow_pathfinding.get_route_in_1_step(current_map, self._visited_nodes)
         target = self.try_target_node(current_map, target)
         if target is not None:
-            log.info(f"优先级 [兜底]")
+            log.info("优先级 [兜底]")
             return target
 
         # 最终兜底 在[当前]节点四周随便移动一格
@@ -233,10 +314,10 @@ class WitheredDomainContext:
             fake_node.path_first_need_step_node = fake_node
             fake_node.path_step_cnt = 999
             fake_node.path_node_cnt = 1
-            log.info(f"优先级 [随机相邻]")
+            log.info("优先级 [随机相邻]")
             return fake_node
 
-    def try_target_node(self, current_map: HollowZeroMap, target: HollowZeroMapNode) -> Optional[HollowZeroMapNode]:
+    def try_target_node(self, current_map: HollowZeroMap, target: HollowZeroMapNode) -> HollowZeroMapNode | None:
         """
         找到目标点后 针对一些可能识别错误的场景进行修正
         判断是否需要前往
@@ -431,7 +512,7 @@ class WitheredDomainContext:
             return None
         return blocker, blocker.path_last_node
 
-    def _get_go_in_1_step(self) -> List[str]:
+    def _get_go_in_1_step(self) -> list[str]:
         """
         一步可达时前往
         :return:
@@ -445,7 +526,7 @@ class WitheredDomainContext:
         else:
             return []
 
-    def _get_waypoint(self) -> List[str]:
+    def _get_waypoint(self) -> list[str]:
         """
         途经点
         :return:
@@ -462,14 +543,12 @@ class WitheredDomainContext:
         else:
             return []
 
-    def _get_avoid(self) -> List[str]:
+    def _get_avoid(self) -> list[str]:
         """
         避免途经点
         :return:
         """
-        if self._get_path_finding() == HollowZeroChallengePathFinding.DEFAULT.value.value:
-            return self.data_service.get_default_avoid_entry_list()
-        elif self._get_path_finding() == HollowZeroChallengePathFinding.ONLY_BOSS.value.value:
+        if self._get_path_finding() == HollowZeroChallengePathFinding.DEFAULT.value.value or self._get_path_finding() == HollowZeroChallengePathFinding.ONLY_BOSS.value.value:
             return self.data_service.get_default_avoid_entry_list()
         elif self._get_path_finding() == HollowZeroChallengePathFinding.CUSTOM.value.value:
             return self.challenge_config.avoid
@@ -515,7 +594,7 @@ class WitheredDomainContext:
             if current_map.contains_entry('投机客') or current_map.contains_entry('门扉禁闭-财富'):
                 level_info.mission_type_name = '施工废墟'
 
-    def check_agent_list(self, screen: MatLike, skip_if_checked: bool = False) -> Optional[List[Agent]]:
+    def check_agent_list(self, screen: MatLike, skip_if_checked: bool = False) -> list[Agent] | None:
         """
         识别空洞画面里的角色列表
         """
@@ -530,9 +609,9 @@ class WitheredDomainContext:
 
         return self.agent_list
 
-    def _check_agent_list_in_parallel(self, screen: MatLike, possible_agents: Optional[List[Agent]] = None) -> bool:
+    def _check_agent_list_in_parallel(self, screen: MatLike, possible_agents: list[Agent] | None = None) -> bool:
         check_agent_area = [
-            self.ctx.screen_loader.get_area('零号空洞-事件', ('角色-%d' % i))
+            self.ctx.screen_loader.get_area('零号空洞-事件', f'角色-{i}')
             for i in range(1, 4)
         ]
         area_img = [
@@ -540,12 +619,10 @@ class WitheredDomainContext:
             for i in check_agent_area
         ]
 
-        result_agent_list: List[Optional[Agent]] = []
-        future_list: List[Future] = []
+        result_agent_list: list[Agent | None] = []
+        future_list: list[Future] = []
 
-        for i in range(len(area_img)):
-            img = area_img[i]
-            rect = check_agent_area[i].rect
+        for img in area_img:
             future_list.append(_withered_domain_context_executor.submit(self._match_agent_in, img, possible_agents))
 
         any_not_none: bool = False

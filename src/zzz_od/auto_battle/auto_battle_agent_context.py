@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import Future
 from typing import TYPE_CHECKING
 
 from cv2.typing import MatLike
@@ -12,7 +12,7 @@ from one_dragon.base.conditional_operation.state_recorder import (
     StateRecorder,
 )
 from one_dragon.base.screen.screen_area import ScreenArea
-from one_dragon.utils import cal_utils, cv2_utils
+from one_dragon.utils import cal_utils, cv2_utils, thread_utils
 from one_dragon.utils.log_utils import log
 from zzz_od.auto_battle.agent_state import agent_state_checker
 from zzz_od.auto_battle.auto_battle_state import BattleStateEnum
@@ -26,12 +26,29 @@ from zzz_od.game_data.agent import (
 
 if TYPE_CHECKING:
     from one_dragon.base.geometry.rectangle import Rect
+    from one_dragon.base.matcher.match_result import MatchResultList
+    from one_dragon.base.screen.template_info import TemplateInfo
     from zzz_od.auto_battle.auto_battle_operator import AutoBattleOperator
     from zzz_od.context.zzz_context import ZContext
 
-_battle_agent_context_executor = ThreadPoolExecutor(thread_name_prefix='od_battle_agent_context', max_workers=16)
+_battle_agent_context_executor = thread_utils.RunContextExecutor(thread_name_prefix='od_battle_agent_context', max_workers=16)
 
 _AGENT_LIST_DIFF_SECONDS: float = 30.0  # 名单持续对不上这个时长就重新全量识别 太短会在换人换位的过渡期反复全量
+
+# 战斗头像槽位的固定落位 = 头像模板左上角在槽位裁剪块内的坐标，1080p 下恒定。
+# 前台槽位头像左对齐，但 avatar_1_ 有两套采集框（134x51 宽框 / 150x50 老尺寸宽框），
+# 框宽不同起点就不同，必须按模板宽度分别给；后台槽位按槽位序号各给一个常量，
+# 实测头像-3-2 落 10、头像-3-3 落 9、头像-2-2 落 9（843 张 1080p 战斗截图标定）。
+_AVATAR_POSITION_FRONT: dict[int, tuple[int, int]] = {
+    134: (24, 10),
+    150: (10, 10),
+}
+# key 是 _check_agent_in_parallel 里的槽位序号：1=头像-3-2、2=头像-3-3、3=头像-2-2
+_AVATAR_POSITION_BACK: dict[int, tuple[int, int]] = {
+    1: (10, 10),
+    2: (9, 10),
+    3: (9, 10),
+}
 
 _agent_state_check_method: dict[AgentStateCheckWay, Callable] = {
     AgentStateCheckWay.COLOR_RANGE_CONNECT: agent_state_checker.check_cnt_by_color_range,
@@ -63,6 +80,8 @@ class TeamInfo:
 
     def __init__(self, agent_keys: list[str] | None = None):
         self.agent_list: list[AgentInfo] = []
+        self._assist_order: tuple[str, ...] = ()
+        self._assist_attempts: int = 0
         self.preset_agents: list[Agent] = []  # 预置候选代理人（仅作候选范围比对，不代表已确认上场）
 
         if agent_keys:
@@ -299,6 +318,25 @@ class TeamInfo:
 
             return True
 
+    def apply_quick_assist(self, target: Agent | None, update_time: float) -> tuple[int, str | None]:
+        """按支援头像校正前台，返回轮转前的位置和第三次尝试的队序。"""
+        with self.update_agent_lock:
+            order = tuple(item.agent.agent_name if item.agent else '未知' for item in self.agent_list)
+            if order != self._assist_order:
+                self._assist_order = order
+                self._assist_attempts = 0
+            self._assist_attempts += 1
+            report = (' → '.join(order) or '未知') if self._assist_attempts == 3 else None
+
+            pos = self.get_agent_pos(target) if target else 0
+            if pos:
+                # 支援头像唯一指定入场角色，发键后的新截图仍可能显示旧前台。
+                # 因此始终按支援目标轮转，仅用时间戳防止更新时间倒退。
+                offset = pos - 1
+                self.agent_list = self.agent_list[offset:] + self.agent_list[:offset]
+                self.agent_update_time = max(self.agent_update_time, update_time)
+            return pos, report
+
     def get_agent_pos(self, agent: Agent) -> int:
         """
         获取指定代理人在队伍当前的位置
@@ -496,7 +534,7 @@ class AutoBattleAgentContext:
 
         for i in range(4):
             if should_check[i]:
-                future_list.append(_battle_agent_context_executor.submit(self._match_agent_in, area_img[i], i == 0, possible_agents, area_rect[i]))
+                future_list.append(_battle_agent_context_executor.submit(self._match_agent_in, area_img[i], i == 0, possible_agents, area_rect[i], i))
             else:
                 future_list.append(None)
 
@@ -526,6 +564,7 @@ class AutoBattleAgentContext:
         is_front: bool,
         possible_agents: list[tuple[Agent, str | None]],
         area_rect: Rect,
+        slot_index: int,
     ) -> tuple[Agent | None, str | None]:
         """
         在候选列表中匹配角色
@@ -534,6 +573,7 @@ class AutoBattleAgentContext:
             is_front: 识别的是否前台角色
             possible_agents: 需要识别的代理人列表
             area_rect: 头像裁剪区域，用于 overlay 识别框坐标偏移
+            slot_index: 槽位序号（0=前台、1=头像-3-2、2=头像-3-3、3=头像-2-2），用于查固定落位
 
         Returns:
             匹配命中的代理人和对应的皮肤模板
@@ -557,14 +597,16 @@ class AutoBattleAgentContext:
         bus = getattr(self.ctx, 'debug_trace_bus', None)
         if bus is not None:
             bus.set_crop_offset(area_rect.x1, area_rect.y1)
+        # 头像在槽位里的位置固定，不走滑窗：不搜索才能让 matchTemplate 走无掩码快路径
         try:
             # 按优先级进行匹配
             for agent_template_list in priority_list:
                 for agent, template_id in agent_template_list:
                     template_name = prefix + template_id
-                    if self.ctx.template_loader.get_template('battle', template_name) is None:
+                    template = self.ctx.template_loader.get_template('battle', template_name)
+                    if template is None or template.raw is None:
                         continue
-                    mrl = self.ctx.tm.match_template(img, "battle", template_name, threshold=0.8)
+                    mrl = self._match_avatar(img, template_name, template, is_front, slot_index)
                     if mrl.max is None:
                         continue
                     if mrl.max.confidence < best_confidence:
@@ -581,6 +623,34 @@ class AutoBattleAgentContext:
                 bus.reset_crop_offset()
 
         return None, None
+
+    def _match_avatar(
+        self,
+        img: MatLike,
+        template_name: str,
+        template: TemplateInfo,
+        is_front: bool,
+        slot_index: int,
+    ) -> MatchResultList:
+        """
+        在槽位的固定落位处匹配单个头像模板
+        :param img: 裁剪好的头像区域
+        :param template_name: 完整模板名
+        :param template: 模板信息，用于按宽度选落位
+        :param is_front: 是否前台头像
+        :param slot_index: 槽位序号，后台按它取落位
+        :return: 匹配结果
+        """
+        if is_front:
+            position = _AVATAR_POSITION_FRONT.get(template.raw.shape[1])
+        else:
+            position = _AVATAR_POSITION_BACK.get(slot_index)
+        if position is None:
+            # 没见过的采集框宽度、或没标定过的槽位说明落位无从判断，退回滑窗，
+            # 避免按错位置把角色判成别人
+            return self.ctx.tm.match_template(img, 'battle', template_name, threshold=0.8)
+        return self.ctx.tm.match_template_blackout(
+            img, 'battle', template_name, position, threshold=0.8)
 
     def _check_agent_state_in_parallel(self, screen: MatLike, screenshot_time: float, agent_state_list: list[CheckAgentState]) -> list[StateRecord]:
         """
@@ -758,14 +828,8 @@ class AutoBattleAgentContext:
             return records
         return []
 
-    def switch_quick_assist(self, update_time: float, update_state: bool = True) -> tuple[int, list[StateRecord]]:
-        """
-        切换到快速支援的角色
-        :param update_time: 更新时间
-        :param update_state: 是否更新状态
-        :return:
-        """
-        # 由于快速支援没法固定是上一个或者下一个 因此要靠快速支援的识别结果来判断是哪个角色
+    def get_quick_assist_target(self) -> Agent | None:
+        """使用最近一次支援头像决定预期前台，缺少头像时仍允许发键。"""
         switch_agent: Agent | None = None
         latest_recorder: StateRecorder | None = None
         for agent_enum in AgentEnum:
@@ -779,16 +843,7 @@ class AutoBattleAgentContext:
                 latest_recorder = state_recorder
                 switch_agent = agent
 
-        if switch_agent is None:
-            return 0, []
-
-        target_agent_pos = self.team_info.get_agent_pos(switch_agent)
-        if target_agent_pos == 2:  # 在下一个
-            return target_agent_pos, self.switch_next_agent(update_time, update_state=update_state)
-        elif target_agent_pos == 3:  # 在上一个
-            return target_agent_pos, self.switch_prev_agent(update_time, update_state=update_state)
-        else:
-            return 0, []
+        return switch_agent
 
     def chain_left(self, update_time: float, update_state: bool = True) -> list[StateRecord]:
         """

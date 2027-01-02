@@ -6,6 +6,12 @@ from enum import Enum
 from typing import TYPE_CHECKING
 
 from one_dragon.base.config.notify_config import NotifyDetailMode
+from one_dragon.base.debug.fault_records import (
+    begin_application_run,
+    end_run,
+    record_fault,
+    record_fault_if_none,
+)
 from one_dragon.base.operation.application_run_record import AppRunRecord
 from one_dragon.base.operation.operation import Operation
 from one_dragon.base.operation.operation_base import OperationResult
@@ -80,12 +86,55 @@ class Application(Operation):
     def execute(self) -> OperationResult:
         """
         执行应用，并确保异常路径也退出 screen scope。
+
+        每次应用执行（含组合任务里的子应用）独立开启一次运行追踪，
+        运行标识通过 ContextVar 绑定到执行线程，嵌套 Operation 继承归属。
         """
         self.ctx.screen_loader.enter_scope(self.app_id)
+        run_id = ''
         try:
-            return Operation.execute(self)
+            try:
+                run_id = begin_application_run(self.ctx, self.app_id, self.op_name or '')
+            except Exception:
+                # 诊断链路自身的初始化失败不能阻断业务执行
+                run_id = ''
+            try:
+                op_result = Operation.execute(self)
+            except Exception as exc:
+                record_fault(
+                    reason=f'应用执行异常: {type(exc).__name__}: {exc}',
+                    node=self._current_node_name(),
+                    run_id=run_id,
+                )
+                end_run(run_id, 'fail')
+                raise
+            run_result = self._resolve_run_result(op_result)
+            if run_result == 'fail':
+                record_fault_if_none(
+                    reason=f'应用执行失败: {getattr(op_result, "status", "")}',
+                    node=self._current_node_name(),
+                    run_id=run_id,
+                )
+            last_result = getattr(self.ctx.run_context, 'last_run_result', None)
+            end_run(run_id, run_result, stopped_by_user=getattr(last_result, 'stopped_by_user', False))
+            return op_result
         finally:
             self.ctx.screen_loader.exit_scope()
+
+    def _current_node_name(self) -> str:
+        """当前节点名，供异常故障记录定位。"""
+        node = getattr(self, '_current_node', None)
+        return node.cn if node is not None else ''
+
+    def _resolve_run_result(self, result: OperationResult) -> str:
+        """把应用结果映射为故障记录约定的运行终态。"""
+        if result.success:
+            return 'success'
+        if getattr(self.ctx.run_context, 'is_context_stop', False):
+            return 'stopped'
+        if (getattr(result, 'status', '') or '') == '人工结束':
+            return 'stopped'
+        return 'fail'
 
     def after_operation_done(self, result: OperationResult) -> None:
         """

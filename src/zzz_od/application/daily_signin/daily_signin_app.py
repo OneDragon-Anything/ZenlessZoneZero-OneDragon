@@ -10,13 +10,13 @@ from zzz_od.context.zzz_context import ZContext
 
 
 class DailySignInApp(ZApplication):
-    """每日签到应用
+    """每日抽签应用
 
-    流程: 代理运行用户所选的具体每日签到应用（吼吼饼铺、卦象集录、刮刮卡）。
+    流程: 代理运行用户所选的具体每日抽签应用（吼吼饼铺、卦象集录、刮刮卡）。
     """
 
     def __init__(self, ctx: ZContext, instance_idx: int, group_id: str):
-        """初始化每日签到应用。
+        """初始化每日抽签应用。
 
         Args:
             ctx: 运行上下文。
@@ -39,7 +39,7 @@ class DailySignInApp(ZApplication):
 
     @operation_node(name='运行子应用', is_start_node=True)
     def run_sub_app(self) -> OperationRoundResult:
-        """根据配置的商店，代理运行具体的签到子应用。"""
+        """根据配置的抽签方式，代理运行对应的子应用。"""
         sub_app_id: str = self.config.selected_sign
         if not sub_app_id:
             return self.round_fail(status='未选择子应用')

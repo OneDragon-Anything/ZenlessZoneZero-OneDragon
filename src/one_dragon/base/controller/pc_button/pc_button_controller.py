@@ -5,7 +5,7 @@ import time
 class PcButtonController:
 
     def __init__(self) -> None:
-        self.key_press_time: float = 0.02
+        self.key_press_time: float = 0.05
         self.combo_press_time: float = 0.5
 
     def tap(self, key: str) -> None:

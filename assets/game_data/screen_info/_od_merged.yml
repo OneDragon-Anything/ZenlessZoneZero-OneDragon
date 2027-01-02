@@ -402,10 +402,10 @@
   - area_name: 连携条
     area_type: none
     pc_rect:
-    - 813
-    - 889
-    - 1098
-    - 890
+    - 770
+    - 895
+    - 1152
+    - 896
   - area_name: 按键-切换后援标记
     area_type: none
     pc_rect:
